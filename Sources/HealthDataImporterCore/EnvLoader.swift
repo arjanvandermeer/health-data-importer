@@ -80,8 +80,9 @@ public enum EnvLoader {
             appendEnvCandidates(startingAt: sourceDirectory, to: &candidates)
         }
 
-        let homeURL = fileManager.homeDirectoryForCurrentUser
-        candidates.append(homeURL.appendingPathComponent(".config/health-data-importer/.env"))
+        if let homeURL = homeDirectoryURL() {
+            candidates.append(homeURL.appendingPathComponent(".config/health-data-importer/.env"))
+        }
 
         var seen = Set<String>()
         return candidates.filter { url in
@@ -122,6 +123,15 @@ public enum EnvLoader {
         }
 
         return candidates
+    }
+
+    private static func homeDirectoryURL() -> URL? {
+        let homePath = NSHomeDirectory().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !homePath.isEmpty else {
+            return nil
+        }
+
+        return URL(fileURLWithPath: homePath, isDirectory: true)
     }
 
     private static func parseEnvFile(at url: URL) throws -> [String: String] {
