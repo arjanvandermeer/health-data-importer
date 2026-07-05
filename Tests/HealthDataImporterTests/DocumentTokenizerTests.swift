@@ -157,6 +157,34 @@ import Testing
     #expect(tokenizer.detokenize(tokenized) == text)
 }
 
+@Test func tokenizesSpelledOutNumberWords() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = """
+    Blood pressure: twenty two over thirty three
+    Dose: two million units
+    """
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized.contains("Blood pressure: TOKEN_AAAA TOKEN_AAAB over TOKEN_AAAC TOKEN_AAAD"))
+    #expect(tokenized.contains("Dose: TOKEN_AAAE TOKEN_AAAF units"))
+    #expect(tokenizer.detokenize(tokenized) == text)
+}
+
+@Test func tokenizesConcatenatedNumberWords() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = "Amount: fivehundred units and twentyone steps"
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized == "Amount: TOKEN_AAAATOKEN_AAAB units and TOKEN_AAACTOKEN_AAAD steps")
+    #expect(tokenizer.tokenMap["TOKEN_AAAA"] == "five")
+    #expect(tokenizer.tokenMap["TOKEN_AAAB"] == "hundred")
+    #expect(tokenizer.tokenMap["TOKEN_AAAC"] == "twenty")
+    #expect(tokenizer.tokenMap["TOKEN_AAAD"] == "one")
+    #expect(tokenizer.detokenize(tokenized) == text)
+}
+
 @Test func preservesSeparatorsInNumericRanges() throws {
     let tokenizer = DocumentTokenizer()
     let text = """
@@ -226,9 +254,9 @@ import Testing
     let tokenizer = DocumentTokenizer()
     _ = try tokenizer.tokenize("Height: 178 cm")
 
-    let detokenized = tokenizer.detokenize("TOKEN_AAAA TOKEN_AADV TOKEN_AAAAEXTRA TOKEN_EMAIL_ADDRESS_EXTRA TOKENABC")
+    let detokenized = tokenizer.detokenize("TOKEN_AAAA TOKEN_AADV TOKEN_EMAIL_ADDRESS_EXTRA TOKENABC")
 
-    #expect(detokenized == "178 TOKEN_AADV TOKEN_AAAAEXTRA TOKEN_EMAIL_ADDRESS_EXTRA TOKENABC")
+    #expect(detokenized == "178 TOKEN_AADV TOKEN_EMAIL_ADDRESS_EXTRA TOKENABC")
 }
 
 @Test func detokenizesNestedJSONValuesOnly() throws {

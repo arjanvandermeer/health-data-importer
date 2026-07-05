@@ -56,9 +56,11 @@ Before sending extracted text to OpenRouter, the CLI tokenizes common sensitive 
 - The input file name is replaced with `TOKEN_FILENAME`.
 - Email addresses are replaced with `TOKEN_EMAIL_ADDRESS`, then `TOKEN_EMAIL_ADDRESS_AAAA`, and so on.
 - URLs are replaced with `TOKEN_URL`, then `TOKEN_URL_AAAA`, and so on.
-- Detected personal names and numeric values are replaced with alphabetic tokens such as `TOKEN_AAAA`, `TOKEN_AAAB`, and `TOKEN_AAAC`.
+- Detected personal names, numeric values, and common English number words are replaced with alphabetic tokens such as `TOKEN_AAAA`, `TOKEN_AAAB`, and `TOKEN_AAAC`.
 
 The model is instructed to copy tokens exactly into its JSON response. After the model returns JSON, the CLI parses the response, detokenizes string values locally, and then runs identity and HealthKit validation. If tokenization would exceed `TOKEN_ZZZZ`, the CLI stops before sending anything to OpenRouter.
+
+Tokenization is limited and does not guarantee privacy. It does not broadly rewrite prose, addresses, organization names, locations, rare identifiers, unusual spellings, or context that could identify a person. Treat it as a best-effort reduction step, not as anonymization.
 
 As a second line of defense, configure OpenRouter privacy or data rules to redact any remaining numeric value. A simple rule like `\d+` should not match the app's alphabetic tokens, but will catch accidental un-tokenized numbers in metadata or document text.
 

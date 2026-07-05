@@ -37,7 +37,13 @@ final class DocumentTokenizer {
                 !selectedSensitiveRanges.contains { $0.overlaps(numberRange) }
                     && !selectedNameRanges.contains { $0.overlaps(numberRange) }
             }
-        let tokenRanges = nonOverlappingRanges(from: selectedSensitiveRanges + selectedNameRanges + numberRanges)
+        let numberWordRanges = collectNumberWordRanges(in: text)
+            .filter { numberWordRange in
+                !selectedSensitiveRanges.contains { $0.overlaps(numberWordRange) }
+                    && !selectedNameRanges.contains { $0.overlaps(numberWordRange) }
+                    && !numberRanges.contains { $0.overlaps(numberWordRange) }
+            }
+        let tokenRanges = nonOverlappingRanges(from: selectedSensitiveRanges + selectedNameRanges + numberRanges + numberWordRanges)
             .sorted { $0.lowerBound < $1.lowerBound }
 
         var replacementsToApply: [(Range<String.Index>, String)] = []
@@ -70,16 +76,7 @@ final class DocumentTokenizer {
         var detokenized = text
 
         for (token, value) in replacements.sorted(by: { $0.key.count > $1.key.count }) {
-            let pattern = #"\b"# + NSRegularExpression.escapedPattern(for: token) + #"(?![A-Za-z0-9_])"#
-            guard let regex = try? NSRegularExpression(pattern: pattern) else {
-                continue
-            }
-
-            detokenized = regex.stringByReplacingMatches(
-                in: detokenized,
-                range: NSRange(location: 0, length: (detokenized as NSString).length),
-                withTemplate: value
-            )
+            detokenized = detokenized.replacingOccurrences(of: token, with: value)
         }
 
         return detokenized
@@ -146,6 +143,75 @@ final class DocumentTokenizer {
         } + collectMatchRanges(in: text, pattern: Self.urlPattern).map {
             SensitiveRange(range: $0, tokenPrefix: "TOKEN_URL")
         }
+    }
+
+    private func collectNumberWordRanges(in text: String) -> [Range<String.Index>] {
+        collectMatchRanges(in: text, pattern: Self.numberWordPattern)
+            + collectConcatenatedNumberWordRanges(in: text)
+    }
+
+    private func collectConcatenatedNumberWordRanges(in text: String) -> [Range<String.Index>] {
+        guard let regex = try? NSRegularExpression(pattern: Self.letterRunPattern) else {
+            return []
+        }
+
+        let nsText = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
+        var ranges: [Range<String.Index>] = []
+
+        for match in matches {
+            guard let runRange = Range(match.range, in: text) else {
+                continue
+            }
+
+            let word = String(text[runRange]).lowercased()
+            guard let segments = Self.numberWordSegments(in: word), segments.count > 1 else {
+                continue
+            }
+
+            var cursor = runRange.lowerBound
+            for segment in segments {
+                let end = text.index(cursor, offsetBy: segment.count)
+                ranges.append(cursor..<end)
+                cursor = end
+            }
+        }
+
+        return ranges
+    }
+
+    private static func numberWordSegments(in word: String) -> [String]? {
+        guard !numberWords.contains(word) else {
+            return nil
+        }
+
+        var memo: [String: [String]?] = [:]
+
+        func parse(_ remainder: String) -> [String]? {
+            if remainder.isEmpty {
+                return []
+            }
+
+            if let cached = memo[remainder] {
+                return cached
+            }
+
+            for numberWord in numberWordsByLength {
+                guard remainder.hasPrefix(numberWord),
+                      let tail = parse(String(remainder.dropFirst(numberWord.count))) else {
+                    continue
+                }
+
+                let result = [numberWord] + tail
+                memo[remainder] = result
+                return result
+            }
+
+            memo[remainder] = nil
+            return nil
+        }
+
+        return parse(word)
     }
 
     private func collectMatchRanges(
@@ -235,6 +301,15 @@ final class DocumentTokenizer {
     private static let emailPattern = #"(?i)(?<![A-Za-z0-9._%+\-])[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}(?![A-Za-z0-9._%+\-])"#
     private static let urlPattern = #"(?i)\bhttps?://[^\s<>"']+"#
     private static let numberPattern = #"(?<![A-Za-z0-9])[-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?![A-Za-z])"#
+    private static let numberWords = Set([
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+        "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+        "hundred", "thousand", "million"
+    ])
+    private static let numberWordsByLength = numberWords.sorted { $0.count > $1.count }
+    private static let numberWordPattern = #"(?i)(?<![A-Za-z])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)(?![A-Za-z])"#
+    private static let letterRunPattern = #"(?i)(?<![A-Za-z])[A-Za-z]{6,}(?![A-Za-z])"#
 }
 
 private struct SensitiveRange {
