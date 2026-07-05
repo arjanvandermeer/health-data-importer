@@ -134,6 +134,67 @@ import Testing
     #expect(!output.validation.observations[0].reasons.contains("Missing observation date."))
 }
 
+@Test func acceptsBMIRedactedExponentUnitFromOpenRouterNumericGuardrail() throws {
+    let raw = """
+    {
+      "patient": {},
+      "observations": [
+        {"appleHealthCategory": "vital", "name": "BMI", "value": "23.4", "unit": "kg/m[REDACTED]", "date": "2026-07-05"}
+      ]
+    }
+    """
+    let identity = IdentityValidationReport(
+        decision: .unableToVerify,
+        extractedPatient: .init(name: nil, dateOfBirth: nil),
+        activeUser: .init(
+            localAccountFullName: nil,
+            contactsMeCardName: nil,
+            contactsMeCardDateOfBirth: nil,
+            contactsStatus: "not tested",
+            healthKitDateOfBirth: nil,
+            healthKitStatus: "not tested"
+        ),
+        checks: [],
+        reasons: []
+    )
+
+    let output = try HealthKitValidator.validate(rawLLMResponse: raw, identityValidation: identity)
+
+    #expect(output.validation.summary.accepted == 1)
+    #expect(output.validation.observations[0].appleHealthKey == "HKQuantityTypeIdentifier.bodyMassIndex")
+    #expect(output.validation.observations[0].canonicalValue == 23.4)
+}
+
+@Test func acceptsBMISuperscriptExponentUnit() throws {
+    let raw = """
+    {
+      "patient": {},
+      "observations": [
+        {"appleHealthCategory": "vital", "name": "BMI", "value": "23.4", "unit": "kg/m²", "date": "2026-07-05"}
+      ]
+    }
+    """
+    let identity = IdentityValidationReport(
+        decision: .unableToVerify,
+        extractedPatient: .init(name: nil, dateOfBirth: nil),
+        activeUser: .init(
+            localAccountFullName: nil,
+            contactsMeCardName: nil,
+            contactsMeCardDateOfBirth: nil,
+            contactsStatus: "not tested",
+            healthKitDateOfBirth: nil,
+            healthKitStatus: "not tested"
+        ),
+        checks: [],
+        reasons: []
+    )
+
+    let output = try HealthKitValidator.validate(rawLLMResponse: raw, identityValidation: identity)
+
+    #expect(output.validation.summary.accepted == 1)
+    #expect(output.validation.observations[0].appleHealthKey == "HKQuantityTypeIdentifier.bodyMassIndex")
+}
+
 @Test func infersReportDateFromLocalDocumentText() {
     let text = """
     Patient name: Alex Sample

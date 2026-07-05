@@ -64,7 +64,7 @@ The CLI also stops before sending if the original file name or extracted documen
 
 Tokenization is limited and does not guarantee privacy. It does not broadly rewrite prose, addresses, organization names, locations, rare identifiers, unusual spellings, or context that could identify a person. Treat it as a best-effort reduction step, not as anonymization.
 
-As a second line of defense, configure OpenRouter privacy or data rules to redact any remaining numeric value. A simple rule like `\d+` should not match the app's alphabetic tokens, but will catch accidental un-tokenized numbers in metadata or document text.
+As a second line of defense, configure OpenRouter privacy or data rules to redact any remaining numeric value. Prefer a rule that does not redact digits attached to letters, because units such as `kg/m2` or `kg/m²` should remain intact. For example, `(?<![A-Za-z_])\d+(?:[.,]\d+)?(?![A-Za-z_])` avoids the app's alphabetic tokens and skips unit suffix digits.
 
 ## Prompt-injection guardrail
 

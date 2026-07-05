@@ -393,8 +393,8 @@ struct HealthKitMetricMapping {
     }
 
     func convert(_ value: Double, from unit: String) -> Double? {
-        let normalizedUnit = Self.normalizeUnit(unit)
-        guard let conversion = units.first(where: { Self.normalizeUnit($0.unit) == normalizedUnit }) else {
+        let normalizedUnits = Self.normalizedInputUnits(unit, for: displayName)
+        guard let conversion = units.first(where: { normalizedUnits.contains(Self.normalizeUnit($0.unit)) }) else {
             return nil
         }
 
@@ -412,7 +412,22 @@ struct HealthKitMetricMapping {
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "·", with: "")
             .replacingOccurrences(of: "_", with: "")
+            .replacingOccurrences(of: "²", with: "2")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func normalizedInputUnits(_ value: String, for displayName: String) -> Set<String> {
+        var values = Set([normalizeUnit(value)])
+
+        if displayName == "Body Mass Index" {
+            values.insert(
+                normalizeUnit(value)
+                    .replacingOccurrences(of: "[redacted]", with: "2")
+                    .replacingOccurrences(of: "redacted", with: "2")
+            )
+        }
+
+        return values
     }
 }
 
