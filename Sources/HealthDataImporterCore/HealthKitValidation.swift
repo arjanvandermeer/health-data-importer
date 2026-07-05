@@ -345,7 +345,7 @@ struct HealthKitMetricCatalog {
     private let mappings: [HealthKitMetricMapping]
 
     static func load() throws -> HealthKitMetricCatalog {
-        guard let url = Bundle.module.url(forResource: "healthkit-metrics", withExtension: "json") else {
+        guard let url = ResourceBundle.current.url(forResource: "healthkit-metrics", withExtension: "json") else {
             throw ValidationError.missingMappingResource
         }
 

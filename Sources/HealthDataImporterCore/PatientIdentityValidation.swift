@@ -400,7 +400,7 @@ struct NameMatcher {
 
 enum NameAliasCatalog {
     static func load() throws -> [[String]] {
-        guard let url = Bundle.module.url(forResource: "name-aliases", withExtension: "json") else {
+        guard let url = ResourceBundle.current.url(forResource: "name-aliases", withExtension: "json") else {
             return []
         }
 

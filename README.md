@@ -49,15 +49,15 @@ OPENROUTER_ENDPOINT=http://127.0.0.1:8787/v1/chat/completions
 
 ## iOS App
 
-The SwiftUI app target is `HealthDataImporterApp`. Its first screen has one document picker button. After a file is selected, it uses the shared `HealthDataImporterCore` engine and shows the resulting JSON on the next screen.
+Open the real iOS app project, not `Package.swift`, when running in the simulator:
 
-The app currently points at the local Worker development URL:
-
-```text
-http://127.0.0.1:8787/v1/chat/completions
+```bash
+open iOS/HealthDataImporterIOS.xcodeproj
 ```
 
-After deploying the Worker, update the endpoint constant in `Sources/HealthDataImporterApp/ImportHomeView.swift`.
+Use the `HealthDataImporterIOS` scheme. Its first screen has one document picker button. After a file is selected, it uses the shared importer engine and shows the resulting JSON on the next screen.
+
+For local simulator runs, endpoint configuration is read from ignored local env files. Keep OpenRouter keys out of the app and use the Cloudflare Worker proxy in `Backend/openrouter-worker`.
 
 PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
 
