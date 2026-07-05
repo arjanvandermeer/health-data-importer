@@ -10,11 +10,16 @@ struct ImportHomeView: View {
 
     private let configuration: LLMConfiguration = {
         let loadedConfiguration = EnvLoader.loadLLMConfiguration(sourceFilePath: #filePath)
+        let endpoint = AppGeneratedConfiguration.endpoint
+            .flatMap(URL.init(string:))
+            ?? loadedConfiguration.endpoint
+        let model = AppGeneratedConfiguration.model ?? loadedConfiguration.model
+
         return LLMConfiguration(
             apiKey: "",
-            model: loadedConfiguration.model,
+            model: model,
             apiKeySource: "cloudflare-worker",
-            endpoint: loadedConfiguration.endpoint
+            endpoint: endpoint
         )
     }()
 

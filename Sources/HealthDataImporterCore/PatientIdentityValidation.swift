@@ -213,7 +213,7 @@ enum LocalAccountIdentityReader {
 
 enum ContactsMeCardReader {
     static func readName() async -> (name: String?, dateOfBirth: String?, status: String) {
-        #if canImport(Contacts)
+        #if os(macOS) && canImport(Contacts)
         let store = CNContactStore()
 
         do {
@@ -260,6 +260,8 @@ enum ContactsMeCardReader {
         } catch {
             return (nil, nil, friendlyContactsStatus(for: error))
         }
+        #elseif canImport(Contacts)
+        return (nil, nil, "Contacts My Card lookup is not available on this platform, so Contacts identity was skipped.")
         #else
         return (nil, nil, "Contacts framework is not available for this build target.")
         #endif

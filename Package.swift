@@ -37,9 +37,17 @@ let package = Package(
         .executableTarget(
             name: "HealthDataImporterApp",
             dependencies: ["HealthDataImporterCore"],
-            resources: [
-                .copy("Resources")
-            ]
+            plugins: ["GenerateAppEnv"]
+        ),
+        .executableTarget(
+            name: "AppEnvGenerator",
+            path: "Tools/AppEnvGenerator"
+        ),
+        .plugin(
+            name: "GenerateAppEnv",
+            capability: .buildTool(),
+            dependencies: ["AppEnvGenerator"],
+            path: "Plugins/GenerateAppEnv"
         ),
         .testTarget(
             name: "HealthDataImporterTests",
