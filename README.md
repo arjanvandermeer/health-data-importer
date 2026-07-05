@@ -49,6 +49,8 @@ The app sends up to 90,000 extracted characters to the model and adds a truncati
 
 Sample PDF inputs live in `Samples/`.
 
+Before sending document text to OpenRouter, the CLI replaces detected personal names and numeric values with in-memory tokens such as `TOKEN1`. After the model returns JSON, the CLI detokenizes the response before validation and printing.
+
 ## Apple Health scope
 
 The extraction prompt asks for:

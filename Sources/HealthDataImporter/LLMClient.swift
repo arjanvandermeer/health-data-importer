@@ -4,6 +4,10 @@ struct LLMClient {
     private let endpoint = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
 
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
+        let tokenizer = DocumentTokenizer()
+        let tokenizedText = tokenizer.tokenize(document.text)
+        let tokenizedDocument = document.replacingText(tokenizedText)
+
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
@@ -15,7 +19,7 @@ struct LLMClient {
             model: configuration.model,
             messages: [
                 .init(role: "system", content: Prompt.system),
-                .init(role: "user", content: Prompt.userMessage(for: document))
+                .init(role: "user", content: Prompt.userMessage(for: tokenizedDocument))
             ],
             temperature: 0,
             maxTokens: 12_000,
@@ -47,7 +51,7 @@ struct LLMClient {
             throw LLMClientError.emptyCompletion
         }
 
-        return content
+        return tokenizer.detokenize(content)
     }
 }
 
@@ -79,6 +83,12 @@ private enum Prompt {
     - Preserve the source value text, source unit text, and source reference range text.
     - If the document says the report is fictional, sample, demo, not a medical record, or not real, include that in warnings.
     - Never claim that anything was written to Apple Health.
+
+    Token handling:
+    - The document text may contain placeholders named TOKEN followed by digits.
+    - Treat TOKEN placeholders as exact source text values.
+    - Copy TOKEN placeholders exactly into output fields when they are part of names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, or observations.
+    - Do not modify, split, translate, normalize, or invent TOKEN placeholders.
 
     Observation inclusion rules:
     - Include only observations with a concrete value from the document.

@@ -10,6 +10,18 @@ struct ImportedDocument: Sendable {
     let originalCharacterCount: Int
     let visibleCharacterCount: Int
     let wasTruncated: Bool
+
+    func replacingText(_ replacement: String) -> ImportedDocument {
+        ImportedDocument(
+            url: url,
+            fileName: fileName,
+            documentType: documentType,
+            text: replacement,
+            originalCharacterCount: originalCharacterCount,
+            visibleCharacterCount: replacement.count,
+            wasTruncated: wasTruncated
+        )
+    }
 }
 
 enum DocumentReader {
