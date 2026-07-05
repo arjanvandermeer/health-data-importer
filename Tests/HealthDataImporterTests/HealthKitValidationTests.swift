@@ -208,6 +208,7 @@ import Testing
     #expect(inferred?.basis == "reportDate")
 }
 
+#if os(macOS)
 @Test func infersReportDateFromSamplePDFText() throws {
     let sampleURL = TestFixtures.sampleURL("dummy_health_report_out_of_range.pdf")
     let document = try DocumentReader.importDocument(from: sampleURL)
@@ -217,6 +218,7 @@ import Testing
     #expect(inferred?.date == "2026-07-05")
     #expect(inferred?.basis == "reportDate")
 }
+#endif
 
 @Test func localDocumentDateOverridesModelDate() throws {
     let modelObject: [String: Any] = [

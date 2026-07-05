@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import HealthDataImporterCore
 
+#if os(macOS)
 @Test func liveOpenRouterSamplePDFRegression() async throws {
     guard ProcessInfo.processInfo.environment["LIVE_OPENROUTER_REGRESSION_TESTS"] == "1" else {
         return
@@ -54,3 +55,4 @@ import Testing
             && observation.reasons.contains { $0.contains("outside plausible range") }
     })
 }
+#endif
