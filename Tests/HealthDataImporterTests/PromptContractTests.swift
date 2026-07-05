@@ -1,5 +1,5 @@
 import Testing
-@testable import HealthDataImporter
+@testable import HealthDataImporterCore
 
 @Test func promptKeepsExtractionSeparateFromValidation() {
     #expect(Prompt.system.contains("Extract only. Do not validate"))

@@ -1,17 +1,32 @@
 import Foundation
 
-struct LLMConfiguration {
-    let apiKey: String
-    let model: String
-    let apiKeySource: String
+public struct LLMConfiguration: Sendable {
+    public let apiKey: String
+    public let model: String
+    public let apiKeySource: String
+    public let endpoint: URL
+
+    public init(
+        apiKey: String,
+        model: String,
+        apiKeySource: String,
+        endpoint: URL = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
+    ) {
+        self.apiKey = apiKey
+        self.model = model
+        self.apiKeySource = apiKeySource
+        self.endpoint = endpoint
+    }
 }
 
-enum EnvLoader {
+public enum EnvLoader {
     private static let apiKeyName = "OPENROUTER_API_KEY"
     private static let modelName = "OPENROUTER_MODEL"
+    private static let endpointName = "OPENROUTER_ENDPOINT"
     private static let fallbackModel = "google/gemini-2.5-flash-lite"
+    private static let fallbackEndpoint = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
 
-    static func loadLLMConfiguration() -> LLMConfiguration {
+    public static func loadLLMConfiguration() -> LLMConfiguration {
         let processEnvironment = ProcessInfo.processInfo.environment
         let fileValues = mergedEnvFileValues()
 
@@ -24,11 +39,17 @@ enum EnvLoader {
         let model = clean(processEnvironment[modelName])
             ?? clean(fileValues[modelName])
             ?? fallbackModel
+        let endpoint = clean(processEnvironment[endpointName])
+            .flatMap(URL.init(string:))
+            ?? clean(fileValues[endpointName])
+            .flatMap(URL.init(string:))
+            ?? fallbackEndpoint
 
         return LLMConfiguration(
             apiKey: apiKey.0,
             model: model,
-            apiKeySource: apiKey.1
+            apiKeySource: apiKey.1,
+            endpoint: endpoint
         )
     }
 

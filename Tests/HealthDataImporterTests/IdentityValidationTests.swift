@@ -1,5 +1,5 @@
 import Testing
-@testable import HealthDataImporter
+@testable import HealthDataImporterCore
 
 @Test func matchesCommonNameVariants() {
     let matcher = NameMatcher()

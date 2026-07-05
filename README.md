@@ -39,7 +39,46 @@ OPENROUTER_MODEL=google/gemini-2.5-flash-lite
 
 `OPENROUTER_MODEL` is an OpenRouter model slug, such as `google/gemini-2.5-flash-lite`, `openai/gpt-4o-mini`, or `anthropic/claude-3.5-sonnet`.
 
+For iOS, do not bundle an OpenRouter key in the app. Use the Cloudflare Worker proxy in `Backend/openrouter-worker` and point the app at that proxy endpoint. The CLI can also use the proxy by setting:
+
+```bash
+OPENROUTER_ENDPOINT=http://127.0.0.1:8787/v1/chat/completions
+```
+
 `.env` files are ignored by Git.
+
+## iOS App
+
+The SwiftUI app target is `HealthDataImporterApp`. Its first screen has one document picker button. After a file is selected, it uses the shared `HealthDataImporterCore` engine and shows the resulting JSON on the next screen.
+
+The app currently points at the local Worker development URL:
+
+```text
+http://127.0.0.1:8787/v1/chat/completions
+```
+
+After deploying the Worker, update the endpoint constant in `Sources/HealthDataImporterApp/ImportHomeView.swift`.
+
+PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
+
+## Cloudflare Worker Proxy
+
+The native JavaScript Worker lives in `Backend/openrouter-worker`.
+
+```bash
+cd Backend/openrouter-worker
+npm install
+npx wrangler secret put OPENROUTER_API_KEY
+npm run dev
+```
+
+Deploy with:
+
+```bash
+npm run deploy
+```
+
+The Worker injects `OPENROUTER_API_KEY` server-side and forwards OpenRouter-compatible chat completion requests. It prevents shipping the OpenRouter key in the iOS app, but public distribution should still add abuse controls such as App Attest, authentication, rate limits, or user accounts.
 
 ## Supported inputs
 

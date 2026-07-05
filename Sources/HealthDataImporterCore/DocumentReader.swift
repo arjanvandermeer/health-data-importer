@@ -1,6 +1,10 @@
-import AppKit
 import Foundation
 import PDFKit
+#if os(macOS)
+import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 struct ImportedDocument: Sendable {
     let url: URL
@@ -113,6 +117,7 @@ enum DocumentReader {
     }
 
     private static func extractOfficeText(from url: URL) throws -> String {
+#if os(macOS)
         if let text = try? ProcessRunner.runTextOutput(
             executable: "/usr/bin/textutil",
             arguments: ["-convert", "txt", "-stdout", url.path]
@@ -125,6 +130,9 @@ enum DocumentReader {
         }
 
         throw ImportError.unreadableOfficeDocument(url.lastPathComponent)
+#else
+        throw ImportError.officeDocumentsUnavailableOnThisPlatform(url.lastPathComponent)
+#endif
     }
 
     private static func extractDocxText(from url: URL) throws -> String {
@@ -173,12 +181,20 @@ enum DocumentReader {
     }
 
     private static func zippedPaths(in url: URL) throws -> [String] {
+#if os(macOS)
         let output = try ProcessRunner.runTextOutput(executable: "/usr/bin/unzip", arguments: ["-Z1", url.path])
         return output.components(separatedBy: .newlines).filter { !$0.isEmpty }
+#else
+        throw ImportError.officeDocumentsUnavailableOnThisPlatform(url.lastPathComponent)
+#endif
     }
 
     private static func unzipText(from url: URL, path: String) throws -> String {
+#if os(macOS)
         try ProcessRunner.runTextOutput(executable: "/usr/bin/unzip", arguments: ["-p", url.path, path])
+#else
+        throw ImportError.officeDocumentsUnavailableOnThisPlatform(url.lastPathComponent)
+#endif
     }
 
     private static func decodeTextData(_ data: Data, fileName: String) -> String? {
@@ -238,7 +254,8 @@ private struct TextExtraction {
     let text: String
 }
 
-enum ProcessRunner {
+#if os(macOS)
+private enum ProcessRunner {
     static func runTextOutput(executable: String, arguments: [String]) throws -> String {
         let process = Process()
         let outputPipe = Pipe()
@@ -264,10 +281,12 @@ enum ProcessRunner {
         return String(data: output, encoding: .utf8) ?? ""
     }
 }
+#endif
 
 enum ImportError: LocalizedError {
     case emptyDocument(String)
     case helperToolFailed(String, String)
+    case officeDocumentsUnavailableOnThisPlatform(String)
     case unreadablePDF(String)
     case unreadableOfficeDocument(String)
     case unsupportedDocumentType(String)
@@ -279,6 +298,8 @@ enum ImportError: LocalizedError {
             return "\(fileName) did not contain extractable text."
         case .helperToolFailed(let tool, let message):
             return "\(tool) failed while extracting document text: \(message)"
+        case .officeDocumentsUnavailableOnThisPlatform(let fileName):
+            return "\(fileName) is an Office document. Office extraction currently requires the macOS command-line build; PDF and HTML are supported in the iOS app."
         case .unreadablePDF(let fileName):
             return "\(fileName) could not be opened as a PDF."
         case .unreadableOfficeDocument(let fileName):

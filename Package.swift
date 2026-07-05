@@ -6,24 +6,41 @@ import PackageDescription
 let package = Package(
     name: "health-data-importer",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v14),
+        .iOS(.v17)
     ],
     products: [
+        .library(
+            name: "HealthDataImporterCore",
+            targets: ["HealthDataImporterCore"]
+        ),
         .executable(
             name: "health-data-importer",
             targets: ["HealthDataImporter"]
+        ),
+        .executable(
+            name: "HealthDataImporterApp",
+            targets: ["HealthDataImporterApp"]
         )
     ],
     targets: [
-        .executableTarget(
-            name: "HealthDataImporter",
+        .target(
+            name: "HealthDataImporterCore",
             resources: [
                 .process("Resources")
             ]
         ),
+        .executableTarget(
+            name: "HealthDataImporter",
+            dependencies: ["HealthDataImporterCore"]
+        ),
+        .executableTarget(
+            name: "HealthDataImporterApp",
+            dependencies: ["HealthDataImporterCore"]
+        ),
         .testTarget(
             name: "HealthDataImporterTests",
-            dependencies: ["HealthDataImporter"]
+            dependencies: ["HealthDataImporterCore"]
         ),
     ]
 )

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import HealthDataImporter
+@testable import HealthDataImporterCore
 
 @Test func liveOpenRouterSamplePDFRegression() async throws {
     guard ProcessInfo.processInfo.environment["LIVE_OPENROUTER_REGRESSION_TESTS"] == "1" else {

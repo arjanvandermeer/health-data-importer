@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import HealthDataImporter
+@testable import HealthDataImporterCore
 
 @Test func tokenizesNamesAndNumericValues() throws {
     let tokenizer = DocumentTokenizer()

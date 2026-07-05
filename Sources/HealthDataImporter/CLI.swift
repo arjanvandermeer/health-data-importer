@@ -1,4 +1,5 @@
 import Foundation
+import HealthDataImporterCore
 
 @main
 struct HealthDataImporterCLI {
@@ -7,19 +8,12 @@ struct HealthDataImporterCLI {
             let options = try CLIOptions.parse(CommandLine.arguments)
             let loadedConfiguration = EnvLoader.loadLLMConfiguration()
             let configuration = try options.resolvedConfiguration(defaults: loadedConfiguration)
-            let document = try DocumentReader.importDocument(from: options.fileURL)
-
-            let result = try await LLMClient().extractAppleHealthData(
-                from: document,
+            let output = try await HealthDataImporterEngine.processFile(
+                at: options.fileURL,
                 configuration: configuration
             )
-            let identityValidation = await PatientIdentityValidator.validate(rawLLMResponse: result)
-            let validated = try HealthKitValidator.validate(
-                rawLLMResponse: result,
-                identityValidation: identityValidation
-            )
 
-            print(try OutputFormatter.prettyPrinted(validated))
+            print(output)
         } catch CLIError.helpRequested {
             print(CLIOptions.usage)
         } catch let error as CLIError {
@@ -144,14 +138,5 @@ enum CLIError: LocalizedError {
         case .unknownArgument(let argument):
             return "Unknown argument: \(argument)"
         }
-    }
-}
-
-enum OutputFormatter {
-    static func prettyPrinted<T: Encodable>(_ value: T) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(value)
-        return String(data: data, encoding: .utf8) ?? ""
     }
 }

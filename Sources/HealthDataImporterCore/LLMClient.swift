@@ -1,8 +1,6 @@
 import Foundation
 
 struct LLMClient {
-    private let endpoint = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
-
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
         try PromptInjectionValidator.validate(document: document)
 
@@ -12,9 +10,11 @@ struct LLMClient {
         let tokenizedText = try tokenizer.tokenizeAdditionalText(document.text)
         let tokenizedDocument = document.replacing(fileName: tokenizedFileName, text: tokenizedText)
 
-        var request = URLRequest(url: endpoint)
+        var request = URLRequest(url: configuration.endpoint)
         request.httpMethod = "POST"
-        request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
+        if !configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
+        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("health-data-importer", forHTTPHeaderField: "X-Title")
         request.timeoutInterval = 120
