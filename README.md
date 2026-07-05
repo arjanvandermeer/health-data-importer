@@ -49,7 +49,18 @@ The app sends up to 90,000 extracted characters to the model and adds a truncati
 
 Sample PDF inputs live in `Samples/`.
 
-Before sending document text to OpenRouter, the CLI replaces the input file name with `TOKEN_FILENAME`, email addresses with `TOKEN_EMAIL_ADDRESS`, URLs with `TOKEN_URL`, and detected personal names and numeric values with in-memory tokens such as `TOKEN_AAAA`. After the model returns JSON, the CLI detokenizes the response before validation and printing. If tokenization would exceed `TOKEN_ZZZZ`, the CLI stops before sending anything to OpenRouter.
+## Tokenization and privacy
+
+Before sending extracted text to OpenRouter, the CLI tokenizes common sensitive values locally and keeps the token map in memory only.
+
+- The input file name is replaced with `TOKEN_FILENAME`.
+- Email addresses are replaced with `TOKEN_EMAIL_ADDRESS`, then `TOKEN_EMAIL_ADDRESS_AAAA`, and so on.
+- URLs are replaced with `TOKEN_URL`, then `TOKEN_URL_AAAA`, and so on.
+- Detected personal names and numeric values are replaced with alphabetic tokens such as `TOKEN_AAAA`, `TOKEN_AAAB`, and `TOKEN_AAAC`.
+
+The model is instructed to copy tokens exactly into its JSON response. After the model returns JSON, the CLI parses the response, detokenizes string values locally, and then runs identity and HealthKit validation. If tokenization would exceed `TOKEN_ZZZZ`, the CLI stops before sending anything to OpenRouter.
+
+As a second line of defense, configure OpenRouter privacy or data rules to redact any remaining numeric value. A simple rule like `\d+` should not match the app's alphabetic tokens, but will catch accidental un-tokenized numbers in metadata or document text.
 
 ## Apple Health scope
 
