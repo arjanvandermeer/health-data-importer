@@ -44,7 +44,7 @@ struct LLMClient {
         }
 
         let decoded = try JSONDecoder().decode(OpenRouterResponse.self, from: data)
-        if let finishReason = decoded.choices.first?.finishReason, finishReason == "length" {
+        if let finishReason = decoded.choices.first?.finishReason, isTokenLimitFinishReason(finishReason) {
             throw LLMClientError.outputTruncated
         }
 
@@ -75,7 +75,33 @@ struct LLMClient {
             return String(data: detokenizedData, encoding: .utf8) ?? tokenizer.detokenize(content)
         }
 
+        if JSONResultFormatter.appearsIncompleteJSON(cleaned) {
+            throw LLMClientError.outputIncomplete(preview(cleaned))
+        }
+
         return tokenizer.detokenize(content)
+    }
+
+    private func isTokenLimitFinishReason(_ value: String) -> Bool {
+        let normalized = value.lowercased()
+            .replacingOccurrences(of: "_", with: "")
+            .replacingOccurrences(of: "-", with: "")
+
+        return normalized == "length"
+            || normalized == "maxtokens"
+            || normalized == "maxoutputtokens"
+    }
+
+    private func preview(_ value: String) -> String {
+        let compact = value
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if compact.count <= 1_400 {
+            return compact
+        }
+
+        return String(compact.prefix(1_400)) + "..."
     }
 }
 
@@ -318,6 +344,7 @@ private struct OpenRouterFailure: Decodable {
 enum LLMClientError: LocalizedError {
     case emptyCompletion
     case invalidResponse
+    case outputIncomplete(String)
     case outputTruncated
     case requestFailed(Int, String)
 
@@ -327,6 +354,8 @@ enum LLMClientError: LocalizedError {
             return "OpenRouter returned an empty completion."
         case .invalidResponse:
             return "OpenRouter returned an invalid HTTP response."
+        case .outputIncomplete(let preview):
+            return "OpenRouter returned an incomplete JSON object before the response ended, so there is no valid Apple Health extraction to print to stdout. Try again, use a model with a larger output limit, or reduce the input document size. Model output preview: \(preview)"
         case .outputTruncated:
             return "OpenRouter stopped the model because the response hit the token limit. Try a smaller input document or a model with a larger output limit."
         case .requestFailed(let statusCode, let message):

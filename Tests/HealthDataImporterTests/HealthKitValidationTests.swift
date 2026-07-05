@@ -96,3 +96,19 @@ import Testing
 
     #expect(output.validation.summary.accepted == 1)
 }
+
+@Test func detectsIncompleteModelJSONBeforeValidation() {
+    let partial = """
+    {"sourceSummary":{"fileName":"TOKEN_FILENAME"},"patient":{"name":"TOKEN_AAAA"}
+    """
+
+    #expect(JSONResultFormatter.appearsIncompleteJSON(partial))
+}
+
+@Test func completeJSONDoesNotLookIncomplete() {
+    let complete = """
+    {"sourceSummary":{"fileName":"TOKEN_FILENAME"},"patient":{"name":"TOKEN_AAAA"}}
+    """
+
+    #expect(!JSONResultFormatter.appearsIncompleteJSON(complete))
+}
