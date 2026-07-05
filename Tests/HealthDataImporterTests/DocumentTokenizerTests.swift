@@ -177,6 +177,40 @@ import Testing
     #expect(detokenized == "178 TOKEN_0099 TOKENABC")
 }
 
+@Test func detokenizesNestedJSONValuesOnly() throws {
+    let tokenizer = DocumentTokenizer()
+    _ = try tokenizer.tokenize("""
+    Patient name: Alex Sample
+    Height: 178 cm
+    """)
+
+    let object: [String: Any] = [
+        "patient": [
+            "name": "TOKEN_0001",
+            "sourceText": "Patient name: TOKEN_0001"
+        ],
+        "observations": [
+            [
+                "name": "Height",
+                "value": "TOKEN_0002",
+                "unit": "cm",
+                "sourceText": "Height: TOKEN_0002 cm"
+            ]
+        ],
+        "unchanged": NSNull()
+    ]
+
+    let detokenized = tokenizer.detokenizeJSONValue(object) as? [String: Any]
+    let patient = detokenized?["patient"] as? [String: Any]
+    let observations = detokenized?["observations"] as? [[String: Any]]
+
+    #expect(patient?["name"] as? String == "Alex Sample")
+    #expect(patient?["sourceText"] as? String == "Patient name: Alex Sample")
+    #expect(observations?.first?["value"] as? String == "178")
+    #expect(observations?.first?["sourceText"] as? String == "Height: 178 cm")
+    #expect(detokenized?["unchanged"] is NSNull)
+}
+
 @Test func throwsBeforeCreatingTokenBeyondMaximum() throws {
     let tokenizer = DocumentTokenizer()
     let text = (1...10_000)

@@ -51,6 +51,29 @@ struct LLMClient {
             throw LLMClientError.emptyCompletion
         }
 
+        return try detokenizedModelContent(content, tokenizer: tokenizer)
+    }
+
+    private func detokenizedModelContent(_ content: String, tokenizer: DocumentTokenizer) throws -> String {
+        let cleaned = JSONResultFormatter.cleanedJSONCandidate(content)
+        let repaired = JSONRepair.repairCommonModelJSONIssues(cleaned)
+        let parseCandidates = [cleaned, repaired]
+
+        for candidate in parseCandidates {
+            guard let data = candidate.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data) else {
+                continue
+            }
+
+            let detokenized = tokenizer.detokenizeJSONValue(object)
+            guard JSONSerialization.isValidJSONObject(detokenized) else {
+                return tokenizer.detokenize(content)
+            }
+
+            let detokenizedData = try JSONSerialization.data(withJSONObject: detokenized)
+            return String(data: detokenizedData, encoding: .utf8) ?? tokenizer.detokenize(content)
+        }
+
         return tokenizer.detokenize(content)
     }
 }

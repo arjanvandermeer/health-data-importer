@@ -58,6 +58,21 @@ final class DocumentTokenizer {
         return detokenized
     }
 
+    func detokenizeJSONValue(_ value: Any) -> Any {
+        switch value {
+        case let dictionary as [String: Any]:
+            Dictionary(uniqueKeysWithValues: dictionary.map { key, value in
+                (key, detokenizeJSONValue(value))
+            })
+        case let array as [Any]:
+            array.map(detokenizeJSONValue)
+        case let string as String:
+            detokenize(string)
+        default:
+            value
+        }
+    }
+
     var tokenMap: [String: String] {
         replacements
     }
