@@ -9,7 +9,7 @@ struct ImportHomeView: View {
     @State private var errorMessage: String?
 
     private let configuration: LLMConfiguration = {
-        let loadedConfiguration = EnvLoader.loadLLMConfiguration()
+        let loadedConfiguration = EnvLoader.loadLLMConfiguration(sourceFilePath: #filePath)
         return LLMConfiguration(
             apiKey: "",
             model: loadedConfiguration.model,

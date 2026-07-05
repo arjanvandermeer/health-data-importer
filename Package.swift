@@ -36,7 +36,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "HealthDataImporterApp",
-            dependencies: ["HealthDataImporterCore"]
+            dependencies: ["HealthDataImporterCore"],
+            resources: [
+                .copy("Resources")
+            ]
         ),
         .testTarget(
             name: "HealthDataImporterTests",

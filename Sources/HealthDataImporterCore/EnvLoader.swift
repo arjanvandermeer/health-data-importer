@@ -26,9 +26,9 @@ public enum EnvLoader {
     private static let fallbackModel = "google/gemini-2.5-flash-lite"
     private static let fallbackEndpoint = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
 
-    public static func loadLLMConfiguration() -> LLMConfiguration {
+    public static func loadLLMConfiguration(sourceFilePath: String? = nil) -> LLMConfiguration {
         let processEnvironment = ProcessInfo.processInfo.environment
-        let fileValues = mergedEnvFileValues()
+        let fileValues = mergedEnvFileValues(sourceFilePath: sourceFilePath)
 
         let apiKey = clean(processEnvironment[apiKeyName])
             .map { ($0, "environment:\(apiKeyName)") }
@@ -53,10 +53,10 @@ public enum EnvLoader {
         )
     }
 
-    private static func mergedEnvFileValues() -> [String: String] {
+    private static func mergedEnvFileValues(sourceFilePath: String?) -> [String: String] {
         var merged: [String: String] = [:]
 
-        for fileURL in candidateEnvFiles().reversed() {
+        for fileURL in candidateEnvFiles(sourceFilePath: sourceFilePath).reversed() {
             guard let values = try? parseEnvFile(at: fileURL) else {
                 continue
             }
@@ -67,20 +67,17 @@ public enum EnvLoader {
         return merged
     }
 
-    private static func candidateEnvFiles() -> [URL] {
+    private static func candidateEnvFiles(sourceFilePath: String?) -> [URL] {
         let fileManager = FileManager.default
         var candidates: [URL] = []
-        var cursor = URL(fileURLWithPath: fileManager.currentDirectoryPath)
+        let cursor = URL(fileURLWithPath: fileManager.currentDirectoryPath)
 
-        for _ in 0..<6 {
-            candidates.append(cursor.appendingPathComponent(".env"))
+        candidates.append(contentsOf: bundledEnvFileCandidates())
+        appendEnvCandidates(startingAt: cursor, to: &candidates)
 
-            let next = cursor.deletingLastPathComponent()
-            if next.path == cursor.path {
-                break
-            }
-
-            cursor = next
+        if let sourceFilePath {
+            let sourceDirectory = URL(fileURLWithPath: sourceFilePath).deletingLastPathComponent()
+            appendEnvCandidates(startingAt: sourceDirectory, to: &candidates)
         }
 
         let homeURL = fileManager.homeDirectoryForCurrentUser
@@ -95,6 +92,36 @@ public enum EnvLoader {
             seen.insert(url.path)
             return true
         }
+    }
+
+    private static func appendEnvCandidates(startingAt directory: URL, to candidates: inout [URL]) {
+        var cursor = directory
+
+        for _ in 0..<8 {
+            candidates.append(cursor.appendingPathComponent(".env"))
+
+            let next = cursor.deletingLastPathComponent()
+            if next.path == cursor.path {
+                break
+            }
+
+            cursor = next
+        }
+    }
+
+    private static func bundledEnvFileCandidates() -> [URL] {
+        var candidates: [URL] = []
+
+        if let directEnv = Bundle.main.url(forResource: ".env", withExtension: nil) {
+            candidates.append(directEnv)
+        }
+
+        if let resourceURL = Bundle.main.resourceURL {
+            candidates.append(resourceURL.appendingPathComponent(".env"))
+            candidates.append(resourceURL.appendingPathComponent("Resources/.env"))
+        }
+
+        return candidates
     }
 
     private static func parseEnvFile(at url: URL) throws -> [String: String] {
