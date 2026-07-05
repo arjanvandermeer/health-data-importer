@@ -209,8 +209,7 @@ import Testing
 }
 
 @Test func infersReportDateFromSamplePDFText() throws {
-    let sampleURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        .appendingPathComponent("Samples/dummy_health_report_out_of_range.pdf")
+    let sampleURL = TestFixtures.sampleURL("dummy_health_report_out_of_range.pdf")
     let document = try DocumentReader.importDocument(from: sampleURL)
 
     let inferred = DocumentDateInferrer.inferPrimaryDate(from: document.text)
