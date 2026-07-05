@@ -45,6 +45,38 @@ import Testing
     #expect(tokenizer.detokenize(tokenized) == text)
 }
 
+@Test func tokenizesEmailAddressesBeforeNumericValues() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = """
+    Email: alex.sample+cardio2026@example-health.org
+    Backup email: care.team@example.org
+    Reference number: 42
+    """
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized.contains("Email: TOKEN_EMAIL_ADDRESS"))
+    #expect(tokenized.contains("Backup email: TOKEN_EMAIL_ADDRESS_AAAA"))
+    #expect(tokenized.contains("Reference number: TOKEN_AAAA"))
+    #expect(!tokenized.contains("alex.sample"))
+    #expect(!tokenized.contains("2026@example"))
+    #expect(tokenizer.tokenMap["TOKEN_EMAIL_ADDRESS"] == "alex.sample+cardio2026@example-health.org")
+    #expect(tokenizer.tokenMap["TOKEN_EMAIL_ADDRESS_AAAA"] == "care.team@example.org")
+    #expect(tokenizer.tokenMap["TOKEN_AAAA"] == "42")
+    #expect(tokenizer.detokenize(tokenized) == text)
+}
+
+@Test func tokenizesUrlsAsSensitiveValues() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = "Portal: https://example-health.org/patient/AlexSample?visit=2026"
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized == "Portal: TOKEN_URL")
+    #expect(tokenizer.tokenMap["TOKEN_URL"] == "https://example-health.org/patient/AlexSample?visit=2026")
+    #expect(tokenizer.detokenize(tokenized) == text)
+}
+
 @Test func detokenizesModelResponse() throws {
     let tokenizer = DocumentTokenizer()
     _ = try tokenizer.tokenize("""
@@ -194,9 +226,9 @@ import Testing
     let tokenizer = DocumentTokenizer()
     _ = try tokenizer.tokenize("Height: 178 cm")
 
-    let detokenized = tokenizer.detokenize("TOKEN_AAAA TOKEN_AADV TOKEN_AAAAEXTRA TOKENABC")
+    let detokenized = tokenizer.detokenize("TOKEN_AAAA TOKEN_AADV TOKEN_AAAAEXTRA TOKEN_EMAIL_ADDRESS_EXTRA TOKENABC")
 
-    #expect(detokenized == "178 TOKEN_AADV TOKEN_AAAAEXTRA TOKENABC")
+    #expect(detokenized == "178 TOKEN_AADV TOKEN_AAAAEXTRA TOKEN_EMAIL_ADDRESS_EXTRA TOKENABC")
 }
 
 @Test func detokenizesNestedJSONValuesOnly() throws {

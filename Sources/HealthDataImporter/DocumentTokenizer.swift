@@ -6,6 +6,7 @@ final class DocumentTokenizer {
     private let maxTokenCount: Int
     private var replacements: [String: String] = [:]
     private var nextIndex = 0
+    private var reservedTokenCounts: [String: Int] = [:]
 
     init(maxTokenCount: Int = DocumentTokenizer.defaultMaxTokenCount) {
         self.maxTokenCount = min(maxTokenCount, Self.defaultMaxTokenCount)
@@ -13,32 +14,44 @@ final class DocumentTokenizer {
 
     func tokenize(_ text: String) throws -> String {
         replacements.removeAll(keepingCapacity: true)
+        reservedTokenCounts.removeAll(keepingCapacity: true)
         nextIndex = 0
         return try tokenizeAdditionalText(text)
     }
 
     func tokenizeFileName(_ value: String) -> String {
-        let token = "TOKEN_FILENAME"
-        replacements[token] = value
-        return token
+        reservedToken(for: value, prefix: "TOKEN_FILENAME")
     }
 
     func tokenizeAdditionalText(_ text: String) throws -> String {
+        let sensitiveRanges = collectSensitiveRanges(in: text)
         let nameRanges = collectCaptureGroupRanges(in: text, pattern: Self.labeledNamePattern, group: 2)
             + collectMatchRanges(in: text, pattern: Self.honorificNamePattern)
+        let selectedSensitiveRanges = nonOverlappingRanges(from: sensitiveRanges.map(\.range))
         let selectedNameRanges = nonOverlappingRanges(from: nameRanges)
+            .filter { nameRange in
+                !selectedSensitiveRanges.contains { $0.overlaps(nameRange) }
+            }
         let numberRanges = collectMatchRanges(in: text, pattern: Self.numberPattern)
             .filter { numberRange in
-                !selectedNameRanges.contains { $0.overlaps(numberRange) }
+                !selectedSensitiveRanges.contains { $0.overlaps(numberRange) }
+                    && !selectedNameRanges.contains { $0.overlaps(numberRange) }
             }
-        let tokenRanges = nonOverlappingRanges(from: selectedNameRanges + numberRanges)
+        let tokenRanges = nonOverlappingRanges(from: selectedSensitiveRanges + selectedNameRanges + numberRanges)
             .sorted { $0.lowerBound < $1.lowerBound }
 
         var replacementsToApply: [(Range<String.Index>, String)] = []
         replacementsToApply.reserveCapacity(tokenRanges.count)
 
         for range in tokenRanges {
-            replacementsToApply.append((range, try token(for: String(text[range]))))
+            let tokenValue: String
+            if let sensitiveRange = sensitiveRanges.first(where: { $0.range == range }) {
+                tokenValue = reservedToken(for: String(text[range]), prefix: sensitiveRange.tokenPrefix)
+            } else {
+                tokenValue = try token(for: String(text[range]))
+            }
+
+            replacementsToApply.append((range, tokenValue))
         }
 
         var output = text
@@ -57,7 +70,7 @@ final class DocumentTokenizer {
         var detokenized = text
 
         for (token, value) in replacements.sorted(by: { $0.key.count > $1.key.count }) {
-            let pattern = #"\b"# + NSRegularExpression.escapedPattern(for: token) + #"(?![A-Za-z0-9])"#
+            let pattern = #"\b"# + NSRegularExpression.escapedPattern(for: token) + #"(?![A-Za-z0-9_])"#
             guard let regex = try? NSRegularExpression(pattern: pattern) else {
                 continue
             }
@@ -102,7 +115,19 @@ final class DocumentTokenizer {
         return token
     }
 
+    private func reservedToken(for value: String, prefix: String) -> String {
+        let count = reservedTokenCounts[prefix, default: 0]
+        reservedTokenCounts[prefix] = count + 1
+        let token = count == 0 ? prefix : "\(prefix)_\(Self.tokenLetters(for: count - 1))"
+        replacements[token] = value
+        return token
+    }
+
     private static func tokenName(for index: Int) -> String {
+        "TOKEN_" + tokenLetters(for: index)
+    }
+
+    private static func tokenLetters(for index: Int) -> String {
         var value = max(0, min(index, defaultMaxTokenCount - 1))
         var letters = Array(repeating: Character("A"), count: 4)
 
@@ -112,7 +137,15 @@ final class DocumentTokenizer {
             value /= 26
         }
 
-        return "TOKEN_" + String(letters)
+        return String(letters)
+    }
+
+    private func collectSensitiveRanges(in text: String) -> [SensitiveRange] {
+        collectMatchRanges(in: text, pattern: Self.emailPattern).map {
+            SensitiveRange(range: $0, tokenPrefix: "TOKEN_EMAIL_ADDRESS")
+        } + collectMatchRanges(in: text, pattern: Self.urlPattern).map {
+            SensitiveRange(range: $0, tokenPrefix: "TOKEN_URL")
+        }
     }
 
     private func collectMatchRanges(
@@ -199,7 +232,14 @@ final class DocumentTokenizer {
         + horizontalSpace
         + nameWord
         + #"){0,3}(?![A-Za-z])"#
+    private static let emailPattern = #"(?i)(?<![A-Za-z0-9._%+\-])[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}(?![A-Za-z0-9._%+\-])"#
+    private static let urlPattern = #"(?i)\bhttps?://[^\s<>"']+"#
     private static let numberPattern = #"(?<![A-Za-z0-9])[-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?![A-Za-z])"#
+}
+
+private struct SensitiveRange {
+    let range: Range<String.Index>
+    let tokenPrefix: String
 }
 
 enum DocumentTokenizerError: LocalizedError {
