@@ -16,14 +16,17 @@ final class DocumentTokenizer {
         replacements.removeAll(keepingCapacity: true)
         reservedTokenCounts.removeAll(keepingCapacity: true)
         nextIndex = 0
+        try validateNoExistingTokens(in: text)
         return try tokenizeAdditionalText(text)
     }
 
-    func tokenizeFileName(_ value: String) -> String {
-        reservedToken(for: value, prefix: "TOKEN_FILENAME")
+    func tokenizeFileName(_ value: String) throws -> String {
+        try validateNoExistingTokens(in: value)
+        return reservedToken(for: value, prefix: "TOKEN_FILENAME")
     }
 
     func tokenizeAdditionalText(_ text: String) throws -> String {
+        try validateNoExistingTokens(in: text)
         let sensitiveRanges = collectSensitiveRanges(in: text)
         let nameRanges = collectCaptureGroupRanges(in: text, pattern: Self.labeledNamePattern, group: 2)
             + collectMatchRanges(in: text, pattern: Self.honorificNamePattern)
@@ -143,6 +146,28 @@ final class DocumentTokenizer {
         } + collectMatchRanges(in: text, pattern: Self.urlPattern).map {
             SensitiveRange(range: $0, tokenPrefix: "TOKEN_URL")
         }
+    }
+
+    private func validateNoExistingTokens(in text: String) throws {
+        guard let token = existingToken(in: text) else {
+            return
+        }
+
+        throw DocumentTokenizerError.sourceContainsReservedToken(token)
+    }
+
+    private func existingToken(in text: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: Self.existingTokenPattern) else {
+            return nil
+        }
+
+        let nsText = text as NSString
+        let range = NSRange(location: 0, length: nsText.length)
+        guard let match = regex.firstMatch(in: text, range: range) else {
+            return nil
+        }
+
+        return nsText.substring(with: match.range)
     }
 
     private func collectNumberWordRanges(in text: String) -> [Range<String.Index>] {
@@ -310,6 +335,7 @@ final class DocumentTokenizer {
     private static let numberWordsByLength = numberWords.sorted { $0.count > $1.count }
     private static let numberWordPattern = #"(?i)(?<![A-Za-z])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)(?![A-Za-z])"#
     private static let letterRunPattern = #"(?i)(?<![A-Za-z])[A-Za-z]{6,}(?![A-Za-z])"#
+    private static let existingTokenPattern = #"\bTOKEN_(?:[A-Z]{4}|FILENAME|EMAIL_ADDRESS(?:_[A-Z]{4})?|URL(?:_[A-Z]{4})?)(?![A-Za-z0-9_])"#
 }
 
 private struct SensitiveRange {
@@ -319,11 +345,14 @@ private struct SensitiveRange {
 
 enum DocumentTokenizerError: LocalizedError {
     case tokenLimitExceeded(maximumToken: String)
+    case sourceContainsReservedToken(String)
 
     var errorDescription: String? {
         switch self {
         case .tokenLimitExceeded(let maximumToken):
             return "Document tokenization exceeded \(maximumToken). The document contains too many names or numeric values to send safely."
+        case .sourceContainsReservedToken(let token):
+            return "Document already contains reserved token text '\(token)'. Rename or edit the source before sending so tokenization cannot collide with document content."
         }
     }
 }

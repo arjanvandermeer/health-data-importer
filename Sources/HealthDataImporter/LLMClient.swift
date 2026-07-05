@@ -5,7 +5,7 @@ struct LLMClient {
 
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
         let tokenizer = DocumentTokenizer()
-        let tokenizedFileName = tokenizer.tokenizeFileName(document.fileName)
+        let tokenizedFileName = try tokenizer.tokenizeFileName(document.fileName)
         let tokenizedText = try tokenizer.tokenizeAdditionalText(document.text)
         let tokenizedDocument = document.replacing(fileName: tokenizedFileName, text: tokenizedText)
 

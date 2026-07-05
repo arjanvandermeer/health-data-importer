@@ -25,7 +25,7 @@ import Testing
 
 @Test func tokenizesWholeFilenameBeforeDocumentText() throws {
     let tokenizer = DocumentTokenizer()
-    let tokenizedFileName = tokenizer.tokenizeFileName("Alex Sample cardiology report 2026.pdf")
+    let tokenizedFileName = try tokenizer.tokenizeFileName("Alex Sample cardiology report 2026.pdf")
     let tokenizedText = try tokenizer.tokenizeAdditionalText("Height: 178 cm")
 
     #expect(tokenizedFileName == "TOKEN_FILENAME")
@@ -33,6 +33,35 @@ import Testing
     #expect(tokenizer.tokenMap["TOKEN_FILENAME"] == "Alex Sample cardiology report 2026.pdf")
     #expect(tokenizer.tokenMap["TOKEN_AAAA"] == "178")
     #expect(tokenizer.detokenize(#"{"fileName":"TOKEN_FILENAME","value":"TOKEN_AAAA"}"#).contains("Alex Sample cardiology report 2026.pdf"))
+}
+
+@Test func rejectsSourceTextThatAlreadyContainsReservedTokens() throws {
+    let tokenizer = DocumentTokenizer()
+
+    do {
+        _ = try tokenizer.tokenize("Existing TOKEN_AAAA marker")
+        Issue.record("Expected pre-existing generated token to be rejected.")
+    } catch let error as DocumentTokenizerError {
+        #expect(error.localizedDescription.contains("TOKEN_AAAA"))
+    }
+
+    do {
+        _ = try tokenizer.tokenize("Existing TOKEN_EMAIL_ADDRESS marker")
+        Issue.record("Expected pre-existing email token to be rejected.")
+    } catch let error as DocumentTokenizerError {
+        #expect(error.localizedDescription.contains("TOKEN_EMAIL_ADDRESS"))
+    }
+}
+
+@Test func rejectsFileNameThatAlreadyContainsReservedTokens() throws {
+    let tokenizer = DocumentTokenizer()
+
+    do {
+        _ = try tokenizer.tokenizeFileName("report-TOKEN_FILENAME.pdf")
+        Issue.record("Expected pre-existing filename token to be rejected.")
+    } catch let error as DocumentTokenizerError {
+        #expect(error.localizedDescription.contains("TOKEN_FILENAME"))
+    }
 }
 
 @Test func phoneNumbersUseGeneralNumericTokenization() throws {

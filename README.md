@@ -60,6 +60,8 @@ Before sending extracted text to OpenRouter, the CLI tokenizes common sensitive 
 
 The model is instructed to copy tokens exactly into its JSON response. After the model returns JSON, the CLI parses the response, detokenizes string values locally, and then runs identity and HealthKit validation. If tokenization would exceed `TOKEN_ZZZZ`, the CLI stops before sending anything to OpenRouter.
 
+The CLI also stops before sending if the original file name or extracted document text already contains reserved token-looking text such as `TOKEN_FILENAME`, `TOKEN_EMAIL_ADDRESS`, `TOKEN_URL`, or `TOKEN_AAAA`, because that could collide with generated tokens during detokenization.
+
 Tokenization is limited and does not guarantee privacy. It does not broadly rewrite prose, addresses, organization names, locations, rare identifiers, unusual spellings, or context that could identify a person. Treat it as a best-effort reduction step, not as anonymization.
 
 As a second line of defense, configure OpenRouter privacy or data rules to redact any remaining numeric value. A simple rule like `\d+` should not match the app's alphabetic tokens, but will catch accidental un-tokenized numbers in metadata or document text.
