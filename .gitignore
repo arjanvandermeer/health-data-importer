@@ -11,3 +11,4 @@ tmp/
 .env
 .env.*
 !.env.example
+/Sources/HealthDataImporterApp/Resources/AppEnv.local

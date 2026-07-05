@@ -113,11 +113,17 @@ public enum EnvLoader {
     private static func bundledEnvFileCandidates() -> [URL] {
         var candidates: [URL] = []
 
+        if let appEnv = Bundle.main.url(forResource: "AppEnv", withExtension: "local") {
+            candidates.append(appEnv)
+        }
+
         if let directEnv = Bundle.main.url(forResource: ".env", withExtension: nil) {
             candidates.append(directEnv)
         }
 
         if let resourceURL = Bundle.main.resourceURL {
+            candidates.append(resourceURL.appendingPathComponent("AppEnv.local"))
+            candidates.append(resourceURL.appendingPathComponent("Resources/AppEnv.local"))
             candidates.append(resourceURL.appendingPathComponent(".env"))
             candidates.append(resourceURL.appendingPathComponent("Resources/.env"))
         }
