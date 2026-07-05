@@ -47,6 +47,8 @@ The importer reads PDF, HTML, DOC, DOCX, RTF, ODT, XLSX, and PPTX. PDFs are supp
 
 The app sends up to 90,000 extracted characters to the model and adds a truncation note when the source is larger.
 
+Sample PDF inputs live in `Samples/`.
+
 ## Apple Health scope
 
 The extraction prompt asks for:
