@@ -115,7 +115,7 @@ struct LLMClient {
     }
 }
 
-private enum Prompt {
+enum Prompt {
     static let system = """
     You are a deterministic medical document extraction engine.
 
@@ -138,9 +138,10 @@ private enum Prompt {
     - Prefer dates in this order: specimenDate, measurementDate, reportDate, encounterDate, visitDate, documentDate.
     - Extract observations only if they belong to the inferred primary date.
     - Include patient, clinician, organization, and encounter metadata even if not date-specific.
-    - Do not infer, diagnose, normalize, calculate, or convert values.
+    - Extract only. Do not validate, reject, accept, score, judge plausibility, diagnose, normalize, calculate, or convert values.
     - Do not invent missing units, dates, reference ranges, patient details, clinician details, or health facts.
     - Preserve the source value text, source unit text, and source reference range text.
+    - Emit out-of-range, abnormal, fictional, sample, or clinically impossible source values exactly as written; Swift code validates them later.
     - If the document says the report is fictional, sample, demo, not a medical record, or not real, include that in warnings.
     - Never claim that anything was written to Apple Health.
 
@@ -206,6 +207,14 @@ private enum Prompt {
     - "symptom"
     - "clinicalContext"
     - "other"
+
+    Deterministic appleHealthCategory mapping:
+    - Use "bodyMeasurement" for: Height, Weight, Body Mass, BMI, Body Fat Percentage, Waist Circumference.
+    - Use "vital" for: Heart Rate, Resting Heart Rate, Resting pulse, HRV, Blood pressure, Respiratory Rate, Oxygen saturation, Temperature.
+    - Use "activity" for: Step Count, Steps.
+    - Use "nutrition" for: Dietary Energy, Calories, Water.
+    - Use "lab" for: Fasting glucose, Blood glucose.
+    - Do not choose a category from clinical interpretation. Choose only from the observation name mapping above.
 
     Required JSON schema:
     {
