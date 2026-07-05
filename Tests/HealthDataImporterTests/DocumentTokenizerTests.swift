@@ -23,6 +23,28 @@ import Testing
     #expect(!tokenized.contains("122/78"))
 }
 
+@Test func tokenizesWholeFilenameBeforeDocumentText() throws {
+    let tokenizer = DocumentTokenizer()
+    let tokenizedFileName = tokenizer.tokenizeFileName("Alex Sample cardiology report 2026.pdf")
+    let tokenizedText = try tokenizer.tokenizeAdditionalText("Height: 178 cm")
+
+    #expect(tokenizedFileName == "TOKEN_FILENAME")
+    #expect(tokenizedText == "Height: TOKEN_0001 cm")
+    #expect(tokenizer.tokenMap["TOKEN_FILENAME"] == "Alex Sample cardiology report 2026.pdf")
+    #expect(tokenizer.tokenMap["TOKEN_0001"] == "178")
+    #expect(tokenizer.detokenize(#"{"fileName":"TOKEN_FILENAME","value":"TOKEN_0001"}"#).contains("Alex Sample cardiology report 2026.pdf"))
+}
+
+@Test func phoneNumbersUseGeneralNumericTokenization() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = "Phone: +1 (555) 123-4567"
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized == "Phone: TOKEN_0001 (TOKEN_0002) TOKEN_0003-TOKEN_0004")
+    #expect(tokenizer.detokenize(tokenized) == text)
+}
+
 @Test func detokenizesModelResponse() throws {
     let tokenizer = DocumentTokenizer()
     _ = try tokenizer.tokenize("""

@@ -5,8 +5,9 @@ struct LLMClient {
 
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
         let tokenizer = DocumentTokenizer()
-        let tokenizedText = try tokenizer.tokenize(document.text)
-        let tokenizedDocument = document.replacingText(tokenizedText)
+        let tokenizedFileName = tokenizer.tokenizeFileName(document.fileName)
+        let tokenizedText = try tokenizer.tokenizeAdditionalText(document.text)
+        let tokenizedDocument = document.replacing(fileName: tokenizedFileName, text: tokenizedText)
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -109,13 +110,16 @@ private enum Prompt {
 
     Token handling:
     - The document text may contain placeholders like TOKEN_0001.
+    - The input file name is replaced with TOKEN_FILENAME.
     - Personal names and numeric values may be tokenized throughout the document text before you see it.
+    - Input metadata such as fileName may also be tokenized.
     - This is expected. Do not treat tokens as missing, corrupted, redacted, or unknown data.
     - Treat each TOKEN_#### placeholder as the exact source text value it replaces.
+    - Treat TOKEN_FILENAME as the exact input file name.
     - A date may look like "TOKEN_0001 October TOKEN_0002"; preserve that structure exactly.
     - A ratio may look like "TOKEN_0003/TOKEN_0004"; preserve that structure exactly.
-    - Copy TOKEN_#### placeholders exactly into output fields when they are part of names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, or observations.
-    - Do not modify, split, translate, normalize, decode, or invent TOKEN_#### placeholders.
+    - Copy TOKEN_FILENAME and TOKEN_#### placeholders exactly into output fields when they are part of file names, names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, or observations.
+    - Do not modify, split, translate, normalize, decode, or invent TOKEN_FILENAME or TOKEN_#### placeholders.
 
     Observation inclusion rules:
     - Include only observations with a concrete value from the document.

@@ -9,7 +9,16 @@ final class DocumentTokenizer {
     func tokenize(_ text: String) throws -> String {
         replacements.removeAll(keepingCapacity: true)
         nextIndex = 1
+        return try tokenizeAdditionalText(text)
+    }
 
+    func tokenizeFileName(_ value: String) -> String {
+        let token = "TOKEN_FILENAME"
+        replacements[token] = value
+        return token
+    }
+
+    func tokenizeAdditionalText(_ text: String) throws -> String {
         let nameRanges = collectCaptureGroupRanges(in: text, pattern: Self.labeledNamePattern, group: 2)
             + collectMatchRanges(in: text, pattern: Self.honorificNamePattern)
         let selectedNameRanges = nonOverlappingRanges(from: nameRanges)

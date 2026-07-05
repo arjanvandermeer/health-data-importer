@@ -11,14 +11,14 @@ struct ImportedDocument: Sendable {
     let visibleCharacterCount: Int
     let wasTruncated: Bool
 
-    func replacingText(_ replacement: String) -> ImportedDocument {
+    func replacing(fileName replacementFileName: String, text replacementText: String) -> ImportedDocument {
         ImportedDocument(
             url: url,
-            fileName: fileName,
+            fileName: replacementFileName,
             documentType: documentType,
-            text: replacement,
+            text: replacementText,
             originalCharacterCount: originalCharacterCount,
-            visibleCharacterCount: replacement.count,
+            visibleCharacterCount: replacementText.count,
             wasTruncated: wasTruncated
         )
     }

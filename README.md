@@ -49,7 +49,7 @@ The app sends up to 90,000 extracted characters to the model and adds a truncati
 
 Sample PDF inputs live in `Samples/`.
 
-Before sending document text to OpenRouter, the CLI replaces detected personal names and numeric values with in-memory tokens such as `TOKEN_0001`. After the model returns JSON, the CLI detokenizes the response before validation and printing. If tokenization would exceed `TOKEN_9999`, the CLI stops before sending anything to OpenRouter.
+Before sending document text to OpenRouter, the CLI replaces the input file name with `TOKEN_FILENAME` and detected personal names and numeric values with in-memory tokens such as `TOKEN_0001`. After the model returns JSON, the CLI detokenizes the response before validation and printing. If tokenization would exceed `TOKEN_9999`, the CLI stops before sending anything to OpenRouter.
 
 ## Apple Health scope
 
