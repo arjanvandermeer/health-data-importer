@@ -73,7 +73,7 @@ struct LLMClient {
                 continue
             }
 
-            let detokenized = applyLocalDateFallback(
+            let detokenized = LocalDateJSONRewriter.apply(
                 to: tokenizer.detokenizeJSONValue(object),
                 locallyInferredDate: locallyInferredDate
             )
@@ -90,59 +90,6 @@ struct LLMClient {
         }
 
         return tokenizer.detokenize(content)
-    }
-
-    private func applyLocalDateFallback(to value: Any, locallyInferredDate: InferredDocumentDate?) -> Any {
-        guard let locallyInferredDate,
-              var root = value as? [String: Any]
-        else {
-            return value
-        }
-
-        var sourceSummary = root["sourceSummary"] as? [String: Any] ?? [:]
-        if isEmptyString(sourceSummary["inferredPrimaryDate"]) {
-            sourceSummary["inferredPrimaryDate"] = locallyInferredDate.date
-        }
-
-        if isEmptyString(sourceSummary["primaryDateBasis"]) || stringValue(sourceSummary["primaryDateBasis"]) == "unknown" {
-            sourceSummary["primaryDateBasis"] = locallyInferredDate.basis
-        }
-
-        if sourceSummary["dateRangeFound"] == nil || sourceSummary["dateRangeFound"] is NSNull {
-            sourceSummary["dateRangeFound"] = false
-        }
-
-        root["sourceSummary"] = sourceSummary
-
-        if let observations = root["observations"] as? [[String: Any]] {
-            root["observations"] = observations.map { observation in
-                var updated = observation
-                if isEmptyString(updated["date"]) {
-                    updated["date"] = locallyInferredDate.date
-                }
-
-                return updated
-            }
-        }
-
-        return root
-    }
-
-    private func stringValue(_ value: Any?) -> String? {
-        switch value {
-        case let value as String:
-            return value.trimmingCharacters(in: .whitespacesAndNewlines)
-        default:
-            return nil
-        }
-    }
-
-    private func isEmptyString(_ value: Any?) -> Bool {
-        guard let value = stringValue(value) else {
-            return true
-        }
-
-        return value.isEmpty
     }
 
     private func isTokenLimitFinishReason(_ value: String) -> Bool {

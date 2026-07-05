@@ -208,6 +208,49 @@ import Testing
     #expect(inferred?.basis == "reportDate")
 }
 
+@Test func infersReportDateFromSamplePDFText() throws {
+    let sampleURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        .appendingPathComponent("Samples/dummy_health_report_out_of_range.pdf")
+    let document = try DocumentReader.importDocument(from: sampleURL)
+
+    let inferred = DocumentDateInferrer.inferPrimaryDate(from: document.text)
+
+    #expect(inferred?.date == "2026-07-05")
+    #expect(inferred?.basis == "reportDate")
+}
+
+@Test func localDocumentDateOverridesModelDate() throws {
+    let modelObject: [String: Any] = [
+        "sourceSummary": [
+            "inferredPrimaryDate": "2024-07-01",
+            "primaryDateBasis": "reportDate"
+        ],
+        "observations": [
+            [
+                "name": "Temperature",
+                "value": "36.7",
+                "unit": "C",
+                "date": "2024-07-01"
+            ]
+        ],
+        "warnings": []
+    ]
+
+    let rewritten = LocalDateJSONRewriter.apply(
+        to: modelObject,
+        locallyInferredDate: InferredDocumentDate(date: "2026-07-05", basis: "reportDate")
+    )
+
+    let root = try #require(rewritten as? [String: Any])
+    let sourceSummary = try #require(root["sourceSummary"] as? [String: Any])
+    let observations = try #require(root["observations"] as? [[String: Any]])
+    let warnings = try #require(root["warnings"] as? [String])
+
+    #expect(sourceSummary["inferredPrimaryDate"] as? String == "2026-07-05")
+    #expect(observations.first?["date"] as? String == "2026-07-05")
+    #expect(warnings.contains { $0.contains("model date was missing or disagreed") })
+}
+
 @Test func skipsAmbiguousNumericDocumentDates() {
     let text = "Report date: 05/07/2026"
 
