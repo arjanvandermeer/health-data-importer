@@ -8,12 +8,15 @@ struct ImportHomeView: View {
     @State private var result: ImportResult?
     @State private var errorMessage: String?
 
-    private let configuration = LLMConfiguration(
-        apiKey: "",
-        model: "google/gemini-2.5-flash-lite",
-        apiKeySource: "cloudflare-worker",
-        endpoint: URL(string: "http://127.0.0.1:8787/v1/chat/completions")!
-    )
+    private let configuration: LLMConfiguration = {
+        let loadedConfiguration = EnvLoader.loadLLMConfiguration()
+        return LLMConfiguration(
+            apiKey: "",
+            model: loadedConfiguration.model,
+            apiKeySource: "cloudflare-worker",
+            endpoint: loadedConfiguration.endpoint
+        )
+    }()
 
     var body: some View {
         NavigationStack {
