@@ -1,0 +1,125 @@
+import Foundation
+
+struct LLMConfiguration {
+    let apiKey: String
+    let model: String
+    let apiKeySource: String
+}
+
+enum EnvLoader {
+    private static let apiKeyName = "OPENROUTER_API_KEY"
+    private static let genericModelName = "LLM_MODEL"
+    private static let openRouterModelName = "OPENROUTER_MODEL"
+    private static let fallbackModel = "google/gemini-2.5-flash-lite"
+
+    static func loadLLMConfiguration() -> LLMConfiguration {
+        let processEnvironment = ProcessInfo.processInfo.environment
+        let fileValues = mergedEnvFileValues()
+
+        let apiKey = clean(processEnvironment[apiKeyName])
+            .map { ($0, "environment:\(apiKeyName)") }
+            ?? clean(fileValues[apiKeyName])
+            .map { ($0, ".env:\(apiKeyName)") }
+            ?? ("", "none")
+
+        let model = clean(processEnvironment[genericModelName])
+            ?? clean(fileValues[genericModelName])
+            ?? clean(processEnvironment[openRouterModelName])
+            ?? clean(fileValues[openRouterModelName])
+            ?? fallbackModel
+
+        return LLMConfiguration(
+            apiKey: apiKey.0,
+            model: model,
+            apiKeySource: apiKey.1
+        )
+    }
+
+    private static func mergedEnvFileValues() -> [String: String] {
+        var merged: [String: String] = [:]
+
+        for fileURL in candidateEnvFiles().reversed() {
+            guard let values = try? parseEnvFile(at: fileURL) else {
+                continue
+            }
+
+            merged.merge(values) { _, new in new }
+        }
+
+        return merged
+    }
+
+    private static func candidateEnvFiles() -> [URL] {
+        let fileManager = FileManager.default
+        var candidates: [URL] = []
+        var cursor = URL(fileURLWithPath: fileManager.currentDirectoryPath)
+
+        for _ in 0..<6 {
+            candidates.append(cursor.appendingPathComponent(".env"))
+
+            let next = cursor.deletingLastPathComponent()
+            if next.path == cursor.path {
+                break
+            }
+
+            cursor = next
+        }
+
+        let homeURL = fileManager.homeDirectoryForCurrentUser
+        candidates.append(homeURL.appendingPathComponent(".config/health-data-importer/.env"))
+
+        var seen = Set<String>()
+        return candidates.filter { url in
+            guard !seen.contains(url.path) else {
+                return false
+            }
+
+            seen.insert(url.path)
+            return true
+        }
+    }
+
+    private static func parseEnvFile(at url: URL) throws -> [String: String] {
+        let contents = try String(contentsOf: url, encoding: .utf8)
+        var values: [String: String] = [:]
+
+        for rawLine in contents.components(separatedBy: .newlines) {
+            var line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty, !line.hasPrefix("#") else {
+                continue
+            }
+
+            if line.hasPrefix("export ") {
+                line.removeFirst("export ".count)
+            }
+
+            guard let separator = line.firstIndex(of: "=") else {
+                continue
+            }
+
+            let key = line[..<separator].trimmingCharacters(in: .whitespacesAndNewlines)
+            let valueStart = line.index(after: separator)
+            let value = String(line[valueStart...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            values[key] = stripWrappingQuotes(value)
+        }
+
+        return values
+    }
+
+    private static func stripWrappingQuotes(_ value: String) -> String {
+        guard value.count >= 2 else {
+            return value
+        }
+
+        if (value.hasPrefix("\"") && value.hasSuffix("\"")) || (value.hasPrefix("'") && value.hasSuffix("'")) {
+            return String(value.dropFirst().dropLast())
+        }
+
+        return value
+    }
+
+    private static func clean(_ value: String?) -> String? {
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed?.isEmpty == false ? trimmed : nil
+    }
+}

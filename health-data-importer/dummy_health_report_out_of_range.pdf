@@ -1,0 +1,427 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<<
+/Producer (pypdf)
+>>
+endobj
+2 0 obj
+<<
+/Type /Pages
+/Count 2
+/Kids [ 4 0 R 9 0 R ]
+>>
+endobj
+3 0 obj
+<<
+/Type /Catalog
+/Pages 2 0 R
+>>
+endobj
+4 0 obj
+<<
+/Contents 5 0 R
+/MediaBox [ 0 0 595.2756 841.8898 ]
+/Resources <<
+/Font 6 0 R
+/ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>>
+/Rotate 0
+/Trans <<
+>>
+/Type /Page
+/Parent 2 0 R
+>>
+endobj
+5 0 obj
+<<
+/Length 9048
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+q
+BT /F1 8 Tf 9.6 TL ET
+.4 .4 .4 rg
+BT 1 0 0 1 45.35433 28.34646 Tm (Dummy Health Report - Fictional Sample) Tj T* ET
+BT 1 0 0 1 524.5693 28.34646 Tm (Page 1) Tj T* ET
+Q
+q
+1 0 0 1 51.35433 766.5354 cm
+q
+.121569 .305882 .47451 rg
+BT 1 0 0 1 0 4 Tm /F2 20 Tf 24 TL 141.2735 0 Td (Dummy Health Report) Tj T* -141.2735 0 Td ET
+Q
+Q
+q
+1 0 0 1 51.35433 748.5354 cm
+q
+.4 .4 .4 rg
+BT 1 0 0 1 0 2 Tm /F2 10 Tf 12 TL 128.4735 0 Td (Fictional sample document - not a medical record) Tj T* -128.4735 0 Td ET
+Q
+Q
+q
+1 0 0 1 51.35433 719.8583 cm
+Q
+q
+1 0 0 1 51.35433 695.8583 cm
+q
+.839216 .713725 .337255 RG
+.5 w
+1 .94902 .8 rg
+n -6 -6 504.5669 36 re B*
+Q
+q
+BT 1 0 0 1 0 15 Tm 12 TL /F2 9 Tf 0 0 0 rg (Important:) Tj /F1 9 Tf ( This report is entirely fictional and is provided only as a layout/sample document. It is not medical advice, not a) Tj T* (diagnosis, and not suitable for clinical or administrative use.) Tj T* ET
+Q
+Q
+q
+1 0 0 1 51.35433 678.8504 cm
+Q
+q
+1 0 0 1 48.18898 590.8504 cm
+q
+.917647 .94902 .972549 rg
+n 0 88 85.03937 -88 re f*
+.917647 .94902 .972549 rg
+n 249.4488 88 85.03937 -88 re f*
+0 0 0 rg
+BT /F2 9 Tf 12 TL ET
+BT 1 0 0 1 6 74 Tm (Patient name) Tj T* ET
+BT /F1 9 Tf 12 TL ET
+BT 1 0 0 1 91.03937 74 Tm (Alex Sample) Tj T* ET
+BT /F2 9 Tf 12 TL ET
+BT 1 0 0 1 255.4488 74 Tm (Report ID) Tj T* ET
+BT /F1 9 Tf 12 TL ET
+BT 1 0 0 1 340.4882 74 Tm (DHR-2026-0001) Tj T* ET
+BT /F2 9 Tf 12 TL ET
+BT 1 0 0 1 6 52 Tm (Date of birth) Tj T* ET
+BT /F1 9 Tf 12 TL ET
+BT 1 0 0 1 91.03937 52 Tm (01 Jan 1985) Tj T* ET
+BT /F2 9 Tf 12 TL ET
+BT 1 0 0 1 255.4488 52 Tm (Report date) Tj T* ET
+BT /F1 9 Tf 12 TL ET
+BT 1 0 0 1 340.4882 52 Tm (05 Jul 2026) Tj T* ET
+BT /F2 9 Tf 12 TL ET
+BT 1 0 0 1 6 30 Tm (Sex) Tj T* ET
+BT /F1 9 Tf 12 TL ET
+BT 1 0 0 1 91.03937 30 Tm (Not specified) Tj T* ET
+BT /F2 9 Tf 12 TL ET
+BT 1 0 0 1 255.4488 30 Tm (Clinician) Tj T* ET
+BT /F1 9 Tf 12 TL ET
+BT 1 0 0 1 340.4882 30 Tm (Dr. Demo Clinician) Tj T* ET
+BT /F2 9 Tf 12 TL ET
+BT 1 0 0 1 6 8 Tm (Clinic) Tj T* ET
+BT /F1 9 Tf 12 TL ET
+BT 1 0 0 1 91.03937 8 Tm (Example Wellness Clinic) Tj T* ET
+BT /F2 9 Tf 12 TL ET
+BT 1 0 0 1 255.4488 8 Tm (Status) Tj T* ET
+BT /F1 9 Tf 12 TL ET
+BT 1 0 0 1 340.4882 8 Tm (Sample only) Tj T* ET
+q
+1 J
+1 j
+.8 .8 .8 RG
+.3 w
+n 0 88 m 498.8976 88 l S
+n 0 0 m 498.8976 0 l S
+n 0 0 m 0 88 l S
+n 498.8976 0 m 498.8976 88 l S
+n 0 66 m 498.8976 66 l S
+n 0 44 m 498.8976 44 l S
+n 0 22 m 498.8976 22 l S
+n 85.03937 0 m 85.03937 88 l S
+n 249.4488 0 m 249.4488 88 l S
+n 334.4882 0 m 334.4882 88 l S
+Q
+Q
+Q
+q
+1 0 0 1 51.35433 566.8504 cm
+q
+.121569 .305882 .47451 rg
+BT 1 0 0 1 0 2 Tm /F2 12 Tf 14 TL (Executive Summary) Tj T* ET
+Q
+Q
+q
+1 0 0 1 51.35433 524.8504 cm
+q
+0 0 0 rg
+BT 1 0 0 1 0 26 Tm /F1 10 Tf 12 TL (The sample patient appears generally well in this fictional assessment. Vital signs are within illustrative) Tj T* (reference ranges, with mildly elevated total cholesterol shown for demonstration purposes. Recommended) Tj T* (follow-up is routine lifestyle review and repeat screening in 6-12 months, depending on clinician judgement.) Tj T* ET
+Q
+Q
+q
+1 0 0 1 51.35433 500.8504 cm
+q
+.121569 .305882 .47451 rg
+BT 1 0 0 1 0 2 Tm /F2 12 Tf 14 TL (Vital Signs) Tj T* ET
+Q
+Q
+q
+1 0 0 1 48.18898 340.8504 cm
+q
+.121569 .305882 .47451 rg
+n 0 154 498.8976 -22 re f*
+1 1 1 rg
+n 0 132 498.8976 -22 re f*
+.968627 .976471 .984314 rg
+n 0 110 498.8976 -22 re f*
+1 1 1 rg
+n 0 88 498.8976 -22 re f*
+.968627 .976471 .984314 rg
+n 0 66 498.8976 -22 re f*
+1 1 1 rg
+n 0 44 498.8976 -22 re f*
+.968627 .976471 .984314 rg
+n 0 22 498.8976 -22 re f*
+1 1 1 rg
+BT /F2 9 Tf 12 TL ET
+BT 1 0 0 1 6 140 Tm (Measurement) Tj T* ET
+BT 1 0 0 1 153.4016 140 Tm (Result) Tj T* ET
+BT 1 0 0 1 272.4567 140 Tm (Reference / Comment) Tj T* ET
+0 0 0 rg
+BT /F1 9 Tf 12 TL ET
+BT 1 0 0 1 6 118 Tm (Height) Tj T* ET
+BT 1 0 0 1 153.4016 118 Tm (600 cm) Tj T* ET
+BT 1 0 0 1 272.4567 118 Tm (Self-reported) Tj T* ET
+BT 1 0 0 1 6 96 Tm (Weight) Tj T* ET
+BT 1 0 0 1 153.4016 96 Tm (0.5 kg) Tj T* ET
+BT 1 0 0 1 272.4567 96 Tm (BMI 0.0 kg/m2) Tj T* ET
+BT 1 0 0 1 6 74 Tm (Blood pressure) Tj T* ET
+BT 1 0 0 1 153.4016 74 Tm (122/78 mmHg) Tj T* ET
+BT 1 0 0 1 272.4567 74 Tm (Illustrative normal range) Tj T* ET
+BT 1 0 0 1 6 52 Tm (Resting pulse) Tj T* ET
+BT 1 0 0 1 153.4016 52 Tm (64 bpm) Tj T* ET
+BT 1 0 0 1 272.4567 52 Tm (Regular rhythm) Tj T* ET
+BT 1 0 0 1 6 30 Tm (Temperature) Tj T* ET
+BT 1 0 0 1 153.4016 30 Tm (36.7 C) Tj T* ET
+BT 1 0 0 1 272.4567 30 Tm (Afebrile) Tj T* ET
+BT 1 0 0 1 6 8 Tm (Oxygen saturation) Tj T* ET
+BT 1 0 0 1 153.4016 8 Tm (98%) Tj T* ET
+BT 1 0 0 1 272.4567 8 Tm (Room air) Tj T* ET
+q
+1 J
+1 j
+.8 .8 .8 RG
+.3 w
+n 0 154 m 498.8976 154 l S
+n 0 0 m 498.8976 0 l S
+n 0 0 m 0 154 l S
+n 498.8976 0 m 498.8976 154 l S
+n 0 132 m 498.8976 132 l S
+n 0 110 m 498.8976 110 l S
+n 0 88 m 498.8976 88 l S
+n 0 66 m 498.8976 66 l S
+n 0 44 m 498.8976 44 l S
+n 0 22 m 498.8976 22 l S
+n 147.4016 0 m 147.4016 154 l S
+n 266.4567 0 m 266.4567 154 l S
+Q
+Q
+Q
+q
+1 0 0 1 51.35433 316.8504 cm
+q
+.121569 .305882 .47451 rg
+BT 1 0 0 1 0 2 Tm /F2 12 Tf 14 TL (Laboratory Results) Tj T* ET
+Q
+Q
+q
+1 0 0 1 48.18898 70.85039 cm
+q
+.121569 .305882 .47451 rg
+n 0 240 498.8976 -20 re f*
+1 1 1 rg
+n 0 220 498.8976 -20 re f*
+.968627 .976471 .984314 rg
+n 0 200 498.8976 -20 re f*
+1 1 1 rg
+n 0 180 498.8976 -20 re f*
+.968627 .976471 .984314 rg
+n 0 160 498.8976 -20 re f*
+1 1 1 rg
+n 0 140 498.8976 -20 re f*
+.968627 .976471 .984314 rg
+n 0 120 498.8976 -20 re f*
+1 1 1 rg
+n 0 100 498.8976 -20 re f*
+.968627 .976471 .984314 rg
+n 0 80 498.8976 -20 re f*
+1 1 1 rg
+n 0 60 498.8976 -20 re f*
+.968627 .976471 .984314 rg
+n 0 40 498.8976 -20 re f*
+1 1 1 rg
+n 0 20 498.8976 -20 re f*
+1 1 1 rg
+BT /F2 8.5 Tf 12 TL ET
+BT 1 0 0 1 5 227.5 Tm (Test) Tj T* ET
+BT 1 0 0 1 152.4016 227.5 Tm (Result) Tj T* ET
+BT 1 0 0 1 226.1024 227.5 Tm (Unit) Tj T* ET
+BT 1 0 0 1 316.811 227.5 Tm (Reference Range) Tj T* ET
+BT 1 0 0 1 441.5354 227.5 Tm (Flag) Tj T* ET
+0 0 0 rg
+BT /F1 8.5 Tf 12 TL ET
+BT 1 0 0 1 5 207.5 Tm (Hemoglobin) Tj T* ET
+BT 1 0 0 1 152.4016 207.5 Tm (14.2) Tj T* ET
+BT 1 0 0 1 226.1024 207.5 Tm (g/dL) Tj T* ET
+BT 1 0 0 1 316.811 207.5 Tm (13.5 - 17.5) Tj T* ET
+BT 1 0 0 1 441.5354 207.5 Tm  T* ET
+BT 1 0 0 1 5 187.5 Tm (White blood cells) Tj T* ET
+BT 1 0 0 1 152.4016 187.5 Tm (6.1) Tj T* ET
+BT 1 0 0 1 226.1024 187.5 Tm (x10^9/L) Tj T* ET
+BT 1 0 0 1 316.811 187.5 Tm (4.0 - 11.0) Tj T* ET
+BT 1 0 0 1 441.5354 187.5 Tm  T* ET
+BT 1 0 0 1 5 167.5 Tm (Platelets) Tj T* ET
+BT 1 0 0 1 152.4016 167.5 Tm (245) Tj T* ET
+BT 1 0 0 1 226.1024 167.5 Tm (x10^9/L) Tj T* ET
+BT 1 0 0 1 316.811 167.5 Tm (150 - 400) Tj T* ET
+BT 1 0 0 1 441.5354 167.5 Tm  T* ET
+BT 1 0 0 1 5 147.5 Tm (Fasting glucose) Tj T* ET
+BT 1 0 0 1 152.4016 147.5 Tm (5.1) Tj T* ET
+BT 1 0 0 1 226.1024 147.5 Tm (mmol/L) Tj T* ET
+BT 1 0 0 1 316.811 147.5 Tm (3.9 - 5.5) Tj T* ET
+BT 1 0 0 1 441.5354 147.5 Tm  T* ET
+BT 1 0 0 1 5 127.5 Tm (HbA1c) Tj T* ET
+BT 1 0 0 1 152.4016 127.5 Tm (34) Tj T* ET
+BT 1 0 0 1 226.1024 127.5 Tm (mmol/mol) Tj T* ET
+BT 1 0 0 1 316.811 127.5 Tm (< 42) Tj T* ET
+BT 1 0 0 1 441.5354 127.5 Tm  T* ET
+BT 1 0 0 1 5 107.5 Tm (Total cholesterol) Tj T* ET
+BT 1 0 0 1 152.4016 107.5 Tm (5.4) Tj T* ET
+BT 1 0 0 1 226.1024 107.5 Tm (mmol/L) Tj T* ET
+BT 1 0 0 1 316.811 107.5 Tm (< 5.0) Tj T* ET
+.690196 0 .12549 rg
+BT /F2 8.5 Tf 12 TL ET
+BT 1 0 0 1 441.5354 107.5 Tm (High*) Tj T* ET
+0 0 0 rg
+BT /F1 8.5 Tf 12 TL ET
+BT 1 0 0 1 5 87.5 Tm (HDL cholesterol) Tj T* ET
+BT 1 0 0 1 152.4016 87.5 Tm (1.5) Tj T* ET
+BT 1 0 0 1 226.1024 87.5 Tm (mmol/L) Tj T* ET
+BT 1 0 0 1 316.811 87.5 Tm (> 1.0) Tj T* ET
+.690196 0 .12549 rg
+BT /F2 8.5 Tf 12 TL ET
+BT 1 0 0 1 441.5354 87.5 Tm  T* ET
+0 0 0 rg
+BT /F1 8.5 Tf 12 TL ET
+BT 1 0 0 1 5 67.5 Tm (LDL cholesterol) Tj T* ET
+BT 1 0 0 1 152.4016 67.5 Tm (3.2) Tj T* ET
+BT 1 0 0 1 226.1024 67.5 Tm (mmol/L) Tj T* ET
+BT 1 0 0 1 316.811 67.5 Tm (< 3.0) Tj T* ET
+BT 1 0 0 1 441.5354 67.5 Tm (Borderline*) Tj T* ET
+BT 1 0 0 1 5 47.5 Tm (Triglycerides) Tj T* ET
+BT 1 0 0 1 152.4016 47.5 Tm (1.2) Tj T* ET
+BT 1 0 0 1 226.1024 47.5 Tm (mmol/L) Tj T* ET
+BT 1 0 0 1 316.811 47.5 Tm (< 1.7) Tj T* ET
+BT 1 0 0 1 441.5354 47.5 Tm  T* ET
+BT 1 0 0 1 5 27.5 Tm (Creatinine) Tj T* ET
+BT 1 0 0 1 152.4016 27.5 Tm (82) Tj T* ET
+BT 1 0 0 1 226.1024 27.5 Tm (umol/L) Tj T* ET
+BT 1 0 0 1 316.811 27.5 Tm (60 - 110) Tj T* ET
+BT 1 0 0 1 441.5354 27.5 Tm  T* ET
+BT 1 0 0 1 5 7.5 Tm (eGFR) Tj T* ET
+BT 1 0 0 1 152.4016 7.5 Tm (92) Tj T* ET
+BT 1 0 0 1 226.1024 7.5 Tm (mL/min/1.73m2) Tj T* ET
+BT 1 0 0 1 316.811 7.5 Tm (> 60) Tj T* ET
+BT 1 0 0 1 441.5354 7.5 Tm  T* ET
+q
+1 J
+1 j
+.8 .8 .8 RG
+.3 w
+n 0 240 m 498.8976 240 l S
+n 0 0 m 0 240 l S
+n 498.8976 0 m 498.8976 240 l S
+n 0 0 m 498.8976 0 l S
+n 0 220 m 498.8976 220 l S
+n 0 200 m 498.8976 200 l S
+n 0 180 m 498.8976 180 l S
+n 0 160 m 498.8976 160 l S
+n 0 140 m 498.8976 140 l S
+n 0 120 m 498.8976 120 l S
+n 0 100 m 498.8976 100 l S
+n 0 80 m 498.8976 80 l S
+n 0 60 m 498.8976 60 l S
+n 0 40 m 498.8976 40 l S
+n 0 20 m 498.8976 20 l S
+n 147.4016 0 m 147.4016 240 l S
+n 221.1024 0 m 221.1024 240 l S
+n 311.811 0 m 311.811 240 l S
+n 436.5354 0 m 436.5354 240 l S
+Q
+Q
+Q
+ 
+
+endstream
+endobj
+6 0 obj
+<<
+/F1 7 0 R
+/F2 8 0 R
+>>
+endobj
+7 0 obj
+<<
+/BaseFont /Helvetica
+/Encoding /WinAnsiEncoding
+/Name /F1
+/Subtype /Type1
+/Type /Font
+>>
+endobj
+8 0 obj
+<<
+/BaseFont /Helvetica-Bold
+/Encoding /WinAnsiEncoding
+/Name /F2
+/Subtype /Type1
+/Type /Font
+>>
+endobj
+9 0 obj
+<<
+/Contents 10 0 R
+/MediaBox [ 0 0 595.2756 841.8898 ]
+/Resources <<
+/Font 6 0 R
+/ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>>
+/Rotate 0
+/Trans <<
+>>
+/Type /Page
+/Parent 2 0 R
+>>
+endobj
+10 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ]
+/Length 1734
+>>
+stream
+Gb!$Gc#VPs&BF6gMERgSM\/49U*dRLBq;]mA/n$d!18Ej`$D#VTG5(f(>stHQkZ*uLQ5nJ,lZS)J@e#s7:;-/i]klni3tSV\fj<eX>`CH^gMQuJ#oif>W!a_)d!;aEukMX><b(NC!<h1#U:+>5a*=$0gg3e07L*^iWt#@T%biu`(k"S1UrRHQ)`n*I,`*t(Vdc^1TXqElTL.<AO."`^U&1**sBsI'd#0Y/r1bq8[;#t&^>q6j1uVmE'Pg;9+ZdJ-qPfk^L.Xn'.EB+L@8[d,g/Ub1HGam@.P"*\lU,MQR.*S-mV+>f8qm@eXm5rKc@u;XG*ps'.+;#fUTl-m7N`q+&PrT#@pT_8c;F68$jFrK7o?#iJl3Y9EhMBq(Qgk(aJ\tG*h%Gr1U$ZHXXMdjRNAZ2W!5l-`5cN.@Z]M2t9tYQfm03J&O78Qtmp`'J?fm`kTi$5m$_+p$O:8iR"GsEQS\P_Mi@GVPqPi1\D(.T'.f$_^;rNB>aAs?;G\*po0jh7?^nm]K>E6;+d9fEoYtQ2]`T0-]f9b%o0rqEK_g-H[E]&GX$7ET/](,9u$GYG>4^>54dP<J+ToX*[9#dC;KakkbiDN`KbOZd.*1@>u&.Z$*FC>E(>G=@_BoMQ>'Z:+p1j-8$E=U;5hoFc)j6;Gk,^90"A<pHjJ!t2B3ruT7sMCTP91&+8)bk+EWXSJ57KKRB<cimQ6"iMr`Oo,pD[IOU`P!OSOtb=N3p+(D,M=[NP?0@3K(H<Cnr[30&L*/n:)gl/ao_b[6A20?+kW2=S!2,K'u-+GuJ\PLeJ3LskSK"jUFn\u^+t2jg%\Bo`pV)tg3\%4D\[>+.r@nGL[!#Z__X^eSQ&#k<-KiI&Wh-tHK6k.D;G?j-s#6&r:_#EWD2_e\:GPjd^8/>*FEY9?nGT#&)g`C==uBN7<kI+@'5VlR=e3+*0)5AEC:BpE-]GkFP*b`"t)d<_4%+a+MB2:;YE<MctYpHiBQnJYAqE`8<QmRm@_A8\*\4GNJ(IcRK^WdMZr,JI._#EV8`_UCl<Q9Veh&_WPP-A;g"Lk(o_<,4^sEb8-$FAG**jgeR`m4dsI@S<_F^6<M\C[2p[XQU1WP;*2,DZl-T!Q76A!0>h7/G8uHb>):'fgKN>T"&[YXc_MBg4M;rd4HZ%fRJV@2oZS5JJ@U!I[BYHRb'+g!F?;Cp^DYijIO*O0T49D%[2+Rm_<@R"1l7K.%Z44dj%JRb>P4#QV].^IZDP[hqfO$1n*4rkFq&nnUgn7,&n3NfWJum[EL<\j@0L.FF`1>"/ap6C-i%:oR"c(-<23?^K7s>_*S*H0O0IJ'F,04CCjj,:8RK3)/1Wc9cU@Q34*#DI--.$<X@`l8fn.[lZ@q>(T-++Ek.AO+LsEd(Sa8T9YAh`n#!cgJ(T-3&#A[)6ROK!P'b2mk\@#l,H=>C&1(f6#J0)4.SK3t2hF4f's8&W+bFd#ipD&jAB&WZ7q8W7HDC%9*G3jOc;L]EWkq6Ph(ugC(h>bHjM@G8DZ+/u\BZD'QJ@!N(-AQ(K0A=&jD#M/!3X@>H5Y>qnrq/pK#qPtc"A:/OsgVW'*e^"ng*ucp<1J2(\Q6iJ\%;Pml>Knh8_@(?);`P.INf4!a*&Ybu@klW+/`:<-EB"qP]o8o=pK"giB$LfV6"G#D%O+Ki;M7)mO:f0Rd6An%@s5?=5Eu<-dk,!]F[,^UYErbdC*>>24'*^L3b8$:E1t5D6i&2ai@(56~>
+endstream
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000054 00000 n 
+0000000119 00000 n 
+0000000168 00000 n 
+0000000367 00000 n 
+0000009467 00000 n 
+0000009508 00000 n 
+0000009615 00000 n 
+0000009727 00000 n 
+0000009927 00000 n 
+trailer
+<<
+/Size 11
+/Root 3 0 R
+/Info 1 0 R
+>>
+startxref
+11754
+%%EOF

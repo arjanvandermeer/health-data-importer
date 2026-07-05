@@ -1,0 +1,293 @@
+import Foundation
+
+struct LLMClient {
+    private let endpoint = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
+
+    func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("health-data-importer", forHTTPHeaderField: "X-Title")
+        request.timeoutInterval = 120
+
+        let body = ChatCompletionRequest(
+            model: configuration.model,
+            messages: [
+                .init(role: "system", content: Prompt.system),
+                .init(role: "user", content: Prompt.userMessage(for: document))
+            ],
+            temperature: 0,
+            maxTokens: 12_000,
+            responseFormat: .init(type: "json_object")
+        )
+
+        request.httpBody = try JSONEncoder().encode(body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw LLMClientError.invalidResponse
+        }
+
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            if let failure = try? JSONDecoder().decode(OpenRouterFailure.self, from: data) {
+                throw LLMClientError.requestFailed(httpResponse.statusCode, failure.error.message)
+            }
+
+            let responseText = String(data: data, encoding: .utf8) ?? "No response body."
+            throw LLMClientError.requestFailed(httpResponse.statusCode, responseText)
+        }
+
+        let decoded = try JSONDecoder().decode(OpenRouterResponse.self, from: data)
+        if let finishReason = decoded.choices.first?.finishReason, finishReason == "length" {
+            throw LLMClientError.outputTruncated
+        }
+
+        guard let content = decoded.choices.first?.message.content, !content.isEmpty else {
+            throw LLMClientError.emptyCompletion
+        }
+
+        return content
+    }
+}
+
+private enum Prompt {
+    static let system = """
+    You are a deterministic medical document extraction engine.
+
+    Output contract:
+    - Return exactly one strict JSON object.
+    - Return compact/minified JSON to avoid truncation.
+    - Do not wrap the JSON in markdown.
+    - Do not include comments.
+    - Do not include trailing commas.
+    - Do not pretty-print.
+    - Do not include keys not listed in the schema below.
+    - Use null for unknown scalar fields.
+    - Use [] for unknown or empty arrays.
+    - Use strings for all extracted source values, even if numeric.
+    - Use ISO 8601 calendar dates: YYYY-MM-DD.
+    - Use 24-hour times: HH:mm or HH:mm:ss.
+
+    Extraction scope:
+    - Infer one primary clinical date from the document.
+    - Prefer dates in this order: specimenDate, measurementDate, reportDate, encounterDate, visitDate, documentDate.
+    - Extract observations only if they belong to the inferred primary date.
+    - Include patient, clinician, organization, and encounter metadata even if not date-specific.
+    - Do not infer, diagnose, normalize, calculate, or convert values.
+    - Do not invent missing units, dates, reference ranges, patient details, clinician details, or health facts.
+    - Preserve the source value text, source unit text, and source reference range text.
+    - If the document says the report is fictional, sample, demo, not a medical record, or not real, include that in warnings.
+    - Never claim that anything was written to Apple Health.
+
+    Observation inclusion rules:
+    - Include only observations with a concrete value from the document.
+    - A concrete value is a number, numeric range, ratio, explicit categorical value, or explicit presence/absence statement.
+    - Do not include general advice, recommendations, lifestyle narrative, risk discussion, follow-up instructions, preventive-care guidance, or prose-only notes as observations.
+    - Put such non-observation material in warnings only when it affects trust or interpretation.
+    - For blood pressure, use name "Blood pressure", value like "122/78", unit "mmHg".
+    - For height, weight, BMI, pulse, temperature, oxygen saturation, and supported labs, create one observation per measurement row.
+    - Do not split a single lab row into multiple observations.
+    - Do not include lab values or narrative observations that are not in the allowed observation names list below.
+
+    Allowed observation names:
+    - Height
+    - Weight
+    - Body Mass
+    - BMI
+    - Body Fat Percentage
+    - Waist Circumference
+    - Heart Rate
+    - Resting Heart Rate
+    - Resting pulse
+    - HRV
+    - Blood pressure
+    - Respiratory Rate
+    - Oxygen saturation
+    - Temperature
+    - Step Count
+    - Steps
+    - Fasting glucose
+    - Blood glucose
+    - Dietary Energy
+    - Calories
+    - Water
+
+    If a document contains other labs such as hemoglobin, WBC, platelets, HbA1c, cholesterol, creatinine, eGFR, or ALT, do not include them in observations yet. Add one warning string: "Some unsupported lab values were present but not emitted as observations."
+
+    Allowed appleHealthCategory values:
+    - "vital"
+    - "bodyMeasurement"
+    - "activity"
+    - "workout"
+    - "sleep"
+    - "mindfulness"
+    - "lab"
+    - "nutrition"
+    - "symptom"
+    - "clinicalContext"
+    - "other"
+
+    Required JSON schema:
+    {
+      "sourceSummary": {
+        "fileName": null,
+        "documentType": null,
+        "inferredPrimaryDate": null,
+        "primaryDateBasis": "unknown",
+        "dateRangeFound": null,
+        "truncated": false
+      },
+      "patient": {
+        "name": null,
+        "age": null,
+        "dateOfBirth": null,
+        "sex": null,
+        "identifiers": [],
+        "sourceText": null
+      },
+      "clinician": {
+        "name": null,
+        "role": null,
+        "specialty": null,
+        "identifier": null,
+        "sourceText": null
+      },
+      "organization": {
+        "name": null,
+        "address": null,
+        "phone": null,
+        "sourceText": null
+      },
+      "encounter": {
+        "date": null,
+        "type": null,
+        "reason": null,
+        "sourceText": null
+      },
+      "observations": [
+        {
+          "appleHealthCategory": "other",
+          "name": "",
+          "value": null,
+          "unit": null,
+          "referenceRange": null,
+          "status": null,
+          "date": null,
+          "time": null,
+          "endDateOrTime": null,
+          "sourceText": null
+        }
+      ],
+      "medications": [],
+      "conditions": [],
+      "allergies": [],
+      "immunizations": [],
+      "procedures": [],
+      "appointments": [],
+      "warnings": []
+    }
+
+    Field rules:
+    - sourceSummary.fileName must be the input file name from the user message.
+    - sourceSummary.documentType must be the input document type from the user message.
+    - sourceSummary.primaryDateBasis must be one of: "specimenDate", "measurementDate", "reportDate", "encounterDate", "visitDate", "documentDate", "unknown".
+    - sourceSummary.truncated must match the "Was truncated" value from the user message.
+    - patient.identifiers items, when present, must use only: {"type": "string", "value": "string", "sourceText": "string or null"}.
+    - observations must be sorted in source document order.
+    - observations[].name should be the shortest standard measurement name, such as "Height", "Weight", "BMI", "Blood pressure", "Resting pulse", "Temperature", "Oxygen saturation", "Fasting glucose".
+    - observations[].sourceText must be a short exact snippet from the document.
+    - warnings items must be strings.
+    """
+
+    static func userMessage(for document: ImportedDocument) -> String {
+        """
+        INPUT METADATA
+        fileName: \(document.fileName)
+        documentType: \(document.documentType)
+        originalCharacters: \(document.originalCharacterCount)
+        sentCharacters: \(document.visibleCharacterCount)
+        wasTruncated: \(document.wasTruncated)
+
+        TASK
+        Return the required JSON object for this document.
+
+        DOCUMENT TEXT
+        ---
+
+        \(document.text)
+        ---
+        """
+    }
+}
+
+private struct ChatCompletionRequest: Encodable {
+    let model: String
+    let messages: [Message]
+    let temperature: Double
+    let maxTokens: Int
+    let responseFormat: ResponseFormat
+
+    enum CodingKeys: String, CodingKey {
+        case model
+        case messages
+        case temperature
+        case maxTokens = "max_tokens"
+        case responseFormat = "response_format"
+    }
+
+    struct Message: Encodable {
+        let role: String
+        let content: String
+    }
+
+    struct ResponseFormat: Encodable {
+        let type: String
+    }
+}
+
+private struct OpenRouterResponse: Decodable {
+    let choices: [Choice]
+
+    struct Choice: Decodable {
+        let message: Message
+        let finishReason: String?
+
+        enum CodingKeys: String, CodingKey {
+            case message
+            case finishReason = "finish_reason"
+        }
+    }
+
+    struct Message: Decodable {
+        let content: String?
+    }
+}
+
+private struct OpenRouterFailure: Decodable {
+    let error: Failure
+
+    struct Failure: Decodable {
+        let message: String
+    }
+}
+
+enum LLMClientError: LocalizedError {
+    case emptyCompletion
+    case invalidResponse
+    case outputTruncated
+    case requestFailed(Int, String)
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyCompletion:
+            return "OpenRouter returned an empty completion."
+        case .invalidResponse:
+            return "OpenRouter returned an invalid HTTP response."
+        case .outputTruncated:
+            return "OpenRouter stopped the model because the response hit the token limit. Try a smaller input document or a model with a larger output limit."
+        case .requestFailed(let statusCode, let message):
+            return "OpenRouter request failed with HTTP \(statusCode): \(message)"
+        }
+    }
+}
