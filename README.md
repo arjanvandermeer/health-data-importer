@@ -66,6 +66,12 @@ Tokenization is limited and does not guarantee privacy. It does not broadly rewr
 
 As a second line of defense, configure OpenRouter privacy or data rules to redact any remaining numeric value. A simple rule like `\d+` should not match the app's alphabetic tokens, but will catch accidental un-tokenized numbers in metadata or document text.
 
+## Prompt-injection guardrail
+
+Before tokenization or any OpenRouter call, the CLI scans extracted document text for prompt-injection patterns using `PromptInjectionValidator`. The reusable validator is based on OpenRouter's regex guardrail guidance and blocks common instruction overrides, prompt extraction attempts, role spoofing, control tokens, safety bypass requests, and simple evasion forms such as typoglycemia, Base64/hex encoding, and character-spaced text.
+
+This is intentionally conservative. Regex-based detection is not exhaustive, and false positives are possible, so blocked documents should be reviewed before relaxing or allowlisting any pattern.
+
 ## Apple Health scope
 
 The extraction prompt asks for:

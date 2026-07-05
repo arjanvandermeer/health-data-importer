@@ -4,6 +4,8 @@ struct LLMClient {
     private let endpoint = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
 
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
+        try PromptInjectionValidator.validate(document: document)
+
         let tokenizer = DocumentTokenizer()
         let locallyInferredDate = DocumentDateInferrer.inferPrimaryDate(from: document.text)
         let tokenizedFileName = try tokenizer.tokenizeFileName(document.fileName)
