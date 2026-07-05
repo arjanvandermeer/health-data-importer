@@ -1,14 +1,19 @@
 import Foundation
 
 final class DocumentTokenizer {
-    private static let maxTokenCount = 9_999
+    private static let defaultMaxTokenCount = 26 * 26 * 26 * 26
 
+    private let maxTokenCount: Int
     private var replacements: [String: String] = [:]
-    private var nextIndex = 1
+    private var nextIndex = 0
+
+    init(maxTokenCount: Int = DocumentTokenizer.defaultMaxTokenCount) {
+        self.maxTokenCount = min(maxTokenCount, Self.defaultMaxTokenCount)
+    }
 
     func tokenize(_ text: String) throws -> String {
         replacements.removeAll(keepingCapacity: true)
-        nextIndex = 1
+        nextIndex = 0
         return try tokenizeAdditionalText(text)
     }
 
@@ -52,7 +57,7 @@ final class DocumentTokenizer {
         var detokenized = text
 
         for (token, value) in replacements.sorted(by: { $0.key.count > $1.key.count }) {
-            let pattern = #"\b"# + NSRegularExpression.escapedPattern(for: token) + #"(?!\d)"#
+            let pattern = #"\b"# + NSRegularExpression.escapedPattern(for: token) + #"(?![A-Za-z0-9])"#
             guard let regex = try? NSRegularExpression(pattern: pattern) else {
                 continue
             }
@@ -87,14 +92,27 @@ final class DocumentTokenizer {
     }
 
     private func token(for value: String) throws -> String {
-        guard nextIndex <= Self.maxTokenCount else {
-            throw DocumentTokenizerError.tokenLimitExceeded(maximum: Self.maxTokenCount)
+        guard nextIndex < maxTokenCount else {
+            throw DocumentTokenizerError.tokenLimitExceeded(maximumToken: Self.tokenName(for: maxTokenCount - 1))
         }
 
-        let token = String(format: "TOKEN_%04d", nextIndex)
+        let token = Self.tokenName(for: nextIndex)
         nextIndex += 1
         replacements[token] = value
         return token
+    }
+
+    private static func tokenName(for index: Int) -> String {
+        var value = max(0, min(index, defaultMaxTokenCount - 1))
+        var letters = Array(repeating: Character("A"), count: 4)
+
+        for offset in stride(from: 3, through: 0, by: -1) {
+            let scalar = UnicodeScalar(65 + (value % 26))!
+            letters[offset] = Character(scalar)
+            value /= 26
+        }
+
+        return "TOKEN_" + String(letters)
     }
 
     private func collectMatchRanges(
@@ -185,12 +203,12 @@ final class DocumentTokenizer {
 }
 
 enum DocumentTokenizerError: LocalizedError {
-    case tokenLimitExceeded(maximum: Int)
+    case tokenLimitExceeded(maximumToken: String)
 
     var errorDescription: String? {
         switch self {
-        case .tokenLimitExceeded(let maximum):
-            return "Document tokenization exceeded TOKEN_\(String(format: "%04d", maximum)). The document contains too many names or numeric values to send safely."
+        case .tokenLimitExceeded(let maximumToken):
+            return "Document tokenization exceeded \(maximumToken). The document contains too many names or numeric values to send safely."
         }
     }
 }

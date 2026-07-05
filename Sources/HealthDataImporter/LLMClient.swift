@@ -109,17 +109,17 @@ private enum Prompt {
     - Never claim that anything was written to Apple Health.
 
     Token handling:
-    - The document text may contain placeholders like TOKEN_0001.
+    - The document text may contain placeholders like TOKEN_AAAA.
     - The input file name is replaced with TOKEN_FILENAME.
     - Personal names and numeric values may be tokenized throughout the document text before you see it.
     - Input metadata such as fileName may also be tokenized.
     - This is expected. Do not treat tokens as missing, corrupted, redacted, or unknown data.
-    - Treat each TOKEN_#### placeholder as the exact source text value it replaces.
+    - Treat each TOKEN_ABCD-style placeholder as the exact source text value it replaces.
     - Treat TOKEN_FILENAME as the exact input file name.
-    - A date may look like "TOKEN_0001 October TOKEN_0002"; preserve that structure exactly.
-    - A ratio may look like "TOKEN_0003/TOKEN_0004"; preserve that structure exactly.
-    - Copy TOKEN_FILENAME and TOKEN_#### placeholders exactly into output fields when they are part of file names, names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, or observations.
-    - Do not modify, split, translate, normalize, decode, or invent TOKEN_FILENAME or TOKEN_#### placeholders.
+    - A date may look like "TOKEN_AAAA October TOKEN_AAAB"; preserve that structure exactly.
+    - A ratio may look like "TOKEN_AAAC/TOKEN_AAAD"; preserve that structure exactly.
+    - Copy TOKEN_FILENAME and TOKEN_ABCD-style placeholders exactly into output fields when they are part of file names, names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, or observations.
+    - Do not modify, split, translate, normalize, decode, or invent TOKEN_FILENAME or TOKEN_ABCD-style placeholders.
 
     Observation inclusion rules:
     - Include only observations with a concrete value from the document.
