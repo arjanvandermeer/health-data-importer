@@ -13,22 +13,16 @@ The tool infers the document's primary report, visit, specimen, or measurement d
 Override the model if needed:
 
 ```bash
-swift run health-data-importer --provider openrouter --model google/gemini-2.5-flash-lite path/to/document.pdf
+swift run health-data-importer --model openai/gpt-4o-mini path/to/document.pdf
 ```
 
 It prints to stdout only. It does not write to Apple Health.
 
 The output includes the LLM extraction, an identity validation report, and a deterministic observation validation report. The observation report says whether each observation is accepted or rejected, which Apple Health key it maps to, and why.
 
-## Configure LLM Provider
+## Configure OpenRouter
 
-The tool supports:
-
-- `openrouter`
-- `openai`
-- `gemini`
-
-The default is OpenRouter using Gemini 2.5 Flash Lite:
+The tool always calls OpenRouter. The default OpenRouter model is Gemini 2.5 Flash Lite:
 
 Create a local `.env` from `.env.example`:
 
@@ -39,28 +33,11 @@ cp .env.example .env
 Then set:
 
 ```bash
-LLM_PROVIDER=openrouter
-LLM_MODEL=google/gemini-2.5-flash-lite
 OPENROUTER_API_KEY=sk-or-v1-your-key-here
+OPENROUTER_MODEL=google/gemini-2.5-flash-lite
 ```
 
-For direct OpenAI:
-
-```bash
-LLM_PROVIDER=openai
-LLM_MODEL=gpt-4o-mini
-OPENAI_API_KEY=sk-your-openai-key
-```
-
-For direct Gemini:
-
-```bash
-LLM_PROVIDER=gemini
-LLM_MODEL=gemini-2.5-flash-lite
-GEMINI_API_KEY=your-gemini-key
-```
-
-You can also use provider-specific model variables: `OPENROUTER_MODEL`, `OPENAI_MODEL`, or `GEMINI_MODEL`. `LLM_MODEL` wins when present.
+`OPENROUTER_MODEL` is an OpenRouter model slug, such as `google/gemini-2.5-flash-lite`, `openai/gpt-4o-mini`, or `anthropic/claude-3.5-sonnet`.
 
 `.env` files are ignored by Git.
 

@@ -8,8 +8,7 @@ struct LLMConfiguration {
 
 enum EnvLoader {
     private static let apiKeyName = "OPENROUTER_API_KEY"
-    private static let genericModelName = "LLM_MODEL"
-    private static let openRouterModelName = "OPENROUTER_MODEL"
+    private static let modelName = "OPENROUTER_MODEL"
     private static let fallbackModel = "google/gemini-2.5-flash-lite"
 
     static func loadLLMConfiguration() -> LLMConfiguration {
@@ -22,10 +21,8 @@ enum EnvLoader {
             .map { ($0, ".env:\(apiKeyName)") }
             ?? ("", "none")
 
-        let model = clean(processEnvironment[genericModelName])
-            ?? clean(fileValues[genericModelName])
-            ?? clean(processEnvironment[openRouterModelName])
-            ?? clean(fileValues[openRouterModelName])
+        let model = clean(processEnvironment[modelName])
+            ?? clean(fileValues[modelName])
             ?? fallbackModel
 
         return LLMConfiguration(
