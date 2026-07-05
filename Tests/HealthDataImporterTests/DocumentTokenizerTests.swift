@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import HealthDataImporter
 
-@Test func tokenizesNamesAndNumericValues() {
+@Test func tokenizesNamesAndNumericValues() throws {
     let tokenizer = DocumentTokenizer()
     let text = """
     Patient name: Alex Sample
@@ -12,27 +12,27 @@ import Testing
     Height 178 cm
     """
 
-    let tokenized = tokenizer.tokenize(text)
+    let tokenized = try tokenizer.tokenize(text)
 
-    #expect(tokenized.contains("Patient name: TOKEN1"))
-    #expect(tokenized.contains("Doctor: TOKEN2"))
-    #expect(tokenized.contains("Blood Pressure: TOKEN3/TOKEN4 mmHg"))
-    #expect(tokenized.contains("date: TOKEN5 october TOKEN6"))
-    #expect(tokenized.contains("Height TOKEN7 cm"))
+    #expect(tokenized.contains("Patient name: TOKEN_0001"))
+    #expect(tokenized.contains("Doctor: TOKEN_0002"))
+    #expect(tokenized.contains("Blood Pressure: TOKEN_0003/TOKEN_0004 mmHg"))
+    #expect(tokenized.contains("date: TOKEN_0005 october TOKEN_0006"))
+    #expect(tokenized.contains("Height TOKEN_0007 cm"))
     #expect(!tokenized.contains("Alex Sample"))
     #expect(!tokenized.contains("122/78"))
 }
 
-@Test func detokenizesModelResponse() {
+@Test func detokenizesModelResponse() throws {
     let tokenizer = DocumentTokenizer()
-    _ = tokenizer.tokenize("""
+    _ = try tokenizer.tokenize("""
     Patient name: Alex Sample
     Blood Pressure: 122/78 mmHg
     date: 12 october 2025
     """)
 
     let rawModelResponse = """
-    {"patient":{"name":"TOKEN1"},"observations":[{"name":"Blood pressure","value":"TOKEN2/TOKEN3","date":"TOKEN4 october TOKEN5","sourceText":"Blood Pressure: TOKEN2/TOKEN3 mmHg"}]}
+    {"patient":{"name":"TOKEN_0001"},"observations":[{"name":"Blood pressure","value":"TOKEN_0002/TOKEN_0003","date":"TOKEN_0004 october TOKEN_0005","sourceText":"Blood Pressure: TOKEN_0002/TOKEN_0003 mmHg"}]}
     """
 
     let detokenized = tokenizer.detokenize(rawModelResponse)
@@ -41,4 +41,135 @@ import Testing
     #expect(detokenized.contains(#""value":"122/78""#))
     #expect(detokenized.contains(#""date":"12 october 2025""#))
     #expect(detokenized.contains(#""sourceText":"Blood Pressure: 122/78 mmHg""#))
+}
+
+@Test func assignsTokensInDocumentOrderAcrossNamesAndNumbers() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = """
+    Report number: 4455
+    Patient name: Alex Sample
+    Heart Rate: 64 bpm
+    Doctor: Dr Jane Clinician
+    """
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized.contains("Report number: TOKEN_0001"))
+    #expect(tokenized.contains("Patient name: TOKEN_0002"))
+    #expect(tokenized.contains("Heart Rate: TOKEN_0003 bpm"))
+    #expect(tokenized.contains("Doctor: TOKEN_0004"))
+    #expect(tokenizer.tokenMap["TOKEN_0001"] == "4455")
+    #expect(tokenizer.tokenMap["TOKEN_0002"] == "Alex Sample")
+    #expect(tokenizer.tokenMap["TOKEN_0003"] == "64")
+    #expect(tokenizer.tokenMap["TOKEN_0004"] == "Dr Jane Clinician")
+}
+
+@Test func doesNotTreatMedicalLabelsAsNamesOrCrossLineNameMatches() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = """
+    Patient name: Alex Sample
+    Blood Pressure: 122/78 mmHg
+    Oxygen Saturation: 98 %
+    Body Mass Index: 23.4 kg/m2
+    """
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized.contains("Patient name: TOKEN_0001"))
+    #expect(tokenized.contains("Blood Pressure: TOKEN_0002/TOKEN_0003 mmHg"))
+    #expect(tokenized.contains("Oxygen Saturation: TOKEN_0004 %"))
+    #expect(tokenized.contains("Body Mass Index: TOKEN_0005 kg/m2"))
+    #expect(tokenized.contains("Blood Pressure"))
+    #expect(tokenized.contains("Oxygen Saturation"))
+    #expect(tokenized.contains("Body Mass Index"))
+    #expect(!tokenized.contains("Alex Sample\nBlood Pressure"))
+}
+
+@Test func tokenizesSignedDecimalAndCommaDecimalValues() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = """
+    Temperature: +37.2 C
+    Change: -1.5 kg
+    European decimal: 5,8 mmol/L
+    Fractional value: .8 ratio
+    """
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized.contains("Temperature: TOKEN_0001 C"))
+    #expect(tokenized.contains("Change: TOKEN_0002 kg"))
+    #expect(tokenized.contains("European decimal: TOKEN_0003 mmol/L"))
+    #expect(tokenized.contains("Fractional value: TOKEN_0004 ratio"))
+    #expect(tokenizer.detokenize(tokenized) == text)
+}
+
+@Test func repeatedValuesGetSeparateTokens() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = """
+    First reading: 98 %
+    Second reading: 98 %
+    """
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized.contains("First reading: TOKEN_0001 %"))
+    #expect(tokenized.contains("Second reading: TOKEN_0002 %"))
+    #expect(tokenizer.tokenMap["TOKEN_0001"] == "98")
+    #expect(tokenizer.tokenMap["TOKEN_0002"] == "98")
+    #expect(tokenizer.detokenize("TOKEN_0001 and TOKEN_0002") == "98 and 98")
+}
+
+@Test func tokenizeResetsTokenMapBetweenDocuments() throws {
+    let tokenizer = DocumentTokenizer()
+    _ = try tokenizer.tokenize("Patient name: Alex Sample\nHeight: 178 cm")
+
+    let tokenized = try tokenizer.tokenize("Weight: 72 kg")
+
+    #expect(tokenized == "Weight: TOKEN_0001 kg")
+    #expect(tokenizer.tokenMap.count == 1)
+    #expect(tokenizer.tokenMap["TOKEN_0001"] == "72")
+    #expect(tokenizer.tokenMap["TOKEN_0002"] == nil)
+}
+
+@Test func detokenizesLongerTokenNamesBeforeShorterPrefixes() throws {
+    let tokenizer = DocumentTokenizer()
+    _ = try tokenizer.tokenize("""
+    Value 1
+    Value 2
+    Value 3
+    Value 4
+    Value 5
+    Value 6
+    Value 7
+    Value 8
+    Value 9
+    Value 10
+    """)
+
+    let detokenized = tokenizer.detokenize("TOKEN_0010 TOKEN_0001 TOKEN_0011")
+
+    #expect(detokenized == "10 1 TOKEN_0011")
+}
+
+@Test func unknownTokensRemainUnchangedDuringDetokenization() throws {
+    let tokenizer = DocumentTokenizer()
+    _ = try tokenizer.tokenize("Height: 178 cm")
+
+    let detokenized = tokenizer.detokenize("TOKEN_0001 TOKEN_0099 TOKENABC")
+
+    #expect(detokenized == "178 TOKEN_0099 TOKENABC")
+}
+
+@Test func throwsBeforeCreatingTokenBeyondMaximum() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = (1...10_000)
+        .map(String.init)
+        .joined(separator: " ")
+
+    do {
+        _ = try tokenizer.tokenize(text)
+        Issue.record("Expected tokenization to stop before TOKEN_10000.")
+    } catch let error as DocumentTokenizerError {
+        #expect(error.localizedDescription.contains("TOKEN_9999"))
+    }
 }

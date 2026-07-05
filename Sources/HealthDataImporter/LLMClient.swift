@@ -5,7 +5,7 @@ struct LLMClient {
 
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
         let tokenizer = DocumentTokenizer()
-        let tokenizedText = tokenizer.tokenize(document.text)
+        let tokenizedText = try tokenizer.tokenize(document.text)
         let tokenizedDocument = document.replacingText(tokenizedText)
 
         var request = URLRequest(url: endpoint)
@@ -85,7 +85,7 @@ private enum Prompt {
     - Never claim that anything was written to Apple Health.
 
     Token handling:
-    - The document text may contain placeholders named TOKEN followed by digits.
+    - The document text may contain placeholders like TOKEN_0001.
     - Treat TOKEN placeholders as exact source text values.
     - Copy TOKEN placeholders exactly into output fields when they are part of names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, or observations.
     - Do not modify, split, translate, normalize, or invent TOKEN placeholders.

@@ -1,33 +1,58 @@
 import Foundation
 
 final class DocumentTokenizer {
+    private static let maxTokenCount = 9_999
+
     private var replacements: [String: String] = [:]
     private var nextIndex = 1
 
-    func tokenize(_ text: String) -> String {
+    func tokenize(_ text: String) throws -> String {
         replacements.removeAll(keepingCapacity: true)
         nextIndex = 1
 
-        let nameTokenized = tokenizeNames(in: text)
-
-        return replaceMatches(
-            in: nameTokenized,
-            pattern: Self.numberPattern,
-            transform: { [weak self] match in
-                guard let self else {
-                    return match
-                }
-
-                return self.token(for: match)
+        let nameRanges = collectCaptureGroupRanges(in: text, pattern: Self.labeledNamePattern, group: 2)
+            + collectMatchRanges(in: text, pattern: Self.honorificNamePattern)
+        let selectedNameRanges = nonOverlappingRanges(from: nameRanges)
+        let numberRanges = collectMatchRanges(in: text, pattern: Self.numberPattern)
+            .filter { numberRange in
+                !selectedNameRanges.contains { $0.overlaps(numberRange) }
             }
-        )
+        let tokenRanges = nonOverlappingRanges(from: selectedNameRanges + numberRanges)
+            .sorted { $0.lowerBound < $1.lowerBound }
+
+        var replacementsToApply: [(Range<String.Index>, String)] = []
+        replacementsToApply.reserveCapacity(tokenRanges.count)
+
+        for range in tokenRanges {
+            replacementsToApply.append((range, try token(for: String(text[range]))))
+        }
+
+        var output = text
+        for (range, replacement) in replacementsToApply.reversed() {
+            guard let outputRange = Range(NSRange(range, in: text), in: output) else {
+                continue
+            }
+
+            output.replaceSubrange(outputRange, with: replacement)
+        }
+
+        return output
     }
 
     func detokenize(_ text: String) -> String {
         var detokenized = text
 
         for (token, value) in replacements.sorted(by: { $0.key.count > $1.key.count }) {
-            detokenized = detokenized.replacingOccurrences(of: token, with: value)
+            let pattern = #"\b"# + NSRegularExpression.escapedPattern(for: token) + #"(?!\d)"#
+            guard let regex = try? NSRegularExpression(pattern: pattern) else {
+                continue
+            }
+
+            detokenized = regex.stringByReplacingMatches(
+                in: detokenized,
+                range: NSRange(location: 0, length: (detokenized as NSString).length),
+                withTemplate: value
+            )
         }
 
         return detokenized
@@ -37,47 +62,23 @@ final class DocumentTokenizer {
         replacements
     }
 
-    private func tokenizeNames(in text: String) -> String {
-        let labeled = replaceCaptureGroup(
-            in: text,
-            pattern: Self.labeledNamePattern,
-            group: 2,
-            transform: { [weak self] match in
-                guard let self else {
-                    return match
-                }
+    private func token(for value: String) throws -> String {
+        guard nextIndex <= Self.maxTokenCount else {
+            throw DocumentTokenizerError.tokenLimitExceeded(maximum: Self.maxTokenCount)
+        }
 
-                return self.token(for: match)
-            }
-        )
-
-        return replaceMatches(
-            in: labeled,
-            pattern: Self.honorificNamePattern,
-            transform: { [weak self] match in
-                guard let self else {
-                    return match
-                }
-
-                return self.token(for: match)
-            }
-        )
-    }
-
-    private func token(for value: String) -> String {
-        let token = "TOKEN\(nextIndex)"
+        let token = String(format: "TOKEN_%04d", nextIndex)
         nextIndex += 1
         replacements[token] = value
         return token
     }
 
-    private func replaceMatches(
+    private func collectMatchRanges(
         in text: String,
-        pattern: String,
-        transform: (String) -> String
-    ) -> String {
+        pattern: String
+    ) -> [Range<String.Index>] {
         guard let regex = try? NSRegularExpression(pattern: pattern) else {
-            return text
+            return []
         }
 
         let nsText = text as NSString
@@ -86,34 +87,16 @@ final class DocumentTokenizer {
             range: NSRange(location: 0, length: nsText.length)
         )
 
-        let replacements = matches.compactMap { match -> (Range<String.Index>, String)? in
-            guard let range = Range(match.range, in: text) else {
-                return nil
-            }
-
-            return (range, transform(String(text[range])))
-        }
-
-        var output = text
-        for (range, replacement) in replacements.reversed() {
-            guard let outputRange = Range(NSRange(range, in: text), in: output) else {
-                continue
-            }
-
-            output.replaceSubrange(outputRange, with: replacement)
-        }
-
-        return output
+        return matches.compactMap { Range($0.range, in: text) }
     }
 
-    private func replaceCaptureGroup(
+    private func collectCaptureGroupRanges(
         in text: String,
         pattern: String,
-        group: Int,
-        transform: (String) -> String
-    ) -> String {
+        group: Int
+    ) -> [Range<String.Index>] {
         guard let regex = try? NSRegularExpression(pattern: pattern) else {
-            return text
+            return []
         }
 
         let nsText = text as NSString
@@ -122,26 +105,36 @@ final class DocumentTokenizer {
             range: NSRange(location: 0, length: nsText.length)
         )
 
-        let replacements = matches.compactMap { match -> (Range<String.Index>, String)? in
+        return matches.compactMap { match -> Range<String.Index>? in
             let targetRange = match.range(at: group)
             guard targetRange.location != NSNotFound,
                   let range = Range(targetRange, in: text) else {
                 return nil
             }
 
-            return (range, transform(String(text[range])))
+            return range
         }
+    }
 
-        var output = text
-        for (range, replacement) in replacements.reversed() {
-            guard let outputRange = Range(NSRange(range, in: text), in: output) else {
+    private func nonOverlappingRanges(from ranges: [Range<String.Index>]) -> [Range<String.Index>] {
+        let sortedRanges = ranges.sorted {
+            if $0.lowerBound == $1.lowerBound {
+                return $0.upperBound > $1.upperBound
+            }
+
+            return $0.lowerBound < $1.lowerBound
+        }
+        var selected: [Range<String.Index>] = []
+
+        for range in sortedRanges {
+            guard !selected.contains(where: { $0.overlaps(range) }) else {
                 continue
             }
 
-            output.replaceSubrange(outputRange, with: replacement)
+            selected.append(range)
         }
 
-        return output
+        return selected
     }
 
     private static let nameWord = #"[A-Z][A-Za-z'’-]+"#
@@ -165,4 +158,15 @@ final class DocumentTokenizer {
         + nameWord
         + #"){0,3}(?![A-Za-z])"#
     private static let numberPattern = #"(?<![A-Za-z])[-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?![A-Za-z])"#
+}
+
+enum DocumentTokenizerError: LocalizedError {
+    case tokenLimitExceeded(maximum: Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .tokenLimitExceeded(let maximum):
+            return "Document tokenization exceeded TOKEN_\(String(format: "%04d", maximum)). The document contains too many names or numeric values to send safely."
+        }
+    }
 }
