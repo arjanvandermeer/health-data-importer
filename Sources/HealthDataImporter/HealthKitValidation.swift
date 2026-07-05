@@ -70,8 +70,9 @@ enum HealthKitValidator {
         }
 
         let observations = root["observations"] as? [[String: Any]] ?? []
+        let fallbackDate = documentFallbackDate(from: root)
         let validated = observations.enumerated().map { index, observation in
-            validateObservation(index: index, observation: observation, catalog: catalog)
+            validateObservation(index: index, observation: observation, fallbackDate: fallbackDate, catalog: catalog)
         }
 
         let acceptedCount = validated.filter { $0.decision == .accept }.count
@@ -94,12 +95,13 @@ enum HealthKitValidator {
     private static func validateObservation(
         index: Int,
         observation: [String: Any],
+        fallbackDate: String?,
         catalog: HealthKitMetricCatalog
     ) -> ObservationValidation {
         let name = stringValue(observation["name"])
         let unit = stringValue(observation["unit"])
         let value = stringValue(observation["value"])
-        let date = stringValue(observation["date"])
+        let date = observationDate(from: observation, fallbackDate: fallbackDate)
         let category = stringValue(observation["appleHealthCategory"])
         var reasons: [String] = []
 
@@ -107,7 +109,7 @@ enum HealthKitValidator {
             return rejected(index: index, observation: observation, reason: "Missing observation name.")
         }
 
-        if let bloodPressure = validateBloodPressure(index: index, observation: observation, name: name) {
+        if let bloodPressure = validateBloodPressure(index: index, observation: observation, name: name, fallbackDate: fallbackDate) {
             return bloodPressure
         }
 
@@ -164,7 +166,8 @@ enum HealthKitValidator {
     private static func validateBloodPressure(
         index: Int,
         observation: [String: Any],
-        name: String
+        name: String,
+        fallbackDate: String?
     ) -> ObservationValidation? {
         let normalizedName = name.lowercased()
             .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
@@ -176,7 +179,7 @@ enum HealthKitValidator {
 
         let value = stringValue(observation["value"])
         let unit = stringValue(observation["unit"])
-        let date = stringValue(observation["date"])
+        let date = observationDate(from: observation, fallbackDate: fallbackDate)
         let category = stringValue(observation["appleHealthCategory"])
         var reasons: [String] = []
 
@@ -242,6 +245,33 @@ enum HealthKitValidator {
         }
 
         return (systolic, diastolic)
+    }
+
+    private static func documentFallbackDate(from root: [String: Any]) -> String? {
+        let sourceSummary = root["sourceSummary"] as? [String: Any]
+        let encounter = root["encounter"] as? [String: Any]
+
+        return firstNonEmptyString([
+            sourceSummary.flatMap { stringValue($0["inferredPrimaryDate"]) },
+            encounter.flatMap { stringValue($0["date"]) }
+        ])
+    }
+
+    private static func observationDate(from observation: [String: Any], fallbackDate: String?) -> String? {
+        firstNonEmptyString([
+            stringValue(observation["date"]),
+            fallbackDate
+        ])
+    }
+
+    private static func firstNonEmptyString(_ values: [String?]) -> String? {
+        values.first { value in
+            guard let value else {
+                return false
+            }
+
+            return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } ?? nil
     }
 
     private static func rejected(index: Int, observation: [String: Any], reason: String) -> ObservationValidation {

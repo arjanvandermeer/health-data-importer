@@ -68,6 +68,91 @@ import Testing
     #expect(output.validation.observations[0].reasons.contains { $0.contains("outside plausible range") })
 }
 
+@Test func usesDocumentPrimaryDateWhenObservationDateIsMissing() throws {
+    let raw = """
+    {
+      "sourceSummary": {"inferredPrimaryDate": "2026-07-05"},
+      "patient": {},
+      "observations": [
+        {"appleHealthCategory": "vital", "name": "Temperature", "value": "36.7", "unit": "C", "date": null}
+      ]
+    }
+    """
+    let identity = IdentityValidationReport(
+        decision: .unableToVerify,
+        extractedPatient: .init(name: nil, dateOfBirth: nil),
+        activeUser: .init(
+            localAccountFullName: nil,
+            contactsMeCardName: nil,
+            contactsMeCardDateOfBirth: nil,
+            contactsStatus: "not tested",
+            healthKitDateOfBirth: nil,
+            healthKitStatus: "not tested"
+        ),
+        checks: [],
+        reasons: []
+    )
+
+    let output = try HealthKitValidator.validate(rawLLMResponse: raw, identityValidation: identity)
+
+    #expect(output.validation.summary.accepted == 1)
+    #expect(output.validation.observations[0].decision == .accept)
+    #expect(output.validation.observations[0].date == "2026-07-05")
+    #expect(!output.validation.observations[0].reasons.contains("Missing observation date."))
+}
+
+@Test func usesDocumentPrimaryDateForBloodPressureWhenObservationDateIsMissing() throws {
+    let raw = """
+    {
+      "sourceSummary": {"inferredPrimaryDate": "2026-07-05"},
+      "patient": {},
+      "observations": [
+        {"appleHealthCategory": "vital", "name": "Blood pressure", "value": "122/78", "unit": "mmHg", "date": null}
+      ]
+    }
+    """
+    let identity = IdentityValidationReport(
+        decision: .unableToVerify,
+        extractedPatient: .init(name: nil, dateOfBirth: nil),
+        activeUser: .init(
+            localAccountFullName: nil,
+            contactsMeCardName: nil,
+            contactsMeCardDateOfBirth: nil,
+            contactsStatus: "not tested",
+            healthKitDateOfBirth: nil,
+            healthKitStatus: "not tested"
+        ),
+        checks: [],
+        reasons: []
+    )
+
+    let output = try HealthKitValidator.validate(rawLLMResponse: raw, identityValidation: identity)
+
+    #expect(output.validation.summary.accepted == 1)
+    #expect(output.validation.observations[0].decision == .accept)
+    #expect(output.validation.observations[0].date == "2026-07-05")
+    #expect(!output.validation.observations[0].reasons.contains("Missing observation date."))
+}
+
+@Test func infersReportDateFromLocalDocumentText() {
+    let text = """
+    Patient name: Alex Sample
+    Report date: 05 Jul 2026
+    Height 178 cm
+    """
+
+    let inferred = DocumentDateInferrer.inferPrimaryDate(from: text)
+
+    #expect(inferred?.date == "2026-07-05")
+    #expect(inferred?.basis == "reportDate")
+}
+
+@Test func skipsAmbiguousNumericDocumentDates() {
+    let text = "Report date: 05/07/2026"
+
+    #expect(DocumentDateInferrer.inferPrimaryDate(from: text) == nil)
+}
+
 @Test func repairsTrailingCommaJSONFromModels() throws {
     let raw = """
     {
