@@ -83,6 +83,22 @@ HealthKit mapping rules live in `Sources/HealthDataImporter/Resources/healthkit-
 
 The LLM does not decide the HealthKit key. Swift code validates the LLM output against this mapping file before printing the final report.
 
+## Tests
+
+Run the normal offline test suite with:
+
+```bash
+swift test
+```
+
+There is also an opt-in live OpenRouter regression test for the full sample-PDF pipeline. It does not call the model unless explicitly enabled:
+
+```bash
+LIVE_OPENROUTER_REGRESSION_TESTS=1 swift test --filter liveOpenRouterSamplePDFRegression
+```
+
+That test requires `OPENROUTER_API_KEY` in the environment or a local `.env` file. It is intended for manual regression checks, not every commit or deployment.
+
 ## Identity validation
 
 The tool checks whether the extracted patient appears to match the active user before any future HealthKit write step.
