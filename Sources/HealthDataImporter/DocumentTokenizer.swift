@@ -157,7 +157,7 @@ final class DocumentTokenizer {
         + horizontalSpace
         + nameWord
         + #"){0,3}(?![A-Za-z])"#
-    private static let numberPattern = #"(?<![A-Za-z])[-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?![A-Za-z])"#
+    private static let numberPattern = #"(?<![A-Za-z0-9])[-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?![A-Za-z])"#
 }
 
 enum DocumentTokenizerError: LocalizedError {

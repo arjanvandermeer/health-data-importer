@@ -103,6 +103,23 @@ import Testing
     #expect(tokenizer.detokenize(tokenized) == text)
 }
 
+@Test func preservesSeparatorsInNumericRanges() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = """
+    Activity: Runs or brisk walks 3 times per week, 20-30 minutes per session
+    Range with spaces: 120 - 130 bpm
+    En dash range: 5–10 reps
+    """
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized.contains("Activity: Runs or brisk walks TOKEN_0001 times per week, TOKEN_0002-TOKEN_0003 minutes per session"))
+    #expect(tokenized.contains("Range with spaces: TOKEN_0004 - TOKEN_0005 bpm"))
+    #expect(tokenized.contains("En dash range: TOKEN_0006–TOKEN_0007 reps"))
+    #expect(!tokenized.contains("TOKEN_0002TOKEN_0003"))
+    #expect(tokenizer.detokenize(tokenized) == text)
+}
+
 @Test func repeatedValuesGetSeparateTokens() throws {
     let tokenizer = DocumentTokenizer()
     let text = """
