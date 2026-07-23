@@ -4,6 +4,7 @@
 xcuserdata/
 .vscode/
 DerivedData/
+Backend/openrouter-worker/node_modules/
 .swiftpm/configuration/registries.json
 .swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
 .netrc
@@ -12,3 +13,5 @@ tmp/
 .env.*
 !.env.example
 /AppEnv.local
+/output1.txt
+/output2.txt

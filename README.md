@@ -8,7 +8,7 @@ A standalone Swift command-line app for importing a local PDF, HTML, or Office d
 swift run health-data-importer path/to/document.pdf
 ```
 
-The tool infers the document's primary report, visit, specimen, or measurement date and prints JSON for that date only.
+The tool infers the document's primary report, visit, specimen, or measurement date, prints JSON for that date only, and stores the successfully imported original in iCloud Drive.
 
 Override the model if needed:
 
@@ -16,7 +16,19 @@ Override the model if needed:
 swift run health-data-importer --model openai/gpt-4o-mini path/to/document.pdf
 ```
 
-It prints to stdout only. It does not write to Apple Health.
+It prints the extraction to stdout. It does not write to Apple Health.
+
+### Stored original files
+
+Successful imports retain the original file in the app's iCloud Drive container. Each entry records the original file name, extracted document date (when found), and upload date.
+
+```bash
+swift run health-data-importer files list
+swift run health-data-importer files retrieve <id> [destination]
+swift run health-data-importer files delete <id>
+```
+
+The optional destination can be a file path or a directory; when omitted, retrieval uses the current directory. For local development or machines without the app's iCloud container, set `HEALTH_DATA_IMPORTER_ARCHIVE_DIR` to use an explicit archive directory.
 
 The output includes the LLM extraction, an identity validation report, and a deterministic observation validation report. The observation report says whether each observation is accepted or rejected, which Apple Health key it maps to, and why.
 
@@ -55,7 +67,7 @@ Open the real iOS app project, not `Package.swift`, when running in the simulato
 open iOS/HealthDataImporterIOS.xcodeproj
 ```
 
-Use the `HealthDataImporterIOS` scheme. Its first screen has one document picker button. After a file is selected, it uses the shared importer engine and shows the resulting JSON on the next screen.
+Use the `HealthDataImporterIOS` scheme. Its first screen has a document picker button and, when archived imports exist, an Imported Files button. After a file is selected, it uses the shared importer engine, stores the successful original in iCloud, and shows the resulting JSON on the next screen. The Imported Files screen shows the file name, extracted document date, upload date, and controls to open/share or delete the original.
 
 For local simulator runs, endpoint configuration is read from ignored local env files. Keep OpenRouter keys out of the app and use the Cloudflare Worker proxy in `Backend/openrouter-worker`.
 

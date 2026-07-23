@@ -6,6 +6,7 @@ struct ImportHomeView: View {
     @State private var isProcessing = false
     @State private var result: ImportResult?
     @State private var errorMessage: String?
+    @State private var storedFiles: [StoredImportedFile] = []
 
     private let configuration: LLMConfiguration = {
         let loadedConfiguration = EnvLoader.loadLLMConfiguration(sourceFilePath: #filePath)
@@ -30,6 +31,17 @@ struct ImportHomeView: View {
                 .controlSize(.large)
                 .disabled(isProcessing)
 
+                if !storedFiles.isEmpty {
+                    NavigationLink {
+                        StoredFilesView(files: $storedFiles)
+                    } label: {
+                        Label("Imported Files (\(storedFiles.count))", systemImage: "icloud.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                }
+
                 if isProcessing {
                     ProgressView("Processing document...")
                 }
@@ -43,6 +55,7 @@ struct ImportHomeView: View {
             }
             .padding()
             .navigationTitle("Health Importer")
+            .task { refreshStoredFiles() }
             .navigationDestination(item: $result) { result in
                 ResultView(resultText: result.text)
             }
@@ -96,12 +109,17 @@ struct ImportHomeView: View {
             }
 
             do {
-                let output = try await HealthDataImporterEngine.processFile(
+                let processed = try await HealthDataImporterEngine.processImport(
                     at: url,
                     configuration: configuration
                 )
+                _ = try ImportedFileStore().store(
+                    fileAt: url,
+                    documentDate: processed.documentDate
+                )
                 await MainActor.run {
-                    result = ImportResult(text: output)
+                    result = ImportResult(text: processed.output)
+                    refreshStoredFiles()
                     isProcessing = false
                 }
             } catch {
@@ -110,6 +128,16 @@ struct ImportHomeView: View {
                     isProcessing = false
                 }
             }
+        }
+    }
+
+    private func refreshStoredFiles() {
+        do {
+            storedFiles = try ImportedFileStore().list()
+        } catch ImportedFileStoreError.iCloudUnavailable {
+            storedFiles = []
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }
@@ -132,5 +160,50 @@ struct ResultView: View {
         }
         .navigationTitle("Extracted Data")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct StoredFilesView: View {
+    @Binding var files: [StoredImportedFile]
+    @State private var errorMessage: String?
+
+    var body: some View {
+        List {
+            if let errorMessage {
+                Text(errorMessage).foregroundStyle(.red)
+            }
+            ForEach(files) { file in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(file.fileName).font(.headline)
+                    LabeledContent("Document date", value: file.documentDate ?? "Not found")
+                    LabeledContent("Uploaded", value: file.uploadedAt.formatted(date: .abbreviated, time: .shortened))
+                    if let url = try? ImportedFileStore().fileURL(for: file.id) {
+                        ShareLink(item: url) {
+                            Label("Open or Share File", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .onDelete(perform: delete)
+        }
+        .navigationTitle("Imported Files")
+        .overlay {
+            if files.isEmpty {
+                ContentUnavailableView("No Imported Files", systemImage: "doc")
+            }
+        }
+    }
+
+    private func delete(at offsets: IndexSet) {
+        do {
+            let store = try ImportedFileStore()
+            for index in offsets {
+                try store.delete(id: files[index].id)
+            }
+            files.remove(atOffsets: offsets)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }

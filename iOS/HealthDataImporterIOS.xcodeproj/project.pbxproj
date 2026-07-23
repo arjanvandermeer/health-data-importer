@@ -23,6 +23,7 @@
 		10000000000000000000000E /* ResourceBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000E /* ResourceBundle.swift */; };
 		10000000000000000000000F /* healthkit-metrics.json in Resources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000F /* healthkit-metrics.json */; };
 		100000000000000000000010 /* name-aliases.json in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000010 /* name-aliases.json */; };
+		100000000000000000000012 /* ImportedFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* ImportedFileStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -43,6 +44,8 @@
 		20000000000000000000000F /* healthkit-metrics.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "healthkit-metrics.json"; path = "../Sources/HealthDataImporterCore/Resources/healthkit-metrics.json"; sourceTree = SOURCE_ROOT; };
 		200000000000000000000010 /* name-aliases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "name-aliases.json"; path = "../Sources/HealthDataImporterCore/Resources/name-aliases.json"; sourceTree = SOURCE_ROOT; };
 		200000000000000000000011 /* HealthDataImporterIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HealthDataImporterIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000012 /* ImportedFileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ImportedFileStore.swift; path = ../Sources/HealthDataImporterCore/ImportedFileStore.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000013 /* HealthDataImporterIOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HealthDataImporterIOS.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -71,6 +74,7 @@
 			children = (
 				200000000000000000000001 /* HealthDataImporterIOSApp.swift */,
 				200000000000000000000002 /* ImportHomeView.swift */,
+				200000000000000000000013 /* HealthDataImporterIOS.entitlements */,
 			);
 			path = HealthDataImporterIOS;
 			sourceTree = "<group>";
@@ -90,6 +94,7 @@
 				20000000000000000000000C /* PatientIdentityValidation.swift */,
 				20000000000000000000000D /* PromptInjectionValidator.swift */,
 				20000000000000000000000E /* ResourceBundle.swift */,
+				200000000000000000000012 /* ImportedFileStore.swift */,
 			);
 			name = HealthDataImporterCore;
 			sourceTree = "<group>";
@@ -195,6 +200,7 @@
 				10000000000000000000000C /* PatientIdentityValidation.swift in Sources */,
 				10000000000000000000000D /* PromptInjectionValidator.swift in Sources */,
 				10000000000000000000000E /* ResourceBundle.swift in Sources */,
+				100000000000000000000012 /* ImportedFileStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -321,6 +327,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = HealthDataImporterIOS/HealthDataImporterIOS.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
 				GENERATE_INFOPLIST_FILE = YES;
@@ -349,6 +356,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = HealthDataImporterIOS/HealthDataImporterIOS.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Health Importer";
