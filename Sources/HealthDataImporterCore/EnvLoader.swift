@@ -61,8 +61,10 @@ public enum EnvLoader {
     private static let fallbackModel = "google/gemini-2.5-flash-lite"
     private static let fallbackEndpoint = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
 
-    public static func loadLLMConfiguration(sourceFilePath: String? = nil) -> LLMConfiguration {
-        let processEnvironment = ProcessInfo.processInfo.environment
+    public static func loadLLMConfiguration(
+        sourceFilePath: String? = nil,
+        environment processEnvironment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> LLMConfiguration {
         let fileValues = mergedEnvFileValues(sourceFilePath: sourceFilePath)
 
         let apiKey = clean(processEnvironment[apiKeyName])
@@ -123,17 +125,18 @@ public enum EnvLoader {
         var candidates: [URL] = []
         let cursor = URL(fileURLWithPath: fileManager.currentDirectoryPath)
 
-        candidates.append(contentsOf: bundledEnvFileCandidates())
-        appendEnvCandidates(startingAt: cursor, to: &candidates)
-
         if let sourceFilePath {
             let sourceDirectory = URL(fileURLWithPath: sourceFilePath).deletingLastPathComponent()
             appendEnvCandidates(startingAt: sourceDirectory, to: &candidates)
         }
 
+        appendEnvCandidates(startingAt: cursor, to: &candidates)
+
         if let homeURL = homeDirectoryURL() {
             candidates.append(homeURL.appendingPathComponent(".config/health-data-importer/.env"))
         }
+
+        candidates.append(contentsOf: bundledEnvFileCandidates())
 
         var seen = Set<String>()
         return candidates.filter { url in

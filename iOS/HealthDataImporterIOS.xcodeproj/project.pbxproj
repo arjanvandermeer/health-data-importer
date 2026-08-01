@@ -26,6 +26,7 @@
 		100000000000000000000012 /* ImportedFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* ImportedFileStore.swift */; };
 		100000000000000000000014 /* PromptResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000014 /* PromptResolver.swift */; };
 		100000000000000000000015 /* apple-foundation.txt in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* apple-foundation.txt */; };
+		100000000000000000000016 /* AppleFoundationModelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* AppleFoundationModelProvider.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -50,6 +51,7 @@
 		200000000000000000000013 /* HealthDataImporterIOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HealthDataImporterIOS.entitlements; sourceTree = "<group>"; };
 		200000000000000000000014 /* PromptResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PromptResolver.swift; path = ../Sources/HealthDataImporterCore/PromptResolver.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000015 /* apple-foundation.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "apple-foundation.txt"; path = "../Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt"; sourceTree = SOURCE_ROOT; };
+		200000000000000000000016 /* AppleFoundationModelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppleFoundationModelProvider.swift; path = ../Sources/HealthDataImporterCore/AppleFoundationModelProvider.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -86,6 +88,7 @@
 		400000000000000000000003 /* HealthDataImporterCore */ = {
 			isa = PBXGroup;
 			children = (
+				200000000000000000000016 /* AppleFoundationModelProvider.swift */,
 				200000000000000000000003 /* DocumentDateInferrer.swift */,
 				200000000000000000000004 /* DocumentReader.swift */,
 				200000000000000000000005 /* DocumentTokenizer.swift */,
@@ -209,6 +212,7 @@
 				100000000000000000000014 /* PromptResolver.swift in Sources */,
 				10000000000000000000000E /* ResourceBundle.swift in Sources */,
 				100000000000000000000012 /* ImportedFileStore.swift in Sources */,
+				100000000000000000000016 /* AppleFoundationModelProvider.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

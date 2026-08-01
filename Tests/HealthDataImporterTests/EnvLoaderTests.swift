@@ -30,7 +30,8 @@ import Testing
     }
 
     let configuration = EnvLoader.loadLLMConfiguration(
-        sourceFilePath: nested.appendingPathComponent("report.pdf").path
+        sourceFilePath: nested.appendingPathComponent("report.pdf").path,
+        environment: [:]
     )
 
     #expect(configuration.provider == .appleFoundation)

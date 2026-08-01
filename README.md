@@ -72,7 +72,7 @@ For Apple Foundation Models:
 LLM_PROVIDER=apple-foundation
 ```
 
-This keeps document extraction, prompt-injection validation, tokenization, detokenization, date rewriting, identity checks, and HealthKit validation local. The provider only replaces the model-generation step. If Apple Foundation Models are unavailable, the app fails with a clear provider-unavailable error instead of falling back silently.
+This keeps document extraction, prompt-injection validation, tokenization, detokenization, date rewriting, identity checks, and HealthKit validation local. The provider only replaces the model-generation step. The Apple provider uses FoundationModels guided Swift generation (`@Generable`/`@Guide`) instead of OpenRouter's HTTP JSON schema, then runs an Apple-only source-traceability pass before handing results to the shared validator. If Apple Foundation Models are unavailable, the app fails with a clear provider-unavailable error instead of falling back silently.
 
 ### Prompt Overrides
 
@@ -83,7 +83,7 @@ The importer supports provider/model-specific prompt files. Prompt selection ord
 3. Bundled or local `Prompts/<provider>.txt`
 4. Built-in default prompt
 
-For example, Apple Foundation Models currently uses the compact bundled prompt at `Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt`. OpenRouter uses the built-in strict default unless a matching prompt file or explicit `LLM_PROMPT_PATH` is provided.
+For example, Apple Foundation Models currently uses the compact bundled prompt at `Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt`. OpenRouter uses the built-in strict default unless a matching prompt file or explicit `LLM_PROMPT_PATH` is provided. Apple prompt overrides should describe extraction behavior, not raw JSON syntax, because the Apple provider supplies the output structure through FoundationModels guided generation.
 
 `.env` files are ignored by Git.
 
@@ -132,7 +132,7 @@ Sample PDF inputs live in `Samples/`.
 
 ## Tokenization and privacy
 
-Before sending extracted text to OpenRouter, the CLI tokenizes common sensitive values locally and keeps the token map in memory only.
+Before passing extracted text to a model provider, the CLI tokenizes common sensitive values locally and keeps the token map in memory only.
 
 - The input file name is replaced with `TOKEN_FILENAME`.
 - Email addresses are replaced with `TOKEN_EMAIL_ADDRESS`, then `TOKEN_EMAIL_ADDRESS_AAAA`, and so on.
@@ -145,7 +145,7 @@ The CLI also stops before sending if the original file name or extracted documen
 
 Tokenization is limited and does not guarantee privacy. It does not broadly rewrite prose, addresses, organization names, locations, rare identifiers, unusual spellings, or context that could identify a person. Treat it as a best-effort reduction step, not as anonymization.
 
-As a second line of defense, configure OpenRouter privacy or data rules to redact any remaining numeric value. Prefer a rule that does not redact digits attached to letters, because units such as `kg/m2` or `kg/m²` should remain intact. For example, `(?<![A-Za-z_])\d+(?:[.,]\d+)?(?![A-Za-z_])` avoids the app's alphabetic tokens and skips unit suffix digits.
+As a second line of defense for remote OpenRouter traffic, configure OpenRouter privacy or data rules to redact any remaining numeric value. Prefer a rule that does not redact digits attached to letters, because units such as `kg/m2` or `kg/m²` should remain intact. For example, `(?<![A-Za-z_])\d+(?:[.,]\d+)?(?![A-Za-z_])` avoids the app's alphabetic tokens and skips unit suffix digits.
 
 ## Prompt-injection guardrail
 
