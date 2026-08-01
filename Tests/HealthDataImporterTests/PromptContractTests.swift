@@ -60,10 +60,12 @@ import Testing
     let prompt = PromptResolver.systemPrompt(for: configuration)
 
     #expect(prompt.contains("You extract Apple Health import data"))
-    #expect(prompt.contains("Use the FoundationModels guided Swift structure supplied by the app"))
-    #expect(prompt.contains("Only emit an observation when the document text contains a concrete value"))
-    #expect(prompt.contains("Do not emit observations with value nil."))
-    #expect(prompt.contains("Do not emit observations with sourceText nil."))
+    #expect(prompt.contains("using the guided Swift structure supplied by the app"))
+    #expect(prompt.contains("Emit every supported observation value from the primary clinical date"))
+    #expect(prompt.contains("Observation value must be the numeric/token value"))
+    #expect(prompt.contains("Each observation needs sourceText"))
+    #expect(prompt.contains("Scan the entire document line by line."))
+    #expect(prompt.contains("If one source line contains multiple supported measurements"))
     #expect(prompt.contains("Never invent a fallback date such as 2000-01-01."))
     #expect(prompt.contains("Use ISO calendar dates as YYYY-MM-DD"))
     #expect(prompt.contains("Swift code performs deterministic validation after extraction."))
@@ -227,11 +229,36 @@ import Testing
 
     let sanitized = AppleFoundationExtractionPostprocessor.sanitize(extraction, document: document)
 
-    #expect(sanitized.patient.name == nil)
+    #expect(sanitized.patient.name == "TOKEN_AAAA")
     #expect(sanitized.patient.dateOfBirth == nil)
     #expect(sanitized.warnings.contains {
         $0.contains("patient metadata that was not present")
     })
+}
+
+@Test func appleFoundationPostprocessorRepairsPatientMetadataFromSourceLines() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "Patient name TOKEN_AAAA Report ID DHR-TOKEN_AAAB\nDate of birth TOKEN_AAAC Jan TOKEN_AAAD Report date TOKEN_AAAE Jul TOKEN_AAAF\nSex Not specified",
+        originalCharacterCount: 106,
+        visibleCharacterCount: 106,
+        wasTruncated: false
+    )
+
+    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(
+        appleFoundationExtraction(observations: []),
+        document: document
+    )
+
+    #expect(sanitized.patient.name == "TOKEN_AAAA")
+    #expect(sanitized.patient.dateOfBirth == "TOKEN_AAAC Jan TOKEN_AAAD")
+    #expect(sanitized.patient.sex == "Not specified")
 }
 
 @Test func appleFoundationPostprocessorRepairsSourceTextFromEvidenceLine() throws {
@@ -269,6 +296,233 @@ import Testing
 
     #expect(sanitized.observations.count == 1)
     #expect(sanitized.observations.first?.sourceText == "Weight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2")
+}
+
+@Test func appleFoundationPostprocessorRepairsMissingUnitAndCombinedValue() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "Height TOKEN_AAAA cm Self-reported",
+        originalCharacterCount: 35,
+        visibleCharacterCount: 35,
+        wasTruncated: false
+    )
+    let extraction = appleFoundationExtraction(
+        observations: [
+            AppleFoundationObservation(
+                appleHealthCategory: "bodyMeasurement",
+                name: "Height",
+                value: "TOKEN_AAAA cm",
+                unit: nil,
+                referenceRange: nil,
+                status: nil,
+                date: nil,
+                time: nil,
+                endDateOrTime: nil,
+                sourceText: "Height TOKEN_AAAA cm Self-reported"
+            )
+        ]
+    )
+
+    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(extraction, document: document)
+
+    #expect(sanitized.observations.first?.value == "TOKEN_AAAA")
+    #expect(sanitized.observations.first?.unit == "cm")
+}
+
+@Test func appleFoundationPostprocessorRepairsCategoryFromObservationName() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "Fasting glucose TOKEN_AAAA mmol/L 3.9 - 5.5",
+        originalCharacterCount: 48,
+        visibleCharacterCount: 48,
+        wasTruncated: false
+    )
+    let extraction = appleFoundationExtraction(
+        observations: [
+            AppleFoundationObservation(
+                appleHealthCategory: "nutrition",
+                name: "Fasting glucose",
+                value: "TOKEN_AAAA mmol/L",
+                unit: "mmol/L",
+                referenceRange: nil,
+                status: nil,
+                date: nil,
+                time: nil,
+                endDateOrTime: nil,
+                sourceText: "Fasting glucose TOKEN_AAAA mmol/L 3.9 - 5.5"
+            )
+        ]
+    )
+
+    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(extraction, document: document)
+
+    #expect(sanitized.observations.first?.appleHealthCategory == "lab")
+    #expect(sanitized.observations.first?.value == "TOKEN_AAAA")
+    #expect(sanitized.observations.first?.unit == "mmol/L")
+}
+
+@Test func appleFoundationPostprocessorDropsSemanticallyMismatchedEvidenceLine() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "Height TOKEN_AAAA cm Self-reported",
+        originalCharacterCount: 35,
+        visibleCharacterCount: 35,
+        wasTruncated: false
+    )
+    let extraction = appleFoundationExtraction(
+        observations: [
+            AppleFoundationObservation(
+                appleHealthCategory: "bodyMeasurement",
+                name: "Body Fat Percentage",
+                value: "TOKEN_AAAA",
+                unit: "cm",
+                referenceRange: nil,
+                status: nil,
+                date: nil,
+                time: nil,
+                endDateOrTime: nil,
+                sourceText: "Height TOKEN_AAAA cm Self-reported"
+            )
+        ]
+    )
+
+    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(extraction, document: document)
+
+    #expect(sanitized.observations.isEmpty)
+}
+
+@Test func appleFoundationPostprocessorReplacesStaleTraceWarnings() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "Height TOKEN_AAAA cm Self-reported",
+        originalCharacterCount: 35,
+        visibleCharacterCount: 35,
+        wasTruncated: false
+    )
+    var extraction = appleFoundationExtraction(observations: [])
+    extraction.warnings = [
+        "Apple Foundation generated 3 observations without source-traceable values; they were removed before validation.",
+        "sample warning",
+        "sample warning"
+    ]
+
+    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(extraction, document: document)
+
+    #expect(!sanitized.warnings.contains {
+        $0.contains("3 observations without source-traceable values")
+    })
+    #expect(sanitized.warnings == ["sample warning"])
+}
+
+@Test func appleFoundationPromptIncludesObservationEvidenceLines() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "Header\nHeight TOKEN_AAAA cm\nRoutine follow up\nBlood pressure TOKEN_AAAB/TOKEN_AAAC mmHg",
+        originalCharacterCount: 88,
+        visibleCharacterCount: 88,
+        wasTruncated: false
+    )
+
+    let prompt = AppleFoundationPromptBuilder.userPrompt(for: document)
+
+    #expect(prompt.contains("SOURCE OBSERVATION LINES"))
+    #expect(prompt.contains("1. Height TOKEN_AAAA cm"))
+    #expect(prompt.contains("2. Blood pressure TOKEN_AAAB/TOKEN_AAAC mmHg"))
+    #expect(!prompt.contains("Routine follow up\n1."))
+}
+
+@Test func appleFoundationBackfillPromptUsesOnlyObservationEvidenceLines() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "Header\nWeight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2\nFooter without values",
+        originalCharacterCount: 73,
+        visibleCharacterCount: 73,
+        wasTruncated: false
+    )
+
+    let prompt = AppleFoundationPromptBuilder.observationBackfillPrompt(
+        for: document,
+        existingObservations: []
+    )
+
+    #expect(prompt.contains("Generate only observations from SOURCE OBSERVATION LINES"))
+    #expect(prompt.contains("EXISTING OBSERVATIONS"))
+    #expect(prompt.contains("Weight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2"))
+    #expect(!prompt.contains("Footer without values"))
+}
+
+@Test func appleFoundationPostprocessorRepairsStatusValueFromEvidenceLine() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "Temperature TOKEN_AAAA C Afebrile",
+        originalCharacterCount: 34,
+        visibleCharacterCount: 34,
+        wasTruncated: false
+    )
+    let extraction = appleFoundationExtraction(
+        observations: [
+            AppleFoundationObservation(
+                appleHealthCategory: "vital",
+                name: "Temperature",
+                value: "Afebrile",
+                unit: "C",
+                referenceRange: nil,
+                status: nil,
+                date: nil,
+                time: nil,
+                endDateOrTime: nil,
+                sourceText: "Temperature reading Afebrile"
+            )
+        ]
+    )
+
+    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(extraction, document: document)
+
+    #expect(sanitized.observations.count == 1)
+    #expect(sanitized.observations.first?.value == "TOKEN_AAAA")
+    #expect(sanitized.observations.first?.sourceText == "Temperature TOKEN_AAAA C Afebrile")
 }
 
 @Test func appleFoundationJSONEncoderPreservesNullShape() throws {
