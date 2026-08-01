@@ -325,7 +325,7 @@ final class DocumentTokenizer {
         + #"){0,3}(?![A-Za-z])"#
     private static let emailPattern = #"(?i)(?<![A-Za-z0-9._%+\-])[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}(?![A-Za-z0-9._%+\-])"#
     private static let urlPattern = #"(?i)\bhttps?://[^\s<>"']+"#
-    private static let numberPattern = #"(?<![A-Za-z0-9])[-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?![A-Za-z])"#
+    private static let numberPattern = #"(?<![A-Za-z0-9])[-+]?(?:\d+[.,]\d+|\d+|[.,]\d+)(?!\d)"#
     private static let numberWords = Set([
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
         "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",

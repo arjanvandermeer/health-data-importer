@@ -1,0 +1,29 @@
+name: Live model canary
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Number of repeated token-fidelity extractions
+        required: false
+        default: "5"
+  schedule:
+    - cron: "17 3 * * *"
+
+jobs:
+  token-fidelity:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run repeated live extraction canary
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          LIVE_OPENROUTER_REGRESSION_TESTS: "1"
+          LIVE_OPENROUTER_RUNS: ${{ inputs.runs || '5' }}
+        run: |
+          if [[ -z "$OPENROUTER_API_KEY" ]]; then
+            echo "OPENROUTER_API_KEY is not configured; skipping live canary."
+            exit 0
+          fi
+          swift test --filter liveOpenRouter

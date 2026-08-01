@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 
 struct LLMClient {
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
@@ -10,52 +13,21 @@ struct LLMClient {
         let tokenizedText = try tokenizer.tokenizeAdditionalText(document.text)
         let tokenizedDocument = document.replacing(fileName: tokenizedFileName, text: tokenizedText)
 
-        var request = URLRequest(url: configuration.endpoint)
-        request.httpMethod = "POST"
-        if !configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
-        }
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("health-data-importer", forHTTPHeaderField: "X-Title")
-        request.timeoutInterval = 120
-
-        let body = ChatCompletionRequest(
-            model: configuration.model,
-            messages: [
-                .init(role: "system", content: Prompt.system),
-                .init(role: "user", content: Prompt.userMessage(for: tokenizedDocument))
-            ],
-            temperature: 0,
-            maxTokens: 12_000,
-            responseFormat: .init(type: "json_object")
+        let content = try await provider(for: configuration).extractAppleHealthData(
+            from: tokenizedDocument,
+            configuration: configuration
         )
 
-        request.httpBody = try JSONEncoder().encode(body)
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw LLMClientError.invalidResponse
-        }
-
-        guard (200..<300).contains(httpResponse.statusCode) else {
-            if let failure = try? JSONDecoder().decode(OpenRouterFailure.self, from: data) {
-                throw LLMClientError.requestFailed(httpResponse.statusCode, failure.error.message)
-            }
-
-            let responseText = String(data: data, encoding: .utf8) ?? "No response body."
-            throw LLMClientError.requestFailed(httpResponse.statusCode, responseText)
-        }
-
-        let decoded = try JSONDecoder().decode(OpenRouterResponse.self, from: data)
-        if let finishReason = decoded.choices.first?.finishReason, isTokenLimitFinishReason(finishReason) {
-            throw LLMClientError.outputTruncated
-        }
-
-        guard let content = decoded.choices.first?.message.content, !content.isEmpty else {
-            throw LLMClientError.emptyCompletion
-        }
-
         return try detokenizedModelContent(content, tokenizer: tokenizer, locallyInferredDate: locallyInferredDate)
+    }
+
+    private func provider(for configuration: LLMConfiguration) -> any HealthDataModelProvider {
+        switch configuration.provider {
+        case .openRouter:
+            return OpenRouterModelProvider()
+        case .appleFoundation:
+            return AppleFoundationModelProvider()
+        }
     }
 
     private func detokenizedModelContent(
@@ -92,16 +64,6 @@ struct LLMClient {
         return tokenizer.detokenize(content)
     }
 
-    private func isTokenLimitFinishReason(_ value: String) -> Bool {
-        let normalized = value.lowercased()
-            .replacingOccurrences(of: "_", with: "")
-            .replacingOccurrences(of: "-", with: "")
-
-        return normalized == "length"
-            || normalized == "maxtokens"
-            || normalized == "maxoutputtokens"
-    }
-
     private func preview(_ value: String) -> String {
         let compact = value
             .replacingOccurrences(of: "\n", with: " ")
@@ -112,6 +74,90 @@ struct LLMClient {
         }
 
         return String(compact.prefix(1_400)) + "..."
+    }
+}
+
+protocol HealthDataModelProvider: Sendable {
+    func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String
+}
+
+struct OpenRouterModelProvider: HealthDataModelProvider {
+    func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
+        var request = URLRequest(url: configuration.endpoint)
+        request.httpMethod = "POST"
+        if !configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
+        }
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("health-data-importer", forHTTPHeaderField: "X-Title")
+        request.timeoutInterval = 120
+
+        let body = ChatCompletionRequest(
+            model: configuration.model,
+            messages: [
+                .init(role: "system", content: Prompt.system),
+                .init(role: "user", content: Prompt.userMessage(for: document))
+            ],
+            temperature: 0,
+            topP: 1,
+            seed: 42,
+            maxTokens: 12_000,
+            responseFormat: .strictHealthExtraction,
+            provider: .init(requireParameters: true)
+        )
+
+        request.httpBody = try JSONEncoder().encode(body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw LLMClientError.invalidResponse
+        }
+
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            if let failure = try? JSONDecoder().decode(OpenRouterFailure.self, from: data) {
+                throw LLMClientError.requestFailed(httpResponse.statusCode, failure.error.message)
+            }
+
+            let responseText = String(data: data, encoding: .utf8) ?? "No response body."
+            throw LLMClientError.requestFailed(httpResponse.statusCode, responseText)
+        }
+
+        let decoded = try JSONDecoder().decode(OpenRouterResponse.self, from: data)
+        if let finishReason = decoded.choices.first?.finishReason, isTokenLimitFinishReason(finishReason) {
+            throw LLMClientError.outputTruncated
+        }
+
+        guard let content = decoded.choices.first?.message.content, !content.isEmpty else {
+            throw LLMClientError.emptyCompletion
+        }
+
+        return content
+    }
+
+    private func isTokenLimitFinishReason(_ value: String) -> Bool {
+        let normalized = value.lowercased()
+            .replacingOccurrences(of: "_", with: "")
+            .replacingOccurrences(of: "-", with: "")
+
+        return normalized == "length"
+            || normalized == "maxtokens"
+            || normalized == "maxoutputtokens"
+    }
+}
+
+struct AppleFoundationModelProvider: HealthDataModelProvider {
+    func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, macOS 26.0, *) {
+            let session = LanguageModelSession(instructions: Prompt.system)
+            let response = try await session.respond(to: Prompt.userMessage(for: document))
+            return response.content
+        }
+
+        throw LLMClientError.appleFoundationModelsUnavailable
+        #else
+        throw LLMClientError.appleFoundationModelsUnavailable
+        #endif
     }
 }
 
@@ -309,19 +355,25 @@ enum Prompt {
     }
 }
 
-private struct ChatCompletionRequest: Encodable {
+struct ChatCompletionRequest: Encodable {
     let model: String
     let messages: [Message]
     let temperature: Double
+    let topP: Double
+    let seed: Int
     let maxTokens: Int
     let responseFormat: ResponseFormat
+    let provider: ProviderPreferences
 
     enum CodingKeys: String, CodingKey {
         case model
         case messages
         case temperature
+        case topP = "top_p"
+        case seed
         case maxTokens = "max_tokens"
         case responseFormat = "response_format"
+        case provider
     }
 
     struct Message: Encodable {
@@ -331,6 +383,126 @@ private struct ChatCompletionRequest: Encodable {
 
     struct ResponseFormat: Encodable {
         let type: String
+        let jsonSchema: JSONSchema
+
+        enum CodingKeys: String, CodingKey {
+            case type
+            case jsonSchema = "json_schema"
+        }
+
+        static let strictHealthExtraction = ResponseFormat(
+            type: "json_schema",
+            jsonSchema: JSONSchema(
+                name: "health_document_extraction",
+                strict: true,
+                schema: HealthExtractionSchema.root
+            )
+        )
+    }
+
+    struct JSONSchema: Encodable {
+        let name: String
+        let strict: Bool
+        let schema: JSONValue
+    }
+
+    struct ProviderPreferences: Encodable {
+        let requireParameters: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case requireParameters = "require_parameters"
+        }
+    }
+}
+
+private enum HealthExtractionSchema {
+    static let root: JSONValue = object(
+        properties: [
+            "sourceSummary": object(properties: [
+                "fileName": nullableString,
+                "documentType": nullableString,
+                "inferredPrimaryDate": nullableString,
+                "primaryDateBasis": string,
+                "dateRangeFound": nullableBoolean,
+                "truncated": boolean
+            ]),
+            "patient": object(properties: [
+                "name": nullableString,
+                "age": nullableString,
+                "dateOfBirth": nullableString,
+                "sex": nullableString,
+                "identifiers": array(items: object(properties: [
+                    "type": string,
+                    "value": string,
+                    "sourceText": nullableString
+                ])),
+                "sourceText": nullableString
+            ]),
+            "clinician": object(properties: [
+                "name": nullableString,
+                "role": nullableString,
+                "specialty": nullableString,
+                "identifier": nullableString,
+                "sourceText": nullableString
+            ]),
+            "organization": object(properties: [
+                "name": nullableString,
+                "address": nullableString,
+                "phone": nullableString,
+                "sourceText": nullableString
+            ]),
+            "encounter": object(properties: [
+                "date": nullableString,
+                "type": nullableString,
+                "reason": nullableString,
+                "sourceText": nullableString
+            ]),
+            "observations": array(items: object(properties: [
+                "appleHealthCategory": string,
+                "name": string,
+                "value": nullableString,
+                "unit": nullableString,
+                "referenceRange": nullableString,
+                "status": nullableString,
+                "date": nullableString,
+                "time": nullableString,
+                "endDateOrTime": nullableString,
+                "sourceText": nullableString
+            ])),
+            "medications": openArray,
+            "conditions": openArray,
+            "allergies": openArray,
+            "immunizations": openArray,
+            "procedures": openArray,
+            "appointments": openArray,
+            "warnings": array(items: string)
+        ]
+    )
+
+    private static let string: JSONValue = .object(["type": .string("string")])
+    private static let boolean: JSONValue = .object(["type": .string("boolean")])
+    private static let nullableString: JSONValue = .object([
+        "type": .array([.string("string"), .string("null")])
+    ])
+    private static let nullableBoolean: JSONValue = .object([
+        "type": .array([.string("boolean"), .string("null")])
+    ])
+    private static let openArray: JSONValue = array(items: .object([:]))
+
+    private static func object(properties: [String: JSONValue]) -> JSONValue {
+        .object([
+            "type": .string("object"),
+            "properties": .object(properties),
+            "required": .array(properties.keys.sorted().map(JSONValue.string)),
+            "additionalProperties": .bool(false)
+        ])
+    }
+
+    private static func array(items: JSONValue) -> JSONValue {
+        .object([
+            "type": .string("array"),
+            "items": items
+        ])
     }
 }
 
@@ -361,6 +533,7 @@ private struct OpenRouterFailure: Decodable {
 }
 
 enum LLMClientError: LocalizedError {
+    case appleFoundationModelsUnavailable
     case emptyCompletion
     case invalidResponse
     case outputIncomplete(String)
@@ -369,16 +542,18 @@ enum LLMClientError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .appleFoundationModelsUnavailable:
+            return "Apple Foundation Models are not available on this SDK, OS version, or device. Choose the OpenRouter provider or run on a supported Apple Intelligence device."
         case .emptyCompletion:
-            return "OpenRouter returned an empty completion."
+            return "The model provider returned an empty completion."
         case .invalidResponse:
-            return "OpenRouter returned an invalid HTTP response."
+            return "The model provider returned an invalid HTTP response."
         case .outputIncomplete(let preview):
-            return "OpenRouter returned an incomplete JSON object before the response ended, so there is no valid Apple Health extraction to print to stdout. Try again, use a model with a larger output limit, or reduce the input document size. Model output preview: \(preview)"
+            return "The model provider returned an incomplete JSON object before the response ended, so there is no valid Apple Health extraction to print to stdout. Try again, use a model with a larger output limit, or reduce the input document size. Model output preview: \(preview)"
         case .outputTruncated:
-            return "OpenRouter stopped the model because the response hit the token limit. Try a smaller input document or a model with a larger output limit."
+            return "The model provider stopped generation because the response hit the token limit. Try a smaller input document or a model with a larger output limit."
         case .requestFailed(let statusCode, let message):
-            return "OpenRouter request failed with HTTP \(statusCode): \(message)"
+            return "Model provider request failed with HTTP \(statusCode): \(message)"
         }
     }
 }

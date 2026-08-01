@@ -11,6 +11,7 @@ struct ImportHomeView: View {
     private let configuration: LLMConfiguration = {
         let loadedConfiguration = EnvLoader.loadLLMConfiguration(sourceFilePath: #filePath)
         return LLMConfiguration(
+            provider: loadedConfiguration.provider,
             apiKey: "",
             model: loadedConfiguration.model,
             apiKeySource: "cloudflare-worker",

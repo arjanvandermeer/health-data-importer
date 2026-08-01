@@ -29,7 +29,7 @@ export default {
       const body = await request.json();
       const openRouterBody = {
         ...body,
-        model: env.OPENROUTER_MODEL || body.model || "google/gemini-2.5-flash-lite"
+        model: body.model || env.OPENROUTER_MODEL || "google/gemini-2.5-flash-lite"
       };
 
       const upstream = await fetch(OPENROUTER_URL, {

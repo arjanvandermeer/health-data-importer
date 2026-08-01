@@ -32,9 +32,9 @@ The optional destination can be a file path or a directory; when omitted, retrie
 
 The output includes the LLM extraction, an identity validation report, and a deterministic observation validation report. The observation report says whether each observation is accepted or rejected, which Apple Health key it maps to, and why.
 
-## Configure OpenRouter
+## Configure Model Provider
 
-The tool always calls OpenRouter. The default OpenRouter model is Gemini 2.5 Flash Lite:
+The importer has a pluggable model-provider layer. The default provider remains OpenRouter-compatible chat completions using Gemini 2.5 Flash Lite:
 
 Create a local `.env` from `.env.example`:
 
@@ -45,9 +45,15 @@ cp .env.example .env
 Then set:
 
 ```bash
+LLM_PROVIDER=openrouter
 OPENROUTER_API_KEY=sk-or-v1-your-key-here
 OPENROUTER_MODEL=google/gemini-2.5-flash-lite
 ```
+
+`LLM_PROVIDER` supports:
+
+- `openrouter`: the existing OpenRouter or Cloudflare Worker path.
+- `apple-foundation`: Apple's on-device Foundation Models framework, when the current SDK, OS, and device support it.
 
 `OPENROUTER_MODEL` is an OpenRouter model slug, such as `google/gemini-2.5-flash-lite`, `openai/gpt-4o-mini`, or `anthropic/claude-3.5-sonnet`.
 
@@ -56,6 +62,14 @@ For iOS, do not bundle an OpenRouter key in the app. Use the Cloudflare Worker p
 ```bash
 OPENROUTER_ENDPOINT=http://127.0.0.1:8787/v1/chat/completions
 ```
+
+For Apple Foundation Models:
+
+```bash
+LLM_PROVIDER=apple-foundation
+```
+
+This keeps document extraction, prompt-injection validation, tokenization, detokenization, date rewriting, identity checks, and HealthKit validation local. The provider only replaces the model-generation step. If Apple Foundation Models are unavailable, the app fails with a clear provider-unavailable error instead of falling back silently.
 
 `.env` files are ignored by Git.
 
@@ -147,6 +161,17 @@ Run the normal offline test suite with:
 ```bash
 swift test
 ```
+
+Run the complete local quality gate with:
+
+```bash
+./scripts/quality-gate.sh
+```
+
+The gate includes coverage thresholds, Worker tests, credential scanning, diff
+hygiene, warnings-as-errors, and an unsigned iOS simulator build. See
+[`QUALITY.md`](QUALITY.md) for metrics, CI, mutation testing, live-model canaries,
+and release procedures.
 
 There is also an opt-in live OpenRouter regression test for the full sample-PDF pipeline. It does not call the model unless explicitly enabled:
 
