@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 
 struct LLMClient {
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
@@ -154,22 +151,6 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
 
     private func usesDirectOpenRouter(_ configuration: LLMConfiguration) -> Bool {
         configuration.endpoint.host?.lowercased() == "openrouter.ai"
-    }
-}
-
-struct AppleFoundationModelProvider: HealthDataModelProvider {
-    func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, macOS 26.0, *) {
-            let session = LanguageModelSession(instructions: PromptResolver.systemPrompt(for: configuration))
-            let response = try await session.respond(to: Prompt.userMessage(for: document))
-            return response.content
-        }
-
-        throw LLMClientError.appleFoundationModelsUnavailable
-        #else
-        throw LLMClientError.appleFoundationModelsUnavailable
-        #endif
     }
 }
 
@@ -545,7 +526,8 @@ private struct OpenRouterFailure: Decodable {
 }
 
 enum LLMClientError: LocalizedError {
-    case appleFoundationModelsUnavailable
+    case appleFoundationGenerationFailed(String)
+    case appleFoundationModelsUnavailable(String)
     case emptyCompletion
     case invalidResponse
     case outputIncomplete(String)
@@ -554,8 +536,10 @@ enum LLMClientError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .appleFoundationModelsUnavailable:
-            return "Apple Foundation Models are not available on this SDK, OS version, or device. Choose the OpenRouter provider or run on a supported Apple Intelligence device."
+        case .appleFoundationGenerationFailed(let detail):
+            return "Apple Foundation Models generation failed: \(detail)"
+        case .appleFoundationModelsUnavailable(let detail):
+            return "Apple Foundation Models are not available: \(detail) Choose the OpenRouter provider or run on a supported Apple Intelligence device."
         case .emptyCompletion:
             return "The model provider returned an empty completion."
         case .invalidResponse:
