@@ -71,6 +71,17 @@ LLM_PROVIDER=apple-foundation
 
 This keeps document extraction, prompt-injection validation, tokenization, detokenization, date rewriting, identity checks, and HealthKit validation local. The provider only replaces the model-generation step. If Apple Foundation Models are unavailable, the app fails with a clear provider-unavailable error instead of falling back silently.
 
+### Prompt Overrides
+
+The importer supports provider/model-specific prompt files. Prompt selection order is:
+
+1. `LLM_PROMPT_PATH=/absolute/path/to/prompt.txt`
+2. Bundled or local `Prompts/<provider>-<sanitized-model>.txt`
+3. Bundled or local `Prompts/<provider>.txt`
+4. Built-in default prompt
+
+For example, Apple Foundation Models currently uses the compact bundled prompt at `Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt`. OpenRouter uses the built-in strict default unless a matching prompt file or explicit `LLM_PROMPT_PATH` is provided.
+
 `.env` files are ignored by Git.
 
 ## iOS App

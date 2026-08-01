@@ -154,7 +154,8 @@ struct CLIOptions {
             apiKey: apiKey ?? defaults.apiKey,
             model: model ?? defaults.model,
             apiKeySource: apiKey == nil ? defaults.apiKeySource : "argument",
-            endpoint: defaults.endpoint
+            endpoint: defaults.endpoint,
+            promptOverridePath: defaults.promptOverridePath
         )
         guard !requiresRemoteAPIKey(resolved) || !resolved.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw CLIError.missingAPIKey
