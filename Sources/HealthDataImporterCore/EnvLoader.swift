@@ -6,19 +6,22 @@ public struct LLMConfiguration: Sendable {
     public let model: String
     public let apiKeySource: String
     public let endpoint: URL
+    public let promptOverridePath: String?
 
     public init(
         provider: LLMProvider = .openRouter,
         apiKey: String,
         model: String,
         apiKeySource: String,
-        endpoint: URL = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
+        endpoint: URL = URL(string: "https://openrouter.ai/api/v1/chat/completions")!,
+        promptOverridePath: String? = nil
     ) {
         self.provider = provider
         self.apiKey = apiKey
         self.model = model
         self.apiKeySource = apiKeySource
         self.endpoint = endpoint
+        self.promptOverridePath = promptOverridePath
     }
 }
 
@@ -50,6 +53,7 @@ public enum EnvLoader {
     private static let apiKeyName = "OPENROUTER_API_KEY"
     private static let modelName = "OPENROUTER_MODEL"
     private static let endpointName = "OPENROUTER_ENDPOINT"
+    private static let promptOverridePathName = "LLM_PROMPT_PATH"
     private static let fallbackModel = "google/gemini-2.5-flash-lite"
     private static let fallbackEndpoint = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
 
@@ -80,13 +84,16 @@ public enum EnvLoader {
             ?? clean(fileValues[endpointName])
             .flatMap(URL.init(string:))
             ?? fallbackEndpoint
+        let promptOverridePath = clean(processEnvironment[promptOverridePathName])
+            ?? clean(fileValues[promptOverridePathName])
 
         return LLMConfiguration(
             provider: provider,
             apiKey: apiKey.0,
             model: model,
             apiKeySource: apiKey.1,
-            endpoint: endpoint
+            endpoint: endpoint,
+            promptOverridePath: promptOverridePath
         )
     }
 

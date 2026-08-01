@@ -49,6 +49,42 @@ import Testing
     #expect(LLMProvider(configuredValue: "unsupported-provider") == nil)
 }
 
+@Test func appleFoundationUsesCompactBundledPrompt() {
+    let configuration = LLMConfiguration(
+        provider: .appleFoundation,
+        apiKey: "",
+        model: "apple-foundation",
+        apiKeySource: "test"
+    )
+
+    let prompt = PromptResolver.systemPrompt(for: configuration)
+
+    #expect(prompt.contains("You extract Apple Health import data"))
+    #expect(prompt.contains("Required JSON shape:"))
+    #expect(prompt.contains("Only emit an observation when the document text contains a concrete value"))
+    #expect(prompt.contains("Do not emit observations with value null."))
+    #expect(prompt.contains("Do not emit observations with sourceText null."))
+    #expect(prompt.contains("Never invent a fallback date such as 2000-01-01."))
+    #expect(!prompt.contains("Required JSON schema:"))
+}
+
+@Test func explicitPromptPathOverridesBundledPrompt() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("health-data-importer-prompt-\(UUID().uuidString).txt")
+    try "custom test prompt".write(to: url, atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(at: url) }
+
+    let configuration = LLMConfiguration(
+        provider: .appleFoundation,
+        apiKey: "",
+        model: "apple-foundation",
+        apiKeySource: "test",
+        promptOverridePath: url.path
+    )
+
+    #expect(PromptResolver.systemPrompt(for: configuration) == "custom test prompt")
+}
+
 #if !canImport(FoundationModels)
 @Test func appleFoundationProviderFailsClearlyWhenFrameworkIsUnavailable() async throws {
     let document = ImportedDocument(

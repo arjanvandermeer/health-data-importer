@@ -95,7 +95,7 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
         let body = ChatCompletionRequest(
             model: configuration.model,
             messages: [
-                .init(role: "system", content: Prompt.system),
+                .init(role: "system", content: PromptResolver.systemPrompt(for: configuration)),
                 .init(role: "user", content: Prompt.userMessage(for: document))
             ],
             temperature: 0,
@@ -149,7 +149,7 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) {
-            let session = LanguageModelSession(instructions: Prompt.system)
+            let session = LanguageModelSession(instructions: PromptResolver.systemPrompt(for: configuration))
             let response = try await session.respond(to: Prompt.userMessage(for: document))
             return response.content
         }
