@@ -161,6 +161,7 @@ struct CLIOptions {
         let resolved = LLMConfiguration(
             provider: provider ?? defaults.provider,
             apiKey: apiKey ?? defaults.apiKey,
+            proxyAuthToken: defaults.proxyAuthToken,
             model: model ?? defaults.model,
             apiKeySource: apiKey == nil ? defaults.apiKeySource : "argument",
             endpoint: defaults.endpoint,
@@ -169,12 +170,20 @@ struct CLIOptions {
         guard !requiresRemoteAPIKey(resolved) || !resolved.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw CLIError.missingAPIKey
         }
+        guard !requiresProxyAuthToken(resolved) || !resolved.proxyAuthToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw CLIError.missingProxyAuthToken
+        }
         return resolved
     }
 
     private func requiresRemoteAPIKey(_ configuration: LLMConfiguration) -> Bool {
         configuration.provider == .openRouter
             && (configuration.endpoint.host?.lowercased() == "openrouter.ai")
+    }
+
+    private func requiresProxyAuthToken(_ configuration: LLMConfiguration) -> Bool {
+        configuration.provider == .openRouter
+            && !requiresRemoteAPIKey(configuration)
     }
 
     private static func requiredValue(
@@ -189,7 +198,7 @@ struct CLIOptions {
 enum CLIError: LocalizedError {
     case fileNotFound(String), helpRequested, invalidFileCount, invalidFilesCommand
     case invalidProvider(String)
-    case invalidStoredFileID(String), missingAPIKey, missingValue(String), unknownArgument(String)
+    case invalidStoredFileID(String), missingAPIKey, missingProxyAuthToken, missingValue(String), unknownArgument(String)
 
     var errorDescription: String? {
         switch self {
@@ -200,6 +209,7 @@ enum CLIError: LocalizedError {
         case .invalidProvider(let provider): "Invalid LLM provider: \(provider). Use openrouter or apple-foundation."
         case .invalidStoredFileID(let id): "Invalid stored file ID: \(id)"
         case .missingAPIKey: "Missing OPENROUTER_API_KEY for direct OpenRouter access. Set it in the environment, a local .env file, or point OPENROUTER_ENDPOINT at the Cloudflare Worker proxy."
+        case .missingProxyAuthToken: "Missing OPENROUTER_PROXY_AUTH_TOKEN for Cloudflare Worker access. Set it in the environment or a local .env file."
         case .missingValue(let argument): "Missing value after \(argument)."
         case .unknownArgument(let argument): "Unknown argument: \(argument)"
         }

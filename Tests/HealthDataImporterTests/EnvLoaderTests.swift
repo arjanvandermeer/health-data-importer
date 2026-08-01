@@ -16,7 +16,10 @@ import Testing
         .appendingPathComponent("health-data-importer-envloader-\(UUID().uuidString)", isDirectory: true)
     let nested = root.appendingPathComponent("nested", isDirectory: true)
     try fileManager.createDirectory(at: nested, withIntermediateDirectories: true)
-    try "LLM_PROVIDER=apple-foundation\n".write(
+    try """
+    LLM_PROVIDER=apple-foundation
+    OPENROUTER_PROXY_AUTH_TOKEN=proxy-token-from-env-file
+    """.write(
         to: root.appendingPathComponent(".env"),
         atomically: true,
         encoding: .utf8
@@ -31,4 +34,5 @@ import Testing
     )
 
     #expect(configuration.provider == .appleFoundation)
+    #expect(configuration.proxyAuthToken == "proxy-token-from-env-file")
 }

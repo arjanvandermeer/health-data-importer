@@ -85,8 +85,8 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
         var request = URLRequest(url: configuration.endpoint)
         request.httpMethod = "POST"
-        if !configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
+        if let authToken = authorizationToken(for: configuration) {
+            request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
         }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("health-data-importer", forHTTPHeaderField: "X-Title")
@@ -142,6 +142,18 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
         return normalized == "length"
             || normalized == "maxtokens"
             || normalized == "maxoutputtokens"
+    }
+
+    func authorizationToken(for configuration: LLMConfiguration) -> String? {
+        let token = usesDirectOpenRouter(configuration)
+            ? configuration.apiKey
+            : configuration.proxyAuthToken
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func usesDirectOpenRouter(_ configuration: LLMConfiguration) -> Bool {
+        configuration.endpoint.host?.lowercased() == "openrouter.ai"
     }
 }
 
