@@ -14,6 +14,7 @@ struct HealthKitValidationReport: Encodable {
 struct ValidationSummary: Encodable {
     let totalObservations: Int
     let accepted: Int
+    let unsupported: Int
     let rejected: Int
 }
 
@@ -34,6 +35,7 @@ struct ObservationValidation: Encodable {
 enum ValidationDecision: String, Encodable {
     case accept
     case reject
+    case unsupported
 }
 
 enum HealthKitValidator {
@@ -76,11 +78,13 @@ enum HealthKitValidator {
         }
 
         let acceptedCount = validated.filter { $0.decision == .accept }.count
+        let unsupportedCount = validated.filter { $0.decision == .unsupported }.count
         let report = HealthKitValidationReport(
             summary: ValidationSummary(
                 totalObservations: observations.count,
                 accepted: acceptedCount,
-                rejected: validated.count - acceptedCount
+                unsupported: unsupportedCount,
+                rejected: validated.count - acceptedCount - unsupportedCount
             ),
             observations: validated
         )
@@ -114,7 +118,7 @@ enum HealthKitValidator {
         }
 
         guard let mapping = catalog.mapping(for: name) else {
-            return rejected(index: index, observation: observation, reason: "No deterministic Apple Health mapping for '\(name)'.")
+            return unsupported(index: index, observation: observation, reason: "No deterministic Apple Health mapping for '\(name)'.")
         }
 
         guard let value, let numericValue = numericPrefix(from: value) else {
@@ -283,6 +287,22 @@ enum HealthKitValidator {
             date: stringValue(observation["date"]),
             appleHealthCategory: stringValue(observation["appleHealthCategory"]),
             decision: .reject,
+            appleHealthKey: nil,
+            canonicalValue: nil,
+            canonicalUnit: nil,
+            reasons: [reason]
+        )
+    }
+
+    private static func unsupported(index: Int, observation: [String: Any], reason: String) -> ObservationValidation {
+        ObservationValidation(
+            index: index,
+            name: stringValue(observation["name"]),
+            value: stringValue(observation["value"]),
+            unit: stringValue(observation["unit"]),
+            date: stringValue(observation["date"]),
+            appleHealthCategory: stringValue(observation["appleHealthCategory"]),
+            decision: .unsupported,
             appleHealthKey: nil,
             canonicalValue: nil,
             canonicalUnit: nil,
