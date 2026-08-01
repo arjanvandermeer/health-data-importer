@@ -82,7 +82,7 @@ enum CLICommand {
 
     static let usage = """
     Usage:
-      health-data-importer [--model openrouter/model] <file>
+      health-data-importer [--provider openrouter|apple-foundation] [--model openrouter/model] <file>
       health-data-importer files list
       health-data-importer files retrieve <id> [destination]
       health-data-importer files delete <id>
@@ -125,10 +125,12 @@ enum CLICommand {
 
 struct CLIOptions {
     let fileURL: URL
+    let provider: LLMProvider?
     let model: String?
     let apiKey: String?
 
     static func parse(_ arguments: [String]) throws -> CLIOptions {
+        var provider: LLMProvider?
         var model: String?
         var apiKey: String?
         var files: [String] = []
@@ -136,6 +138,12 @@ struct CLIOptions {
         while let argument = iterator.next() {
             switch argument {
             case "-h", "--help": throw CLIError.helpRequested
+            case "--provider":
+                let value = try requiredValue(after: argument, from: &iterator)
+                guard let parsed = LLMProvider(configuredValue: value) else {
+                    throw CLIError.invalidProvider(value)
+                }
+                provider = parsed
             case "--model": model = try requiredValue(after: argument, from: &iterator)
             case "--api-key": apiKey = try requiredValue(after: argument, from: &iterator)
             default:
@@ -146,19 +154,26 @@ struct CLIOptions {
         guard files.count == 1, let file = files.first else { throw CLIError.invalidFileCount }
         let url = URL(fileURLWithPath: file).standardizedFileURL
         guard FileManager.default.fileExists(atPath: url.path) else { throw CLIError.fileNotFound(file) }
-        return CLIOptions(fileURL: url, model: model, apiKey: apiKey)
+        return CLIOptions(fileURL: url, provider: provider, model: model, apiKey: apiKey)
     }
 
     func resolvedConfiguration(defaults: LLMConfiguration) throws -> LLMConfiguration {
         let resolved = LLMConfiguration(
+            provider: provider ?? defaults.provider,
             apiKey: apiKey ?? defaults.apiKey,
             model: model ?? defaults.model,
-            apiKeySource: apiKey == nil ? defaults.apiKeySource : "argument"
+            apiKeySource: apiKey == nil ? defaults.apiKeySource : "argument",
+            endpoint: defaults.endpoint
         )
-        guard !resolved.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !requiresRemoteAPIKey(resolved) || !resolved.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw CLIError.missingAPIKey
         }
         return resolved
+    }
+
+    private func requiresRemoteAPIKey(_ configuration: LLMConfiguration) -> Bool {
+        configuration.provider == .openRouter
+            && (configuration.endpoint.host?.lowercased() == "openrouter.ai")
     }
 
     private static func requiredValue(
@@ -172,6 +187,7 @@ struct CLIOptions {
 
 enum CLIError: LocalizedError {
     case fileNotFound(String), helpRequested, invalidFileCount, invalidFilesCommand
+    case invalidProvider(String)
     case invalidStoredFileID(String), missingAPIKey, missingValue(String), unknownArgument(String)
 
     var errorDescription: String? {
@@ -180,8 +196,9 @@ enum CLIError: LocalizedError {
         case .helpRequested: nil
         case .invalidFileCount: "Provide exactly one input file."
         case .invalidFilesCommand: "Invalid stored-files command."
+        case .invalidProvider(let provider): "Invalid LLM provider: \(provider). Use openrouter or apple-foundation."
         case .invalidStoredFileID(let id): "Invalid stored file ID: \(id)"
-        case .missingAPIKey: "Missing OPENROUTER_API_KEY. Set it in the environment or a local .env file."
+        case .missingAPIKey: "Missing OPENROUTER_API_KEY for direct OpenRouter access. Set it in the environment, a local .env file, or point OPENROUTER_ENDPOINT at the Cloudflare Worker proxy."
         case .missingValue(let argument): "Missing value after \(argument)."
         case .unknownArgument(let argument): "Unknown argument: \(argument)"
         }

@@ -1,17 +1,20 @@
 import Foundation
 
 public struct LLMConfiguration: Sendable {
+    public let provider: LLMProvider
     public let apiKey: String
     public let model: String
     public let apiKeySource: String
     public let endpoint: URL
 
     public init(
+        provider: LLMProvider = .openRouter,
         apiKey: String,
         model: String,
         apiKeySource: String,
         endpoint: URL = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
     ) {
+        self.provider = provider
         self.apiKey = apiKey
         self.model = model
         self.apiKeySource = apiKeySource
@@ -19,7 +22,31 @@ public struct LLMConfiguration: Sendable {
     }
 }
 
+public enum LLMProvider: String, Sendable {
+    case openRouter = "openrouter"
+    case appleFoundation = "apple-foundation"
+
+    public init?(configuredValue: String) {
+        let normalized = configuredValue
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "_", with: "-")
+            .replacingOccurrences(of: " ", with: "-")
+
+        switch normalized {
+        case "openrouter", "open-router", "remote":
+            self = .openRouter
+        case "apple", "apple-foundation", "apple-foundation-models", "foundation-models", "foundationmodels":
+            self = .appleFoundation
+        default:
+            return nil
+        }
+    }
+}
+
 public enum EnvLoader {
+    private static let providerName = "LLM_PROVIDER"
+    private static let legacyProviderName = "HEALTH_DATA_IMPORTER_LLM_PROVIDER"
     private static let apiKeyName = "OPENROUTER_API_KEY"
     private static let modelName = "OPENROUTER_MODEL"
     private static let endpointName = "OPENROUTER_ENDPOINT"
@@ -36,6 +63,15 @@ public enum EnvLoader {
             .map { ($0, ".env:\(apiKeyName)") }
             ?? ("", "none")
 
+        let provider = clean(processEnvironment[providerName])
+            .flatMap(LLMProvider.init(configuredValue:))
+            ?? clean(fileValues[providerName])
+            .flatMap(LLMProvider.init(configuredValue:))
+            ?? clean(processEnvironment[legacyProviderName])
+            .flatMap(LLMProvider.init(configuredValue:))
+            ?? clean(fileValues[legacyProviderName])
+            .flatMap(LLMProvider.init(configuredValue:))
+            ?? .openRouter
         let model = clean(processEnvironment[modelName])
             ?? clean(fileValues[modelName])
             ?? fallbackModel
@@ -46,6 +82,7 @@ public enum EnvLoader {
             ?? fallbackEndpoint
 
         return LLMConfiguration(
+            provider: provider,
             apiKey: apiKey.0,
             model: model,
             apiKeySource: apiKey.1,

@@ -15,3 +15,5 @@ tmp/
 /AppEnv.local
 /output1.txt
 /output2.txt
+mutation-report.*
+.swift-mutation-testing-cache/

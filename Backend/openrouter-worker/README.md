@@ -26,6 +26,9 @@ Optional non-secret settings live in `wrangler.jsonc`:
 }
 ```
 
+`OPENROUTER_MODEL` is a fallback. When the client explicitly sends a model, the
+requested model takes precedence so CLI model comparisons behave as expected.
+
 ## Run Locally
 
 ```bash
