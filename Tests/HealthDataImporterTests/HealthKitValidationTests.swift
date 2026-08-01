@@ -68,6 +68,40 @@ import Testing
     #expect(output.validation.observations[0].reasons.contains { $0.contains("outside plausible range") })
 }
 
+@Test func marksUnmappedObservationsAsUnsupportedRatherThanRejected() throws {
+    let raw = """
+    {
+      "patient": {},
+      "observations": [
+        {"appleHealthCategory": "lab", "name": "Total cholesterol", "value": "5.4", "unit": "mmol/L", "date": "2026-07-05"},
+        {"appleHealthCategory": "bodyMeasurement", "name": "Height", "value": "999", "unit": "cm", "date": "2026-07-05"}
+      ]
+    }
+    """
+    let identity = IdentityValidationReport(
+        decision: .unableToVerify,
+        extractedPatient: .init(name: nil, dateOfBirth: nil),
+        activeUser: .init(
+            localAccountFullName: nil,
+            contactsMeCardName: nil,
+            contactsMeCardDateOfBirth: nil,
+            contactsStatus: "not tested",
+            healthKitDateOfBirth: nil,
+            healthKitStatus: "not tested"
+        ),
+        checks: [],
+        reasons: []
+    )
+
+    let output = try HealthKitValidator.validate(rawLLMResponse: raw, identityValidation: identity)
+
+    #expect(output.validation.summary.accepted == 0)
+    #expect(output.validation.summary.unsupported == 1)
+    #expect(output.validation.summary.rejected == 1)
+    #expect(output.validation.observations[0].decision == .unsupported)
+    #expect(output.validation.observations[1].decision == .reject)
+}
+
 @Test func usesDocumentPrimaryDateWhenObservationDateIsMissing() throws {
     let raw = """
     {

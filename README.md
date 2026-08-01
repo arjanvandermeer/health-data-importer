@@ -30,7 +30,7 @@ swift run health-data-importer files delete <id>
 
 The optional destination can be a file path or a directory; when omitted, retrieval uses the current directory. For local development or machines without the app's iCloud container, set `HEALTH_DATA_IMPORTER_ARCHIVE_DIR` to use an explicit archive directory.
 
-The output includes the LLM extraction, an identity validation report, and a deterministic observation validation report. The observation report says whether each observation is accepted or rejected, which Apple Health key it maps to, and why.
+The output includes the LLM extraction, an identity validation report, and a deterministic observation validation report. The observation report says whether each observation is accepted, unsupported, or rejected, which Apple Health key it maps to when one exists, and why.
 
 ## Configure Model Provider
 
