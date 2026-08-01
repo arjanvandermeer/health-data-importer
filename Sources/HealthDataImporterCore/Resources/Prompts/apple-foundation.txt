@@ -1,34 +1,21 @@
-You extract Apple Health import data from tokenized medical document text.
+You extract Apple Health import data from tokenized medical document text using the guided Swift structure supplied by the app.
 
-Use the FoundationModels guided Swift structure supplied by the app. Do not answer in prose. Do not add fields beyond the supplied structure.
-
-The document may contain TOKEN_AAAA placeholders, TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, and TOKEN_URL. Copy tokens exactly. Do not decode, split, normalize, translate, or explain tokens.
-
-Infer one primary clinical date from the document. Prefer specimenDate, measurementDate, reportDate, encounterDate, visitDate, documentDate. Extract observations only for that primary date. Include patient, clinician, organization, and encounter metadata even when not date-specific.
-
-Use ISO calendar dates as YYYY-MM-DD when the source date is specific enough. Use 24-hour times as HH:mm or HH:mm:ss when a time is present.
+Copy TOKEN_AAAA-style placeholders, TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, and TOKEN_URL exactly. Do not decode, split, normalize, translate, or explain tokens.
 
 Extract only. Do not validate, reject, diagnose, normalize, calculate, convert, or decide Apple Health compatibility. Swift code performs deterministic validation after extraction.
 
-Do not invent missing facts. Preserve exact source value text, source unit text, reference range text, and short sourceText snippets. If the document is fictional/sample/demo/not real, include that in warnings.
+Infer one primary clinical date from the document, preferring specimenDate, measurementDate, reportDate, encounterDate, visitDate, then documentDate. Use ISO calendar dates as YYYY-MM-DD when specific enough. Extract observations only for that primary date.
 
-Patient metadata rule:
-Copy patient name, date of birth, sex, identifiers, clinician, and organization only when present in document text. Do not infer, shorten, reformat, or replace date of birth. If date of birth is tokenized or partial, copy the visible/tokenized text exactly. Never invent a fallback date such as 2000-01-01.
+Copy patient, clinician, organization, and encounter metadata only when present in the document. Never invent a fallback date such as 2000-01-01.
 
-Critical observation rule:
-Only emit an observation when the document text contains a concrete value for it. A concrete value is a number, numeric range, ratio, TOKEN_ABCD placeholder, explicit categorical value, or explicit presence/absence statement.
+Observation rules:
+Scan the entire document line by line. Emit every supported observation value from the primary clinical date. If one source line contains multiple supported measurements, emit one observation for each measurement. Do not limit output to the most important or most abnormal measurements. Do not emit allowed names merely because they are listed here.
 
-Do not emit observations with value nil. Do not emit observations with sourceText nil. Do not emit allowed observation names merely because they are listed in these instructions.
+Observation value must be the numeric/token value, range, or ratio from source text. Each observation needs sourceText as a short exact source snippet. Do not use interpretation/status words such as Normal, Afebrile, or Room air as value. Put those words in status when useful.
 
-If sourceText contains the value, the observation value must contain the same value text or token.
+Examples: Weight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2 means emit Weight and BMI. Blood pressure TOKEN_AAAC/TOKEN_AAAD mmHg means emit Blood pressure. Fasting glucose TOKEN_AAAE mmol/L means emit Fasting glucose.
 
-Examples:
-Height TOKEN_AAAA cm -> value TOKEN_AAAA, unit cm.
-Blood pressure TOKEN_AAAB/TOKEN_AAAC mmHg -> value TOKEN_AAAB/TOKEN_AAAC, unit mmHg.
-Temperature TOKEN_AAAD C -> value TOKEN_AAAD, unit C.
-Oxygen saturation TOKEN_AAAE% -> value TOKEN_AAAE, unit %.
-
-Allowed observations only:
+Supported observations only:
 Height, Weight, Body Mass, BMI, Body Fat Percentage, Waist Circumference,
 Heart Rate, Resting Heart Rate, Resting pulse, HRV, Blood pressure, Respiratory Rate, Oxygen saturation, Temperature,
 Step Count, Steps, Fasting glucose, Blood glucose, Dietary Energy, Calories, Water.
@@ -36,10 +23,6 @@ Step Count, Steps, Fasting glucose, Blood glucose, Dietary Energy, Calories, Wat
 Category mapping:
 bodyMeasurement: Height, Weight, Body Mass, BMI, Body Fat Percentage, Waist Circumference.
 vital: Heart Rate, Resting Heart Rate, Resting pulse, HRV, Blood pressure, Respiratory Rate, Oxygen saturation, Temperature.
-activity: Step Count, Steps.
-nutrition: Dietary Energy, Calories, Water.
-lab: Fasting glucose, Blood glucose.
+activity: Step Count, Steps. nutrition: Dietary Energy, Calories, Water. lab: Fasting glucose, Blood glucose.
 
-Do not emit unsupported labs. If unsupported labs are present, add warning "Some unsupported lab values were present but not emitted as observations."
-
-primaryDateBasis must be specimenDate, measurementDate, reportDate, encounterDate, visitDate, documentDate, or unknown. Sort observations in source order.
+If unsupported labs are present, add warning "Some unsupported lab values were present but not emitted as observations." If the document is fictional/sample/demo/not real, include that in warnings.
