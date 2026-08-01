@@ -85,6 +85,32 @@ import Testing
     #expect(PromptResolver.systemPrompt(for: configuration) == "custom test prompt")
 }
 
+@Test func openRouterProviderUsesProxyTokenForWorkerEndpoints() {
+    let configuration = LLMConfiguration(
+        provider: .openRouter,
+        apiKey: "direct-openrouter-key",
+        proxyAuthToken: "proxy-auth-token",
+        model: "test/model",
+        apiKeySource: "test",
+        endpoint: URL(string: "https://health-data-importer-openrouter.example.workers.dev/v1/chat/completions")!
+    )
+
+    #expect(OpenRouterModelProvider().authorizationToken(for: configuration) == "proxy-auth-token")
+}
+
+@Test func openRouterProviderUsesApiKeyForDirectOpenRouterEndpoint() {
+    let configuration = LLMConfiguration(
+        provider: .openRouter,
+        apiKey: "direct-openrouter-key",
+        proxyAuthToken: "proxy-auth-token",
+        model: "test/model",
+        apiKeySource: "test",
+        endpoint: URL(string: "https://openrouter.ai/api/v1/chat/completions")!
+    )
+
+    #expect(OpenRouterModelProvider().authorizationToken(for: configuration) == "direct-openrouter-key")
+}
+
 #if !canImport(FoundationModels)
 @Test func appleFoundationProviderFailsClearlyWhenFrameworkIsUnavailable() async throws {
     let document = ImportedDocument(

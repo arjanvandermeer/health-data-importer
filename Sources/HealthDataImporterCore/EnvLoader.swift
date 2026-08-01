@@ -3,6 +3,7 @@ import Foundation
 public struct LLMConfiguration: Sendable {
     public let provider: LLMProvider
     public let apiKey: String
+    public let proxyAuthToken: String
     public let model: String
     public let apiKeySource: String
     public let endpoint: URL
@@ -11,6 +12,7 @@ public struct LLMConfiguration: Sendable {
     public init(
         provider: LLMProvider = .openRouter,
         apiKey: String,
+        proxyAuthToken: String = "",
         model: String,
         apiKeySource: String,
         endpoint: URL = URL(string: "https://openrouter.ai/api/v1/chat/completions")!,
@@ -18,6 +20,7 @@ public struct LLMConfiguration: Sendable {
     ) {
         self.provider = provider
         self.apiKey = apiKey
+        self.proxyAuthToken = proxyAuthToken
         self.model = model
         self.apiKeySource = apiKeySource
         self.endpoint = endpoint
@@ -51,6 +54,7 @@ public enum EnvLoader {
     private static let providerName = "LLM_PROVIDER"
     private static let legacyProviderName = "HEALTH_DATA_IMPORTER_LLM_PROVIDER"
     private static let apiKeyName = "OPENROUTER_API_KEY"
+    private static let proxyAuthTokenName = "OPENROUTER_PROXY_AUTH_TOKEN"
     private static let modelName = "OPENROUTER_MODEL"
     private static let endpointName = "OPENROUTER_ENDPOINT"
     private static let promptOverridePathName = "LLM_PROMPT_PATH"
@@ -66,6 +70,8 @@ public enum EnvLoader {
             ?? clean(fileValues[apiKeyName])
             .map { ($0, ".env:\(apiKeyName)") }
             ?? ("", "none")
+        let proxyAuthToken = clean(processEnvironment[proxyAuthTokenName])
+            ?? clean(fileValues[proxyAuthTokenName])
 
         let provider = clean(processEnvironment[providerName])
             .flatMap(LLMProvider.init(configuredValue:))
@@ -90,6 +96,7 @@ public enum EnvLoader {
         return LLMConfiguration(
             provider: provider,
             apiKey: apiKey.0,
+            proxyAuthToken: proxyAuthToken ?? "",
             model: model,
             apiKeySource: apiKey.1,
             endpoint: endpoint,

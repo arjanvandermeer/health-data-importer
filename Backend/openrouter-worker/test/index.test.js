@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import worker from "../src/index.js";
 
+const AUTH_TOKEN = "test-proxy-auth-token-at-least-32-characters";
+
 test("worker preserves client model and request quality parameters", async () => {
   const originalFetch = globalThis.fetch;
   let upstreamRequest;
@@ -17,7 +19,10 @@ test("worker preserves client model and request quality parameters", async () =>
     const response = await worker.fetch(
       new Request("https://worker.test/v1/chat/completions", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Authorization": `Bearer ${AUTH_TOKEN}`,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           model: "openai/test-model",
           messages: [{ role: "user", content: "test" }],
@@ -27,6 +32,7 @@ test("worker preserves client model and request quality parameters", async () =>
       }),
       {
         OPENROUTER_API_KEY: "test-key",
+        OPENROUTER_PROXY_AUTH_TOKEN: AUTH_TOKEN,
         OPENROUTER_MODEL: "google/fallback-model",
         ALLOWED_ORIGIN: "https://app.test",
       },
@@ -56,11 +62,15 @@ test("worker uses configured fallback model when the client omits one", async ()
     const response = await worker.fetch(
       new Request("https://worker.test/v1/chat/completions", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Authorization": `Bearer ${AUTH_TOKEN}`,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ messages: [] }),
       }),
       {
         OPENROUTER_API_KEY: "test-key",
+        OPENROUTER_PROXY_AUTH_TOKEN: AUTH_TOKEN,
         OPENROUTER_MODEL: "google/fallback-model",
       },
     );
@@ -76,14 +86,87 @@ test("worker rejects requests when its OpenRouter secret is missing", async () =
   const response = await worker.fetch(
     new Request("https://worker.test/v1/chat/completions", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Authorization": `Bearer ${AUTH_TOKEN}`,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ messages: [] }),
     }),
-    {},
+    { OPENROUTER_PROXY_AUTH_TOKEN: AUTH_TOKEN },
   );
 
   assert.equal(response.status, 500);
   assert.deepEqual(await response.json(), {
     error: "OPENROUTER_API_KEY is not configured.",
   });
+});
+
+test("worker rejects chat requests without proxy authentication", async () => {
+  const response = await worker.fetch(
+    new Request("https://worker.test/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [] }),
+    }),
+    {
+      OPENROUTER_API_KEY: "test-key",
+      OPENROUTER_PROXY_AUTH_TOKEN: AUTH_TOKEN,
+    },
+  );
+
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get("www-authenticate"), "Bearer");
+  assert.deepEqual(await response.json(), { error: "Unauthorized." });
+});
+
+test("worker rejects chat requests with the wrong proxy token", async () => {
+  const response = await worker.fetch(
+    new Request("https://worker.test/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer wrong-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ messages: [] }),
+    }),
+    {
+      OPENROUTER_API_KEY: "test-key",
+      OPENROUTER_PROXY_AUTH_TOKEN: AUTH_TOKEN,
+    },
+  );
+
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "Unauthorized." });
+});
+
+test("worker fails closed when proxy auth secret is missing or weak", async () => {
+  const response = await worker.fetch(
+    new Request("https://worker.test/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer short",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ messages: [] }),
+    }),
+    {
+      OPENROUTER_API_KEY: "test-key",
+      OPENROUTER_PROXY_AUTH_TOKEN: "short",
+    },
+  );
+
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), {
+    error: "OPENROUTER_PROXY_AUTH_TOKEN is not configured securely.",
+  });
+});
+
+test("health checks do not require proxy authentication", async () => {
+  const response = await worker.fetch(
+    new Request("https://worker.test/health"),
+    {},
+  );
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true });
 });

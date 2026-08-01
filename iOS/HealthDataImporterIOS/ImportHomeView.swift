@@ -13,6 +13,7 @@ struct ImportHomeView: View {
         return LLMConfiguration(
             provider: loadedConfiguration.provider,
             apiKey: "",
+            proxyAuthToken: loadedConfiguration.proxyAuthToken,
             model: loadedConfiguration.model,
             apiKeySource: "cloudflare-worker",
             endpoint: loadedConfiguration.endpoint

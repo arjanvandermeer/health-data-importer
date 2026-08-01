@@ -61,6 +61,7 @@ For iOS, do not bundle an OpenRouter key in the app. Use the Cloudflare Worker p
 
 ```bash
 OPENROUTER_ENDPOINT=http://127.0.0.1:8787/v1/chat/completions
+OPENROUTER_PROXY_AUTH_TOKEN=<same value stored in the Worker secret>
 ```
 
 For Apple Foundation Models:
@@ -106,6 +107,8 @@ The native JavaScript Worker lives in `Backend/openrouter-worker`.
 cd Backend/openrouter-worker
 npm install
 npx wrangler secret put OPENROUTER_API_KEY
+openssl rand -base64 48
+npx wrangler secret put OPENROUTER_PROXY_AUTH_TOKEN
 npm run dev
 ```
 
@@ -115,7 +118,7 @@ Deploy with:
 npm run deploy
 ```
 
-The Worker injects `OPENROUTER_API_KEY` server-side and forwards OpenRouter-compatible chat completion requests. It prevents shipping the OpenRouter key in the iOS app, but public distribution should still add abuse controls such as App Attest, authentication, rate limits, or user accounts.
+The Worker injects `OPENROUTER_API_KEY` server-side and forwards authenticated OpenRouter-compatible chat completion requests. Clients must send `Authorization: Bearer <OPENROUTER_PROXY_AUTH_TOKEN>`. This prevents shipping the OpenRouter key in the iOS app and blocks unauthenticated callers, but a static app token is still extractable from a public app. Before public distribution, replace or augment it with Apple App Attest and add Cloudflare rate limits or user-level quotas.
 
 ## Supported inputs
 

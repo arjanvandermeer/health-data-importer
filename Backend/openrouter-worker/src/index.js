@@ -1,5 +1,6 @@
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const MAX_REQUEST_BYTES = 1_500_000;
+const MIN_AUTH_TOKEN_LENGTH = 32;
 
 export default {
   async fetch(request, env) {
@@ -15,6 +16,11 @@ export default {
 
       if (url.pathname !== "/v1/chat/completions" || request.method !== "POST") {
         return jsonResponse({ error: "Not found." }, 404, env);
+      }
+
+      const authFailure = authenticateRequest(request, env);
+      if (authFailure) {
+        return authFailure;
       }
 
       if (!env.OPENROUTER_API_KEY) {
@@ -69,8 +75,49 @@ function corsResponse(body, status, env, headers = {}) {
       ...headers,
       "Access-Control-Allow-Origin": allowedOrigin,
       "Access-Control-Allow-Methods": "POST, OPTIONS, GET",
-      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
       "Vary": "Origin"
     }
   });
+}
+
+function authenticateRequest(request, env) {
+  const expectedToken = env.OPENROUTER_PROXY_AUTH_TOKEN || "";
+  if (expectedToken.length < MIN_AUTH_TOKEN_LENGTH) {
+    return jsonResponse({ error: "OPENROUTER_PROXY_AUTH_TOKEN is not configured securely." }, 500, env);
+  }
+
+  const authorization = request.headers.get("authorization") || "";
+  const prefix = "Bearer ";
+  if (!authorization.startsWith(prefix)) {
+    return unauthorizedResponse(env);
+  }
+
+  const actualToken = authorization.slice(prefix.length).trim();
+  if (!timingSafeEqual(actualToken, expectedToken)) {
+    return unauthorizedResponse(env);
+  }
+
+  return null;
+}
+
+function unauthorizedResponse(env) {
+  return corsResponse(JSON.stringify({ error: "Unauthorized." }), 401, env, {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Bearer"
+  });
+}
+
+function timingSafeEqual(left, right) {
+  const encoder = new TextEncoder();
+  const leftBytes = encoder.encode(left);
+  const rightBytes = encoder.encode(right);
+  const length = Math.max(leftBytes.length, rightBytes.length);
+  let difference = leftBytes.length ^ rightBytes.length;
+
+  for (let index = 0; index < length; index += 1) {
+    difference |= (leftBytes[index] || 0) ^ (rightBytes[index] || 0);
+  }
+
+  return difference === 0;
 }
