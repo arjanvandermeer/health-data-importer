@@ -5,6 +5,8 @@ import Testing
 @Test func promptKeepsExtractionSeparateFromValidation() {
     #expect(Prompt.system.contains("Extract only. Do not validate"))
     #expect(Prompt.system.contains("Swift code validates them later"))
+    #expect(Prompt.system.contains("including values that do not currently have an Apple Health mapping"))
+    #expect(Prompt.system.contains("Never relabel an unsupported measurement as a supported one"))
 }
 
 @Test func promptDefinesDeterministicObservationCategories() {
@@ -13,6 +15,7 @@ import Testing
     #expect(Prompt.system.contains(#"Use "activity" for: Step Count, Steps."#))
     #expect(Prompt.system.contains(#"Use "nutrition" for: Dietary Energy, Calories, Water."#))
     #expect(Prompt.system.contains(#"Use "lab" for: Fasting glucose, Blood glucose."#))
+    #expect(Prompt.system.contains(#"Use "lab" for any other named laboratory test."#))
     #expect(Prompt.system.contains("Do not choose a category from clinical interpretation"))
 }
 
@@ -41,6 +44,26 @@ import Testing
     #expect(provider["require_parameters"] as? Bool == true)
 }
 
+@Test func openRouterPromptForegroundsAllQuantitativeSourceLines() {
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "Header\nWeight TOKEN_AAAA kg BMI TOKEN_AAAB TOKEN_AAAC\nHbA1c TOKEN_AAAD mmol/mol",
+        originalCharacterCount: 80,
+        visibleCharacterCount: 80,
+        wasTruncated: false
+    )
+
+    let prompt = Prompt.userMessage(for: document)
+
+    #expect(prompt.contains("SOURCE MEASUREMENT LINES"))
+    #expect(prompt.contains("1. REQUIRED Weight observation from: Weight TOKEN_AAAA kg BMI TOKEN_AAAB TOKEN_AAAC"))
+    #expect(prompt.contains("2. REQUIRED BMI observation from: Weight TOKEN_AAAA kg BMI TOKEN_AAAB TOKEN_AAAC"))
+    #expect(prompt.contains("3. HbA1c TOKEN_AAAD mmol/mol"))
+    #expect(prompt.contains("a Weight and BMI line requires two observations"))
+}
+
 @Test func llmProviderParsesOpenRouterAndAppleFoundationAliases() {
     #expect(LLMProvider(configuredValue: "openrouter") == .openRouter)
     #expect(LLMProvider(configuredValue: "open-router") == .openRouter)
@@ -61,11 +84,12 @@ import Testing
 
     #expect(prompt.contains("You extract Apple Health import data"))
     #expect(prompt.contains("using the guided Swift structure supplied by the app"))
-    #expect(prompt.contains("Emit every supported observation value from the primary clinical date"))
+    #expect(prompt.contains("Emit every measured clinical or laboratory value from the primary clinical date"))
+    #expect(prompt.contains("including measurements that do not currently have an Apple Health mapping"))
     #expect(prompt.contains("Observation value must be the numeric/token value"))
     #expect(prompt.contains("Each observation needs sourceText"))
     #expect(prompt.contains("Scan the entire document line by line."))
-    #expect(prompt.contains("If one source line contains multiple supported measurements"))
+    #expect(prompt.contains("If one source line contains multiple measurements"))
     #expect(prompt.contains("Never invent a fallback date such as 2000-01-01."))
     #expect(prompt.contains("Use ISO calendar dates as YYYY-MM-DD"))
     #expect(prompt.contains("Swift code performs deterministic validation after extraction."))
@@ -114,6 +138,61 @@ import Testing
     )
 
     #expect(OpenRouterModelProvider().authorizationToken(for: configuration) == "direct-openrouter-key")
+}
+
+@Test func openRouterPostprocessorBackfillsSourceTraceableBMIAndDropsValuelessRows() throws {
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "Weight TOKEN_AAAA kg BMI TOKEN_AAAB TOKEN_AAAC",
+        originalCharacterCount: 48,
+        visibleCharacterCount: 48,
+        wasTruncated: false
+    )
+    let raw = """
+    {
+      "observations": [
+        {"name":"Weight","value":"TOKEN_AAAA","unit":"kg","sourceText":"Weight TOKEN_AAAA kg BMI TOKEN_AAAB TOKEN_AAAC"},
+        {"name":"BMI","value":"TOKEN_AAAB","unit":null,"sourceText":"Weight TOKEN_AAAA kg BMI TOKEN_AAAB TOKEN_AAAC"},
+        {"name":"Activity","value":null,"unit":null,"sourceText":"Activity"}
+      ]
+    }
+    """
+
+    let sanitized = OpenRouterExtractionPostprocessor.sanitize(raw, document: document)
+    let data = try #require(sanitized.data(using: .utf8))
+    let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let observations = try #require(root["observations"] as? [[String: Any]])
+
+    #expect(observations.count == 2)
+    let bmi = try #require(observations.first { $0["name"] as? String == "BMI" })
+    #expect(bmi["value"] as? String == "TOKEN_AAAB")
+    #expect(bmi["unit"] as? String == "TOKEN_AAAC")
+    #expect(bmi["sourceText"] as? String == document.text)
+}
+
+@Test func openRouterPostprocessorRestoresExpandedHbA1cSemanticToken() throws {
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "TOKEN_HEMOGLOBIN_A_ONE_C TOKEN_AAAA mmol/mol < TOKEN_AAAB",
+        originalCharacterCount: 60,
+        visibleCharacterCount: 60,
+        wasTruncated: false
+    )
+    let content = """
+    {"observations":[{"appleHealthCategory":"bodyMeasurement","name":"Hemoglobin A1c","value":"TOKEN_AAAA","unit":"mmol/mol","sourceText":"TOKEN_HEMOGLOBIN_A_ONE_C TOKEN_AAAA mmol/mol < TOKEN_AAAB"}]}
+    """
+
+    let sanitized = OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+    let data = try #require(sanitized.data(using: .utf8))
+    let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let observations = try #require(root["observations"] as? [[String: Any]])
+
+    #expect(observations.first?["name"] as? String == "TOKEN_HEMOGLOBIN_A_ONE_C")
+    #expect(observations.first?["appleHealthCategory"] as? String == "lab")
 }
 
 #if !canImport(FoundationModels)
@@ -373,6 +452,43 @@ import Testing
     #expect(sanitized.observations.first?.unit == "mmol/L")
 }
 
+@Test func appleFoundationPostprocessorRepairsDamagedGenericUnitFromExactSource() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let source = "White blood cells TOKEN_AAAA TOKEN_AAAB TOKEN_AAAC - TOKEN_AAAD"
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: source,
+        originalCharacterCount: source.count,
+        visibleCharacterCount: source.count,
+        wasTruncated: false
+    )
+    let extraction = appleFoundationExtraction(
+        observations: [
+            AppleFoundationObservation(
+                appleHealthCategory: "vital",
+                name: "White blood cells",
+                value: "TOKEN_AAAA",
+                unit: "/L",
+                referenceRange: nil,
+                status: nil,
+                date: nil,
+                time: nil,
+                endDateOrTime: nil,
+                sourceText: source
+            )
+        ]
+    )
+
+    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(extraction, document: document)
+
+    #expect(sanitized.observations.first?.unit == "TOKEN_AAAB")
+}
+
 @Test func appleFoundationPostprocessorDropsSemanticallyMismatchedEvidenceLine() throws {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return
@@ -438,7 +554,7 @@ import Testing
     #expect(sanitized.warnings == ["sample warning"])
 }
 
-@Test func appleFoundationPromptIncludesObservationEvidenceLines() throws {
+@Test func appleFoundationBackfillIncludesAllQuantitativeEvidenceLines() throws {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return
     }
@@ -447,17 +563,20 @@ import Testing
         url: URL(fileURLWithPath: "/tmp/sample.pdf"),
         fileName: "TOKEN_FILENAME",
         documentType: "pdf",
-        text: "Header\nHeight TOKEN_AAAA cm\nRoutine follow up\nBlood pressure TOKEN_AAAB/TOKEN_AAAC mmHg",
-        originalCharacterCount: 88,
-        visibleCharacterCount: 88,
+        text: "Header\nHeight TOKEN_AAAA cm\nRoutine follow up\nBlood pressure TOKEN_AAAB/TOKEN_AAAC mmHg\nHbA1c TOKEN_AAAD mmol/mol",
+        originalCharacterCount: 116,
+        visibleCharacterCount: 116,
         wasTruncated: false
     )
 
-    let prompt = AppleFoundationPromptBuilder.userPrompt(for: document)
+    let blocks = AppleFoundationObservationEvidenceExtractor.evidenceBlocks(for: document.text)
+    let prompt = AppleFoundationPromptBuilder.observationBackfillPrompt(evidenceBlock: try #require(blocks.first))
+    let allEvidence = blocks.joined(separator: "\n")
 
     #expect(prompt.contains("SOURCE OBSERVATION LINES"))
-    #expect(prompt.contains("1. Height TOKEN_AAAA cm"))
-    #expect(prompt.contains("2. Blood pressure TOKEN_AAAB/TOKEN_AAAC mmHg"))
+    #expect(allEvidence.contains("1. Height TOKEN_AAAA cm"))
+    #expect(allEvidence.contains("2. Blood pressure TOKEN_AAAB/TOKEN_AAAC mmHg"))
+    #expect(allEvidence.contains("3. HbA1c TOKEN_AAAD mmol/mol"))
     #expect(!prompt.contains("Routine follow up\n1."))
 }
 
@@ -476,15 +595,103 @@ import Testing
         wasTruncated: false
     )
 
-    let prompt = AppleFoundationPromptBuilder.observationBackfillPrompt(
-        for: document,
-        existingObservations: []
-    )
+    let blocks = AppleFoundationObservationEvidenceExtractor.evidenceBlocks(for: document.text)
+    let prompt = AppleFoundationPromptBuilder.observationBackfillPrompt(evidenceBlock: try #require(blocks.first))
 
     #expect(prompt.contains("Generate only observations from SOURCE OBSERVATION LINES"))
-    #expect(prompt.contains("EXISTING OBSERVATIONS"))
+    #expect(!prompt.contains("EXISTING OBSERVATIONS"))
     #expect(prompt.contains("Weight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2"))
     #expect(!prompt.contains("Footer without values"))
+}
+
+@Test func appleFoundationSeparatesMetadataFromBoundedObservationBatches() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let lines = (1...13).map { "Measurement \($0) TOKEN_AAAA unit" }
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: lines.joined(separator: "\n"),
+        originalCharacterCount: 300,
+        visibleCharacterCount: 300,
+        wasTruncated: false
+    )
+
+    let primaryPrompt = AppleFoundationPromptBuilder.userPrompt(for: document)
+    let blocks = AppleFoundationObservationEvidenceExtractor.evidenceBlocks(for: document.text)
+
+    #expect(primaryPrompt.contains("Return observations as an empty list"))
+    #expect(blocks.count == 13)
+    #expect(blocks.allSatisfy { $0.components(separatedBy: .newlines).count == 1 })
+    #expect(blocks.joined(separator: "\n").contains("13. Measurement 13 TOKEN_AAAA unit"))
+}
+
+@Test func appleFoundationRetryRequiresAnObservationAndTextualValuesAreRejected() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let source = "Sex Not specified"
+    let retryPrompt = AppleFoundationPromptBuilder.observationRetryPrompt(evidenceBlock: source)
+    let observation = AppleFoundationObservation(
+        appleHealthCategory: "other",
+        name: "Sex",
+        value: "Not specified",
+        unit: nil,
+        referenceRange: nil,
+        status: nil,
+        date: nil,
+        time: nil,
+        endDateOrTime: nil,
+        sourceText: source
+    )
+
+    #expect(retryPrompt.contains("Do not return an empty observation list"))
+    #expect(
+        AppleFoundationExtractionPostprocessor.sanitizeObservations(
+            [observation],
+            documentText: source
+        ).isEmpty
+    )
+}
+
+@Test func appleFoundationRestoresHbA1cTokenAndLaboratoryCategoryFromSourceSection() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let source = "TOKEN_HEMOGLOBIN_A_ONE_C TOKEN_AAAA mmol/mol < TOKEN_AAAB"
+    let documentText = "Laboratory Results\n\(source)\nLifestyle Snapshot"
+    let retryPrompt = AppleFoundationPromptBuilder.observationRetryPrompt(evidenceBlock: source)
+    let fallback = AppleFoundationSemanticTokenObservationResolver.observations(in: "7. \(source)")
+    let observation = AppleFoundationObservation(
+        appleHealthCategory: "bodyMeasurement",
+        name: "Hemoglobin A one C",
+        value: "TOKEN_AAAA",
+        unit: "mmol/mol",
+        referenceRange: nil,
+        status: nil,
+        date: nil,
+        time: nil,
+        endDateOrTime: nil,
+        sourceText: source
+    )
+
+    let sanitized = AppleFoundationExtractionPostprocessor.sanitizeObservations(
+        [observation],
+        documentText: documentText
+    )
+
+    #expect(sanitized.first?.name == "TOKEN_HEMOGLOBIN_A_ONE_C")
+    #expect(sanitized.first?.appleHealthCategory == "lab")
+    #expect(retryPrompt.contains("You must emit this measurement"))
+    #expect(fallback.first?.name == "TOKEN_HEMOGLOBIN_A_ONE_C")
+    #expect(fallback.first?.value == "TOKEN_AAAA")
+    #expect(fallback.first?.unit == "mmol/mol")
+    #expect(fallback.first?.sourceText == source)
 }
 
 @Test func appleFoundationPostprocessorRepairsStatusValueFromEvidenceLine() throws {

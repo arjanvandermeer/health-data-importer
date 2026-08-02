@@ -19,11 +19,11 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
             do {
                 let response = try await session.respond(
                     to: AppleFoundationPromptBuilder.userPrompt(for: document),
-                    generating: AppleFoundationHealthExtraction.self,
+                    generating: AppleFoundationMetadataExtraction.self,
                     includeSchemaInPrompt: true,
                     options: GenerationOptions(sampling: .greedy, temperature: 0)
                 )
-                extraction = response.content
+                extraction = response.content.healthExtraction
             } catch let error as LanguageModelSession.GenerationError {
                 throw LLMClientError.appleFoundationGenerationFailed(
                     error.errorDescription ?? error.localizedDescription
@@ -40,7 +40,6 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
             do {
                 let supplemental = try await supplementalObservationExtraction(
                     from: document,
-                    existingObservations: extraction.observations,
                     configuration: configuration,
                     model: model
                 )
@@ -74,32 +73,110 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
     @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
     private func supplementalObservationExtraction(
         from document: ImportedDocument,
-        existingObservations: [AppleFoundationObservation],
         configuration: LLMConfiguration,
         model: SystemLanguageModel
     ) async throws -> AppleFoundationObservationBackfill {
-        guard AppleFoundationObservationEvidenceExtractor.hasEvidence(in: document.text) else {
+        let evidenceBlocks = AppleFoundationObservationEvidenceExtractor.evidenceBlocks(for: document.text)
+        guard !evidenceBlocks.isEmpty else {
             return AppleFoundationObservationBackfill(observations: [], warnings: [])
         }
 
+        var combined = AppleFoundationObservationBackfill(observations: [], warnings: [])
+        for (index, evidenceBlock) in evidenceBlocks.enumerated() {
+            do {
+                var observations = try await generateObservationBatch(
+                    prompt: AppleFoundationPromptBuilder.observationBackfillPrompt(evidenceBlock: evidenceBlock),
+                    evidenceBlock: evidenceBlock,
+                    configuration: configuration,
+                    model: model
+                )
+                if observations.isEmpty {
+                    observations = try await generateObservationBatch(
+                        prompt: AppleFoundationPromptBuilder.observationRetryPrompt(evidenceBlock: evidenceBlock),
+                        evidenceBlock: evidenceBlock,
+                        configuration: configuration,
+                        model: model
+                    )
+                }
+                if observations.isEmpty {
+                    observations = AppleFoundationSemanticTokenObservationResolver.observations(
+                        in: evidenceBlock
+                    )
+                }
+                combined.observations.append(contentsOf: observations)
+            } catch {
+                combined.warnings.append(
+                    "Apple Foundation observation batch \(index + 1) failed: \(error.localizedDescription)"
+                )
+            }
+        }
+
+        return combined
+    }
+
+    @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
+    private func generateObservationBatch(
+        prompt: String,
+        evidenceBlock: String,
+        configuration: LLMConfiguration,
+        model: SystemLanguageModel
+    ) async throws -> [AppleFoundationObservation] {
         let session = LanguageModelSession(
             model: model,
             instructions: PromptResolver.systemPrompt(for: configuration)
         )
         let response = try await session.respond(
-            to: AppleFoundationPromptBuilder.observationBackfillPrompt(
-                for: document,
-                existingObservations: existingObservations
-            ),
+            to: prompt,
             generating: AppleFoundationObservationBackfill.self,
             includeSchemaInPrompt: true,
             options: GenerationOptions(sampling: .greedy, temperature: 0)
         )
 
-        return response.content
+        return AppleFoundationExtractionPostprocessor.sanitizeObservations(
+            response.content.observations,
+            documentText: evidenceBlock
+        )
     }
 #endif
 }
+
+#if canImport(FoundationModels)
+@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
+enum AppleFoundationSemanticTokenObservationResolver {
+    static func observations(in evidenceBlock: String) -> [AppleFoundationObservation] {
+        let sourceText = evidenceBlock.replacingOccurrences(
+            of: #"^\d+\.\s*"#,
+            with: "",
+            options: .regularExpression
+        )
+        let pattern = #"(?i)TOKEN_HEMOGLOBIN_A_ONE_C\s+(TOKEN_[A-Z]{4}|[-+]?\d+(?:[.,]\d+)?)\s+(TOKEN_[A-Z]{4}|[A-Za-zµμ]+(?:/[A-Za-z0-9µμ.^]+)*)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(
+                  in: sourceText,
+                  range: NSRange(sourceText.startIndex..., in: sourceText)
+              ),
+              let valueRange = Range(match.range(at: 1), in: sourceText),
+              let unitRange = Range(match.range(at: 2), in: sourceText) else {
+            return []
+        }
+
+        return [
+            AppleFoundationObservation(
+                appleHealthCategory: "lab",
+                name: "TOKEN_HEMOGLOBIN_A_ONE_C",
+                value: String(sourceText[valueRange]),
+                unit: String(sourceText[unitRange]),
+                referenceRange: nil,
+                status: nil,
+                date: nil,
+                time: nil,
+                endDateOrTime: nil,
+                sourceText: sourceText
+            )
+        ]
+    }
+}
+#endif
 
 #if canImport(FoundationModels)
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
@@ -149,19 +226,14 @@ enum AppleFoundationPromptBuilder {
         wasTruncated: \(document.wasTruncated)
 
         TASK
-        Generate the structured Apple Health extraction value for this document.
+        Generate the structured metadata and clinical-list extraction value for this document.
         Scan the entire document line by line.
-        Emit every supported observation value from the primary clinical date.
-        If one source line contains multiple supported measurements, emit one observation for each measurement.
-        Do not limit output to the most important or most abnormal measurements.
+        Extract source summary, patient, clinician, organization, encounter, medications,
+        conditions, allergies, immunizations, procedures, appointments, and warnings.
+        Return observations as an empty list. Dedicated evidence batches extract observations.
         Use only facts present in DOCUMENT TEXT and INPUT METADATA.
         Preserve token placeholders exactly in all extracted fields.
-        Preserve short sourceText snippets for every observation.
         Leave unknown scalar fields nil and unknown list fields empty.
-
-        SOURCE OBSERVATION LINES
-        These exact document lines may contain supported observations. Use them to avoid omissions.
-        \(AppleFoundationObservationEvidenceExtractor.evidenceBlock(for: document.text))
 
         DOCUMENT TEXT
         ---
@@ -171,38 +243,41 @@ enum AppleFoundationPromptBuilder {
         """
     }
 
-    static func observationBackfillPrompt(
-        for document: ImportedDocument,
-        existingObservations: [AppleFoundationObservation]
-    ) -> String {
-        """
+    static func observationBackfillPrompt(evidenceBlock: String) -> String {
+        return """
         TASK
         Generate only observations from SOURCE OBSERVATION LINES.
-        Extract every supported measurement value present in those exact lines.
+        Extract every clinical or laboratory measurement value present in those exact lines.
         Split lines with multiple measurements into multiple observations.
-        Skip observations already listed in EXISTING OBSERVATIONS, unless the same source line has another supported measurement not yet listed.
         Do not emit allowed names that are not present in a source line.
         Use nil for unknown observation dates; the main extraction contains the primary date.
 
-        EXISTING OBSERVATIONS
-        \(existingObservationBlock(existingObservations))
-
         SOURCE OBSERVATION LINES
-        \(AppleFoundationObservationEvidenceExtractor.evidenceBlock(for: document.text))
+        \(evidenceBlock)
         """
     }
 
-    private static func existingObservationBlock(_ observations: [AppleFoundationObservation]) -> String {
-        guard !observations.isEmpty else {
-            return "none"
-        }
+    static func observationRetryPrompt(evidenceBlock: String) -> String {
+        let semanticTokenInstruction = evidenceBlock.range(
+            of: "TOKEN_HEMOGLOBIN_A_ONE_C",
+            options: .caseInsensitive
+        ) == nil ? "" : """
 
-        return observations
-            .prefix(30)
-            .map { observation in
-                "- \(observation.name): \(observation.sourceText ?? "unknown source")"
-            }
-            .joined(separator: "\n")
+        TOKEN_HEMOGLOBIN_A_ONE_C is the measurement name HbA1c.
+        You must emit this measurement and copy TOKEN_HEMOGLOBIN_A_ONE_C exactly as its observation name.
+        """
+
+        return """
+        TASK
+        The SOURCE LINE contains a named quantitative clinical or laboratory measurement.
+        Emit every measurement in that line as an observation. Do not return an empty observation list.
+        Copy the measurement name, tokenized value, unit, and exact sourceText from the line.
+        Do not validate or interpret the result. Use nil for unknown dates.
+        \(semanticTokenInstruction)
+
+        SOURCE LINE
+        \(evidenceBlock)
+        """
     }
 }
 
@@ -226,12 +301,11 @@ enum AppleFoundationExtractionPostprocessor {
         }
 
         let originalObservationCount = sanitized.observations.count
-        let traceableObservations = sanitized.observations
-            .map { AppleFoundationSourceEvidenceResolver.repair($0, documentText: document.text) }
-            .filter { observation in
-                isSourceTraceable(observation, documentText: document.text)
-            }
-        sanitized.observations = unique(traceableObservations)
+        let traceableObservations = sanitizeObservations(
+            sanitized.observations,
+            documentText: document.text
+        )
+        sanitized.observations = traceableObservations
 
         if traceableObservations.count < originalObservationCount {
             sanitized.warnings.append(
@@ -260,8 +334,22 @@ enum AppleFoundationExtractionPostprocessor {
         return sanitized
     }
 
+    static func sanitizeObservations(
+        _ observations: [AppleFoundationObservation],
+        documentText: String
+    ) -> [AppleFoundationObservation] {
+        let traceableObservations = observations
+            .map { AppleFoundationSourceEvidenceResolver.repair($0, documentText: documentText) }
+            .filter { observation in
+                isSourceTraceable(observation, documentText: documentText)
+            }
+        return unique(traceableObservations)
+    }
+
     private static func isSourceTraceable(_ observation: AppleFoundationObservation, documentText: String) -> Bool {
         guard let value = nonEmpty(observation.value),
+              AppleFoundationSourceEvidenceResolver.isMeasurementName(observation.name),
+              AppleFoundationSourceEvidenceResolver.valueLooksQuantitative(value),
               let sourceText = nonEmpty(observation.sourceText),
               normalizedContains(documentText, sourceText),
               AppleFoundationSourceEvidenceResolver.sourceTextSupportsObservationName(
@@ -348,34 +436,10 @@ enum AppleFoundationExtractionPostprocessor {
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 enum AppleFoundationSourceEvidenceResolver {
-    static let allowedObservationNames = [
-        "Height",
-        "Weight",
-        "Body Mass",
-        "BMI",
-        "Body Fat Percentage",
-        "Waist Circumference",
-        "Heart Rate",
-        "Resting Heart Rate",
-        "Resting pulse",
-        "HRV",
-        "Blood pressure",
-        "Respiratory Rate",
-        "Oxygen saturation",
-        "Temperature",
-        "Step Count",
-        "Steps",
-        "Fasting glucose",
-        "Blood glucose",
-        "Dietary Energy",
-        "Calories",
-        "Water"
-    ]
-
     static func repair(_ observation: AppleFoundationObservation, documentText: String) -> AppleFoundationObservation {
         if let sourceText = AppleFoundationExtractionPostprocessor.nonEmpty(observation.sourceText),
            AppleFoundationExtractionPostprocessor.normalizedContains(documentText, sourceText) {
-            return repairValueAndUnit(in: observation, evidence: sourceText)
+            return repairValueAndUnit(in: observation, evidence: sourceText, documentText: documentText)
         }
 
         guard let evidence = evidenceLine(for: observation, documentText: documentText) else {
@@ -384,20 +448,27 @@ enum AppleFoundationSourceEvidenceResolver {
 
         var repaired = observation
         repaired.sourceText = evidence
-        return repairValueAndUnit(in: repaired, evidence: evidence)
+        return repairValueAndUnit(in: repaired, evidence: evidence, documentText: documentText)
     }
 
     private static func repairValueAndUnit(
         in observation: AppleFoundationObservation,
-        evidence: String
+        evidence: String,
+        documentText: String
     ) -> AppleFoundationObservation {
         var repaired = observation
         repaired.appleHealthCategory = AppleFoundationObservationCategoryResolver.category(for: repaired.name)
+            ?? laboratoryCategory(for: evidence, in: documentText)
             ?? repaired.appleHealthCategory
+        if evidence.range(of: "TOKEN_HEMOGLOBIN_A_ONE_C", options: .caseInsensitive) != nil {
+            repaired.name = "TOKEN_HEMOGLOBIN_A_ONE_C"
+            repaired.appleHealthCategory = "lab"
+        }
         let evidenceValue = quantitativeValue(for: repaired, in: evidence)
         let evidenceUnit = unitValue(named: repaired.name, in: evidence)
 
-        if AppleFoundationExtractionPostprocessor.nonEmpty(repaired.unit) == nil {
+        if let evidenceUnit,
+           repaired.unit.map({ normalizeUnit($0) != normalizeUnit(evidenceUnit) }) != false {
             repaired.unit = evidenceUnit
         }
 
@@ -409,6 +480,24 @@ enum AppleFoundationSourceEvidenceResolver {
             repaired.value = evidenceValue
         }
         return repaired
+    }
+
+    private static func laboratoryCategory(for evidence: String, in documentText: String) -> String? {
+        guard let evidenceRange = documentText.range(of: evidence),
+              let sectionStart = documentText.range(of: "Laboratory Results", options: .caseInsensitive),
+              evidenceRange.lowerBound > sectionStart.upperBound else {
+            return nil
+        }
+
+        if let sectionEnd = documentText.range(
+            of: "Lifestyle Snapshot",
+            options: .caseInsensitive,
+            range: sectionStart.upperBound..<documentText.endIndex
+        ), evidenceRange.lowerBound >= sectionEnd.lowerBound {
+            return nil
+        }
+
+        return "lab"
     }
 
     private static func shouldReplaceValue(_ currentValue: String, with evidenceValue: String?, unit: String?) -> Bool {
@@ -459,10 +548,10 @@ enum AppleFoundationSourceEvidenceResolver {
     }
 
     static func containsObservationEvidence(_ line: String) -> Bool {
-        allowedObservationNames.contains { name in
-            lineContainsObservationName(name, line: line)
-                && quantitativeValue(named: name, in: line) != nil
-        }
+        line.range(
+            of: #"TOKEN_[A-Z]{4}|[-+]?\d+(?:[.,]\d+)?"#,
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
     }
 
     static func sourceTextSupportsObservationName(_ name: String, sourceText: String) -> Bool {
@@ -543,11 +632,19 @@ enum AppleFoundationSourceEvidenceResolver {
         return nil
     }
 
-    private static func valueLooksQuantitative(_ value: String) -> Bool {
+    static func valueLooksQuantitative(_ value: String) -> Bool {
         value.range(
             of: #"TOKEN_[A-Z]{4}|[-+]?\d+(?:[.,]\d+)?"#,
             options: [.regularExpression, .caseInsensitive]
         ) != nil
+    }
+
+    static func isMeasurementName(_ name: String) -> Bool {
+        let normalized = AppleFoundationExtractionPostprocessor.normalizeText(name)
+        return ![
+            "clinician", "doctor", "provider", "patient", "patient name", "sex", "clinic",
+            "organization", "page", "report id", "report date", "date of birth", "status"
+        ].contains(normalized)
     }
 
     private static func lineTail(afterAnyAliasFor observationName: String, in line: String) -> String? {
@@ -657,7 +754,26 @@ enum AppleFoundationSourceEvidenceResolver {
             }
         }
 
-        return nil
+        return genericUnitValue(after: quantitativeValue(named: observationName, in: line), in: searchText)
+    }
+
+    private static func genericUnitValue(after value: String?, in searchText: String) -> String? {
+        guard let value,
+              let valueRange = searchText.range(of: value, options: [.caseInsensitive, .diacriticInsensitive]) else {
+            return nil
+        }
+
+        let tail = searchText[valueRange.upperBound...].trimmingCharacters(in: .whitespaces)
+        guard let candidate = tail.split(whereSeparator: { $0.isWhitespace }).first else {
+            return nil
+        }
+
+        let unit = candidate.trimmingCharacters(in: CharacterSet(charactersIn: ",;:()[]"))
+        guard unit.range(of: #"^(?:TOKEN_[A-Z]{4}|%|[A-Za-zµμ]+(?:/[A-Za-z0-9µμ.^]+)*)$"#, options: [.regularExpression, .caseInsensitive]) != nil else {
+            return nil
+        }
+
+        return unit
     }
 
     private static func isolatedUnit(_ unit: String, appearsIn sourceText: String) -> Bool {
@@ -684,35 +800,39 @@ enum AppleFoundationSourceEvidenceResolver {
 enum AppleFoundationObservationEvidenceExtractor {
     private static let maxLines = 40
     private static let maxCharacters = 6_000
+    private static let maxLinesPerBlock = 1
 
-    static func evidenceBlock(for documentText: String) -> String {
+    static func evidenceBlocks(for documentText: String) -> [String] {
         let lines = documentText
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && AppleFoundationSourceEvidenceResolver.containsObservationEvidence($0) }
 
         guard !lines.isEmpty else {
-            return "none"
+            return []
         }
 
-        var output: [String] = []
+        var selectedLines: [String] = []
         var characterCount = 0
 
-        for (index, line) in lines.prefix(maxLines).enumerated() {
-            let numbered = "\(index + 1). \(line)"
+        for line in lines.prefix(maxLines) {
+            let numbered = "\(selectedLines.count + 1). \(line)"
             if characterCount + numbered.count > maxCharacters {
                 break
             }
 
-            output.append(numbered)
+            selectedLines.append(numbered)
             characterCount += numbered.count
         }
 
-        return output.joined(separator: "\n")
+        return stride(from: 0, to: selectedLines.count, by: maxLinesPerBlock).map { start in
+            let end = min(start + maxLinesPerBlock, selectedLines.count)
+            return selectedLines[start..<end].joined(separator: "\n")
+        }
     }
 
     static func hasEvidence(in documentText: String) -> Bool {
-        evidenceBlock(for: documentText) != "none"
+        !evidenceBlocks(for: documentText).isEmpty
     }
 }
 
@@ -809,6 +929,51 @@ enum AppleFoundationJSONEncoder {
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 @Generable
+struct AppleFoundationMetadataExtraction: Sendable {
+    var sourceSummary: AppleFoundationSourceSummary
+    var patient: AppleFoundationPatient
+    var clinician: AppleFoundationClinician
+    var organization: AppleFoundationOrganization
+    var encounter: AppleFoundationEncounter
+    @Guide(.maximumCount(30))
+    var medications: [String]
+    @Guide(.maximumCount(30))
+    var conditions: [String]
+    @Guide(.maximumCount(30))
+    var allergies: [String]
+    @Guide(.maximumCount(30))
+    var immunizations: [String]
+    @Guide(.maximumCount(30))
+    var procedures: [String]
+    @Guide(.maximumCount(30))
+    var appointments: [String]
+    @Guide(.maximumCount(20))
+    var warnings: [String]
+}
+
+@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
+private extension AppleFoundationMetadataExtraction {
+    var healthExtraction: AppleFoundationHealthExtraction {
+        AppleFoundationHealthExtraction(
+            sourceSummary: sourceSummary,
+            patient: patient,
+            clinician: clinician,
+            organization: organization,
+            encounter: encounter,
+            observations: [],
+            medications: medications,
+            conditions: conditions,
+            allergies: allergies,
+            immunizations: immunizations,
+            procedures: procedures,
+            appointments: appointments,
+            warnings: warnings
+        )
+    }
+}
+
+@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
+@Generable
 struct AppleFoundationHealthExtraction: Sendable {
     var sourceSummary: AppleFoundationSourceSummary
     var patient: AppleFoundationPatient
@@ -836,7 +1001,7 @@ struct AppleFoundationHealthExtraction: Sendable {
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 @Generable
 struct AppleFoundationObservationBackfill: Sendable {
-    @Guide(.maximumCount(30))
+    @Guide(.maximumCount(4))
     var observations: [AppleFoundationObservation]
     @Guide(.maximumCount(10))
     var warnings: [String]

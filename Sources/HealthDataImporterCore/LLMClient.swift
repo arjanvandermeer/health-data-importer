@@ -128,7 +128,7 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
             throw LLMClientError.emptyCompletion
         }
 
-        return content
+        return OpenRouterExtractionPostprocessor.sanitize(content, document: document)
     }
 
     private func isTokenLimitFinishReason(_ value: String) -> Bool {
@@ -151,6 +151,114 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
 
     private func usesDirectOpenRouter(_ configuration: LLMConfiguration) -> Bool {
         configuration.endpoint.host?.lowercased() == "openrouter.ai"
+    }
+}
+
+enum OpenRouterExtractionPostprocessor {
+    static func sanitize(_ content: String, document: ImportedDocument) -> String {
+        let cleaned = JSONResultFormatter.cleanedJSONCandidate(content)
+        let repaired = JSONRepair.repairCommonModelJSONIssues(cleaned)
+        guard let data = repaired.data(using: .utf8),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return content
+        }
+
+        var observations = (root["observations"] as? [[String: Any]] ?? []).filter(hasConcreteValue)
+        restoreSemanticTokenNames(in: &observations, documentText: document.text)
+        if let bmiEvidence = bmiObservation(in: document.text) {
+            if let index = observations.firstIndex(where: isBMIObservation) {
+                observations[index]["value"] = bmiEvidence["value"]
+                observations[index]["unit"] = bmiEvidence["unit"]
+                observations[index]["sourceText"] = bmiEvidence["sourceText"]
+                observations[index]["appleHealthCategory"] = "bodyMeasurement"
+            } else {
+                observations.append(bmiEvidence)
+            }
+        }
+        root["observations"] = observations
+
+        guard JSONSerialization.isValidJSONObject(root),
+              let sanitizedData = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]),
+              let sanitized = String(data: sanitizedData, encoding: .utf8) else {
+            return content
+        }
+
+        return sanitized
+    }
+
+    private static func restoreSemanticTokenNames(
+        in observations: inout [[String: Any]],
+        documentText: String
+    ) {
+        guard documentText.contains("TOKEN_HEMOGLOBIN_A_ONE_C") else {
+            return
+        }
+
+        for index in observations.indices {
+            guard let name = observations[index]["name"] as? String,
+                  ["hemoglobin a1c", "hemoglobin a one c", "hba1c"].contains(normalize(name)) else {
+                continue
+            }
+
+            observations[index]["name"] = "TOKEN_HEMOGLOBIN_A_ONE_C"
+            observations[index]["appleHealthCategory"] = "lab"
+        }
+    }
+
+    private static func hasConcreteValue(_ observation: [String: Any]) -> Bool {
+        guard let value = observation["value"] as? String else {
+            return false
+        }
+
+        return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private static func isBMIObservation(_ observation: [String: Any]) -> Bool {
+        guard let name = observation["name"] as? String else {
+            return false
+        }
+
+        return normalize(name) == "bmi" || normalize(name) == "body mass index"
+    }
+
+    private static func bmiObservation(in documentText: String) -> [String: Any]? {
+        for line in documentText.components(separatedBy: .newlines) {
+            guard line.range(of: "BMI", options: [.caseInsensitive, .diacriticInsensitive]) != nil,
+                  let match = line.range(
+                    of: #"(?i)\bBMI\s+(TOKEN_[A-Z]{4})\s+(TOKEN_[A-Z]{4}|kg\s*/\s*m(?:2|²|\^2)|count)"#,
+                    options: .regularExpression
+                  ) else {
+                continue
+            }
+
+            let fields = String(line[match])
+                .split(whereSeparator: \.isWhitespace)
+                .map(String.init)
+            guard fields.count >= 3 else {
+                continue
+            }
+
+            return [
+                "appleHealthCategory": "bodyMeasurement",
+                "name": "BMI",
+                "value": fields[1],
+                "unit": fields[2],
+                "referenceRange": NSNull(),
+                "status": NSNull(),
+                "date": NSNull(),
+                "time": NSNull(),
+                "endDateOrTime": NSNull(),
+                "sourceText": line.trimmingCharacters(in: .whitespacesAndNewlines)
+            ]
+        }
+
+        return nil
+    }
+
+    private static func normalize(_ value: String) -> String {
+        value.lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -196,8 +304,9 @@ enum Prompt {
     - Treat TOKEN_FILENAME as the exact input file name.
     - A date may look like "TOKEN_AAAA October TOKEN_AAAB"; preserve that structure exactly.
     - A ratio may look like "TOKEN_AAAC/TOKEN_AAAD"; preserve that structure exactly.
-    - Copy TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, TOKEN_URL, and TOKEN_ABCD-style placeholders exactly into output fields when they are part of file names, names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, URLs, emails, or observations.
-    - Do not modify, split, translate, normalize, decode, or invent TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, TOKEN_URL, or TOKEN_ABCD-style placeholders.
+    - Copy TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, TOKEN_URL, TOKEN_HEMOGLOBIN_A_ONE_C, and TOKEN_ABCD-style placeholders exactly into output fields when they are part of file names, names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, URLs, emails, or observations.
+    - TOKEN_HEMOGLOBIN_A_ONE_C is the reversible placeholder for the HbA1c measurement name.
+    - Do not modify, split, translate, normalize, decode, or invent TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, TOKEN_URL, TOKEN_HEMOGLOBIN_A_ONE_C, or TOKEN_ABCD-style placeholders.
 
     Observation inclusion rules:
     - Include only observations with a concrete value from the document.
@@ -205,11 +314,11 @@ enum Prompt {
     - Do not include general advice, recommendations, lifestyle narrative, risk discussion, follow-up instructions, preventive-care guidance, or prose-only notes as observations.
     - Put such non-observation material in warnings only when it affects trust or interpretation.
     - For blood pressure, use name "Blood pressure", value like "122/78", unit "mmHg".
-    - For height, weight, BMI, pulse, temperature, oxygen saturation, and supported labs, create one observation per measurement row.
+    - Create one observation per measured clinical or laboratory value, including values that do not currently have an Apple Health mapping.
     - Do not split a single lab row into multiple observations.
-    - Do not include lab values or narrative observations that are not in the allowed observation names list below.
+    - Keep the measurement's source name. Never relabel an unsupported measurement as a supported one; for example, do not call cholesterol, triglycerides, or HbA1c "Blood glucose".
 
-    Allowed observation names:
+    Examples of observations with current deterministic Apple Health mappings:
     - Height
     - Weight
     - Body Mass
@@ -232,7 +341,7 @@ enum Prompt {
     - Calories
     - Water
 
-    If a document contains other labs such as hemoglobin, WBC, platelets, HbA1c, cholesterol, creatinine, eGFR, or ALT, do not include them in observations yet. Add one warning string: "Some unsupported lab values were present but not emitted as observations."
+    Other source-backed measurements must still be emitted. Swift code may classify them as unsupported until a deterministic Apple Health mapping is added.
 
     Allowed appleHealthCategory values:
     - "vital"
@@ -253,6 +362,8 @@ enum Prompt {
     - Use "activity" for: Step Count, Steps.
     - Use "nutrition" for: Dietary Energy, Calories, Water.
     - Use "lab" for: Fasting glucose, Blood glucose.
+    - Use "lab" for any other named laboratory test.
+    - Use "other" for a source-backed measurement that does not fit another deterministic category.
     - Do not choose a category from clinical interpretation. Choose only from the observation name mapping above.
 
     Required JSON schema:
@@ -339,12 +450,68 @@ enum Prompt {
         TASK
         Return the required JSON object for this document.
 
+        SOURCE MEASUREMENT LINES
+        Every clinical or laboratory measurement in these exact lines must become an observation.
+        A line can contain multiple measurements. For example, a Weight and BMI line requires two observations even when a unit is a TOKEN_ABCD placeholder.
+        Do not treat reference-range values as separate observations.
+        \(OpenRouterMeasurementEvidenceExtractor.evidenceBlock(for: document.text))
+
         DOCUMENT TEXT
         ---
 
         \(document.text)
         ---
         """
+    }
+}
+
+enum OpenRouterMeasurementEvidenceExtractor {
+    private static let maxLines = 60
+    private static let maxCharacters = 8_000
+
+    static func evidenceBlock(for documentText: String) -> String {
+        let lines = documentText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { line in
+                !line.isEmpty
+                    && line.range(
+                        of: #"TOKEN_[A-Z]{4}|[-+]?\d+(?:[.,]\d+)?"#,
+                        options: [.regularExpression, .caseInsensitive]
+                    ) != nil
+            }
+            .flatMap(requiredMeasurementCues)
+
+        guard !lines.isEmpty else {
+            return "none"
+        }
+
+        var output: [String] = []
+        var characterCount = 0
+
+        for (index, line) in lines.prefix(maxLines).enumerated() {
+            let numbered = "\(index + 1). \(line)"
+            guard characterCount + numbered.count <= maxCharacters else {
+                break
+            }
+
+            output.append(numbered)
+            characterCount += numbered.count
+        }
+
+        return output.joined(separator: "\n")
+    }
+
+    private static func requiredMeasurementCues(for line: String) -> [String] {
+        let normalized = line.lowercased()
+        if normalized.contains("weight") && normalized.contains("bmi") {
+            return [
+                "REQUIRED Weight observation from: \(line)",
+                "REQUIRED BMI observation from: \(line)"
+            ]
+        }
+
+        return [line]
     }
 }
 
