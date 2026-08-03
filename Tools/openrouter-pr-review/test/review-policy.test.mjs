@@ -30,6 +30,14 @@ test("review markers deduplicate only the exact head SHA", () => {
   assert.equal(reviewedDecisionForSHA(reviews, "b".repeat(40)), null);
 });
 
+test("dismissed reviews do not prevent a corrected infrastructure rerun", () => {
+  const reviews = [{
+    body: reviewMarker(headSHA, "REQUEST_CHANGES"),
+    state: "DISMISSED",
+  }];
+  assert.equal(reviewedDecisionForSHA(reviews, headSHA), null);
+});
+
 test("deterministic policy rejects a model approval when CI fails", () => {
   const result = determineDecision({
     modelReview: validReview(),

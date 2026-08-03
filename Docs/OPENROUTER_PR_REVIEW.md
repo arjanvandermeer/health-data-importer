@@ -48,7 +48,9 @@ file, workflow variable, pull request, issue, or Actions log.
   PR diff through GitHub's API, calls OpenRouter, applies deterministic policy,
   and submits the review for the exact head SHA.
 - A SHA marker prevents repeat reviews of an unchanged head. A 15-minute
-  scheduler recovers events missed while Actions was unavailable.
+  scheduler recovers events missed while Actions was unavailable. Dismissed
+  reviews no longer count as completed markers, allowing a maintainer to retry
+  a review invalidated by an infrastructure failure.
 - A daily scheduler examines in-progress issues. Work with no meaningful
   activity for more than seven days and no related PR is returned to open.
 
