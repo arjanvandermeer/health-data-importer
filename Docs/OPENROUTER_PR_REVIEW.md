@@ -41,7 +41,9 @@ file, workflow variable, pull request, issue, or Actions log.
   synchronized, and ready-for-review pull requests.
 - A read-only **PR review preflight** job checks out the exact PR head into `candidate`, without
   credentials or secrets. It executes the default branch's trusted
-  `quality-gate.sh` against that candidate checkout.
+  `quality-gate.sh` against that candidate checkout. Reviewer-infrastructure
+  tests run from the trusted checkout, so PRs created before the reviewer was
+  introduced remain compatible.
 - A separate privileged job checks out only the default branch. It fetches the
   PR diff through GitHub's API, calls OpenRouter, applies deterministic policy,
   and submits the review for the exact head SHA.

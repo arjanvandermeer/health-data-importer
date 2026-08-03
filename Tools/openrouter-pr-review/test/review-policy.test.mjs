@@ -174,6 +174,8 @@ test("quality gate supports a trusted script validating a separate candidate che
   assert.match(gate, /project_root="\$\{QUALITY_PROJECT_ROOT:-\$gate_root\}"/);
   assert.match(gate, /node "\$gate_root\/scripts\/check-coverage\.mjs"/);
   assert.match(gate, /bash "\$gate_root\/scripts\/credential-scan\.sh"/);
+  assert.match(gate, /npm --prefix "\$gate_root\/Tools\/openrouter-pr-review" test/);
+  assert.doesNotMatch(gate, /npm --prefix Tools\/openrouter-pr-review test/);
 });
 
 test("fresh in-progress labeling prevents premature reopening", () => {
