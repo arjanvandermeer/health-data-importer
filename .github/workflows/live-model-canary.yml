@@ -19,6 +19,7 @@ jobs:
       - name: Run repeated live extraction canary
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          LLM_PROVIDER: openrouter
           LIVE_OPENROUTER_REGRESSION_TESTS: "1"
           LIVE_OPENROUTER_RUNS: ${{ inputs.runs || '5' }}
         run: |
@@ -26,4 +27,4 @@ jobs:
             echo "OPENROUTER_API_KEY is not configured; skipping live canary."
             exit 0
           fi
-          swift test --filter liveOpenRouter
+          swift test --filter liveModel
