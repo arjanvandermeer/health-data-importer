@@ -1,5 +1,5 @@
 import { GitHubClient } from "./github-client.mjs";
-import { reviewedDecisionForSHA } from "./review-policy.mjs";
+import { reviewedOutcomeForSHA } from "./review-policy.mjs";
 
 const repository = process.env.GITHUB_REPOSITORY;
 const token = process.env.GITHUB_TOKEN;
@@ -12,8 +12,8 @@ const pullRequests = await github.listOpenPullRequests();
 
 for (const pullRequest of pullRequests) {
   const reviews = await github.listReviews(pullRequest.number);
-  if (reviewedDecisionForSHA(reviews, pullRequest.head.sha)) {
-    console.log(`PR #${pullRequest.number}: current head already has an automated decision.`);
+  if (reviewedOutcomeForSHA(reviews, pullRequest.head.sha)) {
+    console.log(`PR #${pullRequest.number}: current head already has an automated outcome.`);
     continue;
   }
   await github.dispatchWorkflow(
