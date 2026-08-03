@@ -15,7 +15,7 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
                 model: model,
                 instructions: PromptResolver.systemPrompt(for: configuration)
             )
-            var extraction: AppleFoundationHealthExtraction
+            let extraction: AppleFoundationHealthExtraction
             do {
                 let response = try await session.respond(
                     to: AppleFoundationPromptBuilder.userPrompt(for: document),
@@ -30,26 +30,6 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
                 )
             } catch {
                 throw LLMClientError.appleFoundationGenerationFailed(error.localizedDescription)
-            }
-
-            extraction = AppleFoundationExtractionPostprocessor.sanitize(
-                extraction,
-                document: document
-            )
-
-            do {
-                let supplemental = try await supplementalObservationExtraction(
-                    from: document,
-                    existingObservations: extraction.observations,
-                    configuration: configuration,
-                    model: model
-                )
-                extraction.observations.append(contentsOf: supplemental.observations)
-                extraction.warnings.append(contentsOf: supplemental.warnings)
-            } catch {
-                extraction.warnings.append(
-                    "Apple Foundation supplemental observation pass failed: \(error.localizedDescription)"
-                )
             }
 
             let sanitized = AppleFoundationExtractionPostprocessor.sanitize(
@@ -69,36 +49,6 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
         )
 #endif
     }
-
-#if canImport(FoundationModels)
-    @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-    private func supplementalObservationExtraction(
-        from document: ImportedDocument,
-        existingObservations: [AppleFoundationObservation],
-        configuration: LLMConfiguration,
-        model: SystemLanguageModel
-    ) async throws -> AppleFoundationObservationBackfill {
-        guard AppleFoundationObservationEvidenceExtractor.hasEvidence(in: document.text) else {
-            return AppleFoundationObservationBackfill(observations: [], warnings: [])
-        }
-
-        let session = LanguageModelSession(
-            model: model,
-            instructions: PromptResolver.systemPrompt(for: configuration)
-        )
-        let response = try await session.respond(
-            to: AppleFoundationPromptBuilder.observationBackfillPrompt(
-                for: document,
-                existingObservations: existingObservations
-            ),
-            generating: AppleFoundationObservationBackfill.self,
-            includeSchemaInPrompt: true,
-            options: GenerationOptions(sampling: .greedy, temperature: 0)
-        )
-
-        return response.content
-    }
-#endif
 }
 
 #if canImport(FoundationModels)
@@ -171,39 +121,6 @@ enum AppleFoundationPromptBuilder {
         """
     }
 
-    static func observationBackfillPrompt(
-        for document: ImportedDocument,
-        existingObservations: [AppleFoundationObservation]
-    ) -> String {
-        """
-        TASK
-        Generate only observations from SOURCE OBSERVATION LINES.
-        Extract every supported measurement value present in those exact lines.
-        Split lines with multiple measurements into multiple observations.
-        Skip observations already listed in EXISTING OBSERVATIONS, unless the same source line has another supported measurement not yet listed.
-        Do not emit allowed names that are not present in a source line.
-        Use nil for unknown observation dates; the main extraction contains the primary date.
-
-        EXISTING OBSERVATIONS
-        \(existingObservationBlock(existingObservations))
-
-        SOURCE OBSERVATION LINES
-        \(AppleFoundationObservationEvidenceExtractor.evidenceBlock(for: document.text))
-        """
-    }
-
-    private static func existingObservationBlock(_ observations: [AppleFoundationObservation]) -> String {
-        guard !observations.isEmpty else {
-            return "none"
-        }
-
-        return observations
-            .prefix(30)
-            .map { observation in
-                "- \(observation.name): \(observation.sourceText ?? "unknown source")"
-            }
-            .joined(separator: "\n")
-    }
 }
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
@@ -711,9 +628,6 @@ enum AppleFoundationObservationEvidenceExtractor {
         return output.joined(separator: "\n")
     }
 
-    static func hasEvidence(in documentText: String) -> Bool {
-        evidenceBlock(for: documentText) != "none"
-    }
 }
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
@@ -830,15 +744,6 @@ struct AppleFoundationHealthExtraction: Sendable {
     @Guide(.maximumCount(30))
     var appointments: [String]
     @Guide(.maximumCount(20))
-    var warnings: [String]
-}
-
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-@Generable
-struct AppleFoundationObservationBackfill: Sendable {
-    @Guide(.maximumCount(30))
-    var observations: [AppleFoundationObservation]
-    @Guide(.maximumCount(10))
     var warnings: [String]
 }
 

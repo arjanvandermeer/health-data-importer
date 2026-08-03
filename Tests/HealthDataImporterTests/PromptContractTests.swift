@@ -447,9 +447,9 @@ import Testing
         url: URL(fileURLWithPath: "/tmp/sample.pdf"),
         fileName: "TOKEN_FILENAME",
         documentType: "pdf",
-        text: "Header\nHeight TOKEN_AAAA cm\nRoutine follow up\nBlood pressure TOKEN_AAAB/TOKEN_AAAC mmHg",
-        originalCharacterCount: 88,
-        visibleCharacterCount: 88,
+        text: "Header\nHeight TOKEN_AAAA cm\nWeight TOKEN_AAAB kg BMI TOKEN_AAAC kg/m2\nRoutine follow up\nBlood pressure TOKEN_AAAD/TOKEN_AAAE mmHg",
+        originalCharacterCount: 130,
+        visibleCharacterCount: 130,
         wasTruncated: false
     )
 
@@ -457,11 +457,13 @@ import Testing
 
     #expect(prompt.contains("SOURCE OBSERVATION LINES"))
     #expect(prompt.contains("1. Height TOKEN_AAAA cm"))
-    #expect(prompt.contains("2. Blood pressure TOKEN_AAAB/TOKEN_AAAC mmHg"))
+    #expect(prompt.contains("2. Weight TOKEN_AAAB kg BMI TOKEN_AAAC kg/m2"))
+    #expect(prompt.contains("3. Blood pressure TOKEN_AAAD/TOKEN_AAAE mmHg"))
+    #expect(prompt.contains("If one source line contains multiple supported measurements, emit one observation for each measurement."))
     #expect(!prompt.contains("Routine follow up\n1."))
 }
 
-@Test func appleFoundationBackfillPromptUsesOnlyObservationEvidenceLines() throws {
+@Test func appleFoundationPostprocessorDeduplicatesObservationsDeterministically() throws {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return
     }
@@ -470,21 +472,30 @@ import Testing
         url: URL(fileURLWithPath: "/tmp/sample.pdf"),
         fileName: "TOKEN_FILENAME",
         documentType: "pdf",
-        text: "Header\nWeight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2\nFooter without values",
-        originalCharacterCount: 73,
-        visibleCharacterCount: 73,
+        text: "Weight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2",
+        originalCharacterCount: 42,
+        visibleCharacterCount: 42,
         wasTruncated: false
     )
-
-    let prompt = AppleFoundationPromptBuilder.observationBackfillPrompt(
-        for: document,
-        existingObservations: []
+    let observation = AppleFoundationObservation(
+        appleHealthCategory: "bodyMeasurement",
+        name: "Weight",
+        value: "TOKEN_AAAA",
+        unit: "kg",
+        referenceRange: nil,
+        status: nil,
+        date: nil,
+        time: nil,
+        endDateOrTime: nil,
+        sourceText: "Weight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2"
     )
+    let extraction = appleFoundationExtraction(observations: [observation, observation])
 
-    #expect(prompt.contains("Generate only observations from SOURCE OBSERVATION LINES"))
-    #expect(prompt.contains("EXISTING OBSERVATIONS"))
-    #expect(prompt.contains("Weight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2"))
-    #expect(!prompt.contains("Footer without values"))
+    let firstPass = AppleFoundationExtractionPostprocessor.sanitize(extraction, document: document)
+    let secondPass = AppleFoundationExtractionPostprocessor.sanitize(firstPass, document: document)
+
+    #expect(firstPass.observations.count == 1)
+    #expect(try AppleFoundationJSONEncoder.encode(firstPass) == AppleFoundationJSONEncoder.encode(secondPass))
 }
 
 @Test func appleFoundationPostprocessorRepairsStatusValueFromEvidenceLine() throws {
