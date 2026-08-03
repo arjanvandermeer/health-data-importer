@@ -1,6 +1,12 @@
 import Foundation
 
 struct LLMClient {
+    private let openRouterTransport: any HTTPTransport
+
+    init(openRouterTransport: any HTTPTransport = URLSessionHTTPTransport()) {
+        self.openRouterTransport = openRouterTransport
+    }
+
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
         try PromptInjectionValidator.validate(document: document)
 
@@ -21,7 +27,7 @@ struct LLMClient {
     private func provider(for configuration: LLMConfiguration) -> any HealthDataModelProvider {
         switch configuration.provider {
         case .openRouter:
-            return OpenRouterModelProvider()
+            return OpenRouterModelProvider(transport: openRouterTransport)
         case .appleFoundation:
             return AppleFoundationModelProvider()
         }
@@ -78,7 +84,23 @@ protocol HealthDataModelProvider: Sendable {
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String
 }
 
+protocol HTTPTransport: Sendable {
+    func data(for request: URLRequest) async throws -> (Data, URLResponse)
+}
+
+struct URLSessionHTTPTransport: HTTPTransport {
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try await URLSession.shared.data(for: request)
+    }
+}
+
 struct OpenRouterModelProvider: HealthDataModelProvider {
+    private let transport: any HTTPTransport
+
+    init(transport: any HTTPTransport = URLSessionHTTPTransport()) {
+        self.transport = transport
+    }
+
     func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
         var request = URLRequest(url: configuration.endpoint)
         request.httpMethod = "POST"
@@ -105,7 +127,7 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
 
         request.httpBody = try JSONEncoder().encode(body)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await transport.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw LLMClientError.invalidResponse
         }

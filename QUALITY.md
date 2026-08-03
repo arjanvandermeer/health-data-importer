@@ -26,6 +26,7 @@ that the iOS check was skipped.
 | `PromptInjectionValidator.swift` line coverage | 90% |
 | `ImportedFileStore.swift` line coverage | 70% |
 | `DocumentReader.swift` line coverage | 80% |
+| `LLMClient.swift` line coverage | 80% |
 | Compiler warnings | 0 |
 | Credential findings | 0 |
 | Worker tests | 100% passing |
