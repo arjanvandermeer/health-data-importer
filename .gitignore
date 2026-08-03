@@ -18,3 +18,4 @@ tmp/
 /output2.txt
 mutation-report.*
 .swift-mutation-testing-cache/
+.codex/
