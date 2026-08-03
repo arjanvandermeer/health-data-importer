@@ -1,0 +1,156 @@
+{
+  "document": "dummy_health_report.pdf",
+  "primaryDate": "2026-07-05",
+  "patient": {
+    "name": "Alex Sample",
+    "dateOfBirth": "01 Jan 1985"
+  },
+  "clinicianName": "Dr. Demo Clinician",
+  "organizationName": "Example Wellness Clinic",
+  "requiredAccepted": [
+    {
+      "name": "Height",
+      "value": "178",
+      "unit": "cm",
+      "appleHealthCategory": "bodyMeasurement",
+      "appleHealthKey": "HKQuantityTypeIdentifier.height",
+      "sourceText": "Height 178 cm Self-reported"
+    },
+    {
+      "name": "Weight",
+      "value": "78",
+      "unit": "kg",
+      "appleHealthCategory": "bodyMeasurement",
+      "appleHealthKey": "HKQuantityTypeIdentifier.bodyMass",
+      "sourceText": "Weight 78 kg BMI 24.6 kg/m2"
+    },
+    {
+      "name": "BMI",
+      "value": "24.6",
+      "unit": "kg/m2",
+      "appleHealthCategory": "bodyMeasurement",
+      "appleHealthKey": "HKQuantityTypeIdentifier.bodyMassIndex",
+      "sourceText": "Weight 78 kg BMI 24.6 kg/m2"
+    },
+    {
+      "name": "Blood pressure",
+      "value": "122/78",
+      "unit": "mmHg",
+      "appleHealthCategory": "vital",
+      "appleHealthKey": "HKCorrelationTypeIdentifier.bloodPressure",
+      "sourceText": "Blood pressure 122/78 mmHg Illustrative normal range"
+    },
+    {
+      "name": "Resting pulse",
+      "value": "64",
+      "unit": "bpm",
+      "appleHealthCategory": "vital",
+      "appleHealthKey": "HKQuantityTypeIdentifier.restingHeartRate",
+      "sourceText": "Resting pulse 64 bpm Regular rhythm"
+    },
+    {
+      "name": "Temperature",
+      "value": "36.7",
+      "unit": "C",
+      "appleHealthCategory": "vital",
+      "appleHealthKey": "HKQuantityTypeIdentifier.bodyTemperature",
+      "sourceText": "Temperature 36.7 C Afebrile"
+    },
+    {
+      "name": "Oxygen saturation",
+      "value": "98",
+      "unit": "%",
+      "appleHealthCategory": "vital",
+      "appleHealthKey": "HKQuantityTypeIdentifier.oxygenSaturation",
+      "sourceText": "Oxygen saturation 98% Room air"
+    },
+    {
+      "name": "Fasting glucose",
+      "value": "5.1",
+      "unit": "mmol/L",
+      "appleHealthCategory": "lab",
+      "appleHealthKey": "HKQuantityTypeIdentifier.bloodGlucose",
+      "sourceText": "Fasting glucose 5.1 mmol/L 3.9 - 5.5"
+    }
+  ],
+  "requiredRejected": [],
+  "requiredUnsupported": [
+    {
+      "name": "Hemoglobin",
+      "value": "14.2",
+      "unit": "g/dL",
+      "appleHealthCategory": "lab",
+      "sourceText": "Hemoglobin 14.2 g/dL 13.5 - 17.5"
+    },
+    {
+      "name": "White blood cells",
+      "value": "6.1",
+      "unit": "x10^9/L",
+      "appleHealthCategory": "lab",
+      "sourceText": "White blood cells 6.1 x10^9/L 4.0 - 11.0"
+    },
+    {
+      "name": "Platelets",
+      "value": "245",
+      "unit": "x10^9/L",
+      "appleHealthCategory": "lab",
+      "sourceText": "Platelets 245 x10^9/L 150 - 400"
+    },
+    {
+      "name": "HbA1c",
+      "value": "34",
+      "unit": "mmol/mol",
+      "appleHealthCategory": "lab",
+      "sourceText": "HbA1c 34 mmol/mol < 42"
+    },
+    {
+      "name": "Total cholesterol",
+      "value": "5.4",
+      "unit": "mmol/L",
+      "appleHealthCategory": "lab",
+      "sourceText": "Total cholesterol 5.4 mmol/L < 5.0 High*"
+    },
+    {
+      "name": "HDL cholesterol",
+      "value": "1.5",
+      "unit": "mmol/L",
+      "appleHealthCategory": "lab",
+      "sourceText": "HDL cholesterol 1.5 mmol/L > 1.0"
+    },
+    {
+      "name": "LDL cholesterol",
+      "value": "3.2",
+      "unit": "mmol/L",
+      "appleHealthCategory": "lab",
+      "sourceText": "LDL cholesterol 3.2 mmol/L < 3.0 Borderline*"
+    },
+    {
+      "name": "Triglycerides",
+      "value": "1.2",
+      "unit": "mmol/L",
+      "appleHealthCategory": "lab",
+      "sourceText": "Triglycerides 1.2 mmol/L < 1.7"
+    },
+    {
+      "name": "Creatinine",
+      "value": "82",
+      "unit": "umol/L",
+      "appleHealthCategory": "lab",
+      "sourceText": "Creatinine 82 umol/L 60 - 110"
+    },
+    {
+      "name": "eGFR",
+      "value": "92",
+      "unit": "mL/min/1.73m2",
+      "appleHealthCategory": "lab",
+      "sourceText": "eGFR 92 mL/min/1.73m2 > 60"
+    },
+    {
+      "name": "ALT",
+      "value": "24",
+      "unit": "U/L",
+      "appleHealthCategory": "lab",
+      "sourceText": "ALT 24 U/L < 45"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+name: Quality gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Backend/openrouter-worker/package-lock.json
+      - name: Select newest Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+      - name: Run repository quality gate
+        run: ./scripts/quality-gate.sh

@@ -12,5 +12,11 @@
   },
   "vars": {
     "OPENROUTER_MODEL": "google/gemini-2.5-flash-lite"
+  },
+  "secrets": {
+    "required": [
+      "OPENROUTER_API_KEY",
+      "OPENROUTER_PROXY_AUTH_TOKEN"
+    ]
   }
 }

@@ -2,29 +2,63 @@ import Foundation
 
 public enum HealthDataImporterEngine {
     public static func processFile(at fileURL: URL, configuration: LLMConfiguration) async throws -> String {
-        try await processImport(at: fileURL, configuration: configuration).output
+        try await processFile(at: fileURL, configuration: configuration, pipeline: .live)
     }
 
     public static func processImport(at fileURL: URL, configuration: LLMConfiguration) async throws -> ProcessedImport {
-        let document = try DocumentReader.importDocument(from: fileURL)
-        let locallyInferredDate = DocumentDateInferrer.inferPrimaryDate(from: document.text)?.date
-        let result = try await LLMClient().extractAppleHealthData(
-            from: document,
-            configuration: configuration
-        )
-        let identityValidation = await PatientIdentityValidator.validate(rawLLMResponse: result)
-        let validated = try HealthKitValidator.validate(
-            rawLLMResponse: result,
-            identityValidation: identityValidation
-        )
+        try await processImport(at: fileURL, configuration: configuration, pipeline: .live)
+    }
+
+    static func processFile(
+        at fileURL: URL,
+        configuration: LLMConfiguration,
+        pipeline: HealthDataImportPipeline
+    ) async throws -> String {
+        try await processImport(at: fileURL, configuration: configuration, pipeline: pipeline).output
+    }
+
+    static func processImport(
+        at fileURL: URL,
+        configuration: LLMConfiguration,
+        pipeline: HealthDataImportPipeline
+    ) async throws -> ProcessedImport {
+        try await pipeline.processImport(at: fileURL, configuration: configuration)
+    }
+}
+
+struct HealthDataImportPipeline {
+    typealias DocumentLoader = @Sendable (URL) throws -> ImportedDocument
+    typealias DateInferrer = @Sendable (String) -> String?
+    typealias ModelExtractor = @Sendable (ImportedDocument, LLMConfiguration) async throws -> String
+    typealias IdentityValidator = @Sendable (String) async throws -> IdentityValidationReport
+    typealias ResultValidator = @Sendable (String, IdentityValidationReport) throws -> ValidationOutput
+    typealias ResultFormatter = @Sendable (ValidationOutput) throws -> String
+
+    let readDocument: DocumentLoader
+    let inferDocumentDate: DateInferrer
+    let extractModelResult: ModelExtractor
+    let validateIdentity: IdentityValidator
+    let validateResult: ResultValidator
+    let formatResult: ResultFormatter
+
+    func processFile(at fileURL: URL, configuration: LLMConfiguration) async throws -> String {
+        try await processImport(at: fileURL, configuration: configuration).output
+    }
+
+    func processImport(at fileURL: URL, configuration: LLMConfiguration) async throws -> ProcessedImport {
+        let document = try readDocument(fileURL)
+        let locallyInferredDate = inferDocumentDate(document.text)
+        let result = try await extractModelResult(document, configuration)
+        let identityValidation = try await validateIdentity(result)
+        let validated = try validateResult(result, identityValidation)
 
         return ProcessedImport(
-            output: try OutputFormatter.prettyPrinted(validated),
+            output: try formatResult(validated),
             documentDate: extractedDocumentDate(from: result) ?? locallyInferredDate
         )
     }
 
-    private static func extractedDocumentDate(from modelResult: String) -> String? {
+    private func extractedDocumentDate(from modelResult: String) -> String? {
         let cleaned = JSONResultFormatter.cleanedJSONCandidate(modelResult)
         let repaired = JSONRepair.repairCommonModelJSONIssues(cleaned)
         for candidate in [cleaned, repaired] {

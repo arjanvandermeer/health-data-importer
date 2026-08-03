@@ -24,6 +24,10 @@
 		10000000000000000000000F /* healthkit-metrics.json in Resources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000F /* healthkit-metrics.json */; };
 		100000000000000000000010 /* name-aliases.json in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000010 /* name-aliases.json */; };
 		100000000000000000000012 /* ImportedFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* ImportedFileStore.swift */; };
+		100000000000000000000014 /* PromptResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000014 /* PromptResolver.swift */; };
+		100000000000000000000015 /* apple-foundation.txt in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* apple-foundation.txt */; };
+		100000000000000000000016 /* AppleFoundationModelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* AppleFoundationModelProvider.swift */; };
+		100000000000000000000017 /* HealthDataImportPipeline+Live.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* HealthDataImportPipeline+Live.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -46,6 +50,10 @@
 		200000000000000000000011 /* HealthDataImporterIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HealthDataImporterIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000012 /* ImportedFileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ImportedFileStore.swift; path = ../Sources/HealthDataImporterCore/ImportedFileStore.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000013 /* HealthDataImporterIOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HealthDataImporterIOS.entitlements; sourceTree = "<group>"; };
+		200000000000000000000014 /* PromptResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PromptResolver.swift; path = ../Sources/HealthDataImporterCore/PromptResolver.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000015 /* apple-foundation.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "apple-foundation.txt"; path = "../Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt"; sourceTree = SOURCE_ROOT; };
+		200000000000000000000016 /* AppleFoundationModelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppleFoundationModelProvider.swift; path = ../Sources/HealthDataImporterCore/AppleFoundationModelProvider.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000017 /* HealthDataImportPipeline+Live.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HealthDataImportPipeline+Live.swift"; path = "../Sources/HealthDataImporterCore/HealthDataImportPipeline+Live.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -82,17 +90,20 @@
 		400000000000000000000003 /* HealthDataImporterCore */ = {
 			isa = PBXGroup;
 			children = (
+				200000000000000000000016 /* AppleFoundationModelProvider.swift */,
 				200000000000000000000003 /* DocumentDateInferrer.swift */,
 				200000000000000000000004 /* DocumentReader.swift */,
 				200000000000000000000005 /* DocumentTokenizer.swift */,
 				200000000000000000000006 /* EnvLoader.swift */,
 				200000000000000000000007 /* HealthDataImporterEngine.swift */,
+				200000000000000000000017 /* HealthDataImportPipeline+Live.swift */,
 				200000000000000000000008 /* HealthKitValidation.swift */,
 				200000000000000000000009 /* JSONResultFormatter.swift */,
 				20000000000000000000000A /* LLMClient.swift */,
 				20000000000000000000000B /* LocalDateJSONRewriter.swift */,
 				20000000000000000000000C /* PatientIdentityValidation.swift */,
 				20000000000000000000000D /* PromptInjectionValidator.swift */,
+				200000000000000000000014 /* PromptResolver.swift */,
 				20000000000000000000000E /* ResourceBundle.swift */,
 				200000000000000000000012 /* ImportedFileStore.swift */,
 			);
@@ -104,6 +115,7 @@
 			children = (
 				20000000000000000000000F /* healthkit-metrics.json */,
 				200000000000000000000010 /* name-aliases.json */,
+				200000000000000000000015 /* apple-foundation.txt */,
 			);
 			name = Resources;
 			sourceTree = "<group>";
@@ -176,6 +188,7 @@
 			files = (
 				10000000000000000000000F /* healthkit-metrics.json in Resources */,
 				100000000000000000000010 /* name-aliases.json in Resources */,
+				100000000000000000000015 /* apple-foundation.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -193,14 +206,17 @@
 				100000000000000000000005 /* DocumentTokenizer.swift in Sources */,
 				100000000000000000000006 /* EnvLoader.swift in Sources */,
 				100000000000000000000007 /* HealthDataImporterEngine.swift in Sources */,
+				100000000000000000000017 /* HealthDataImportPipeline+Live.swift in Sources */,
 				100000000000000000000008 /* HealthKitValidation.swift in Sources */,
 				100000000000000000000009 /* JSONResultFormatter.swift in Sources */,
 				10000000000000000000000A /* LLMClient.swift in Sources */,
 				10000000000000000000000B /* LocalDateJSONRewriter.swift in Sources */,
 				10000000000000000000000C /* PatientIdentityValidation.swift in Sources */,
 				10000000000000000000000D /* PromptInjectionValidator.swift in Sources */,
+				100000000000000000000014 /* PromptResolver.swift in Sources */,
 				10000000000000000000000E /* ResourceBundle.swift in Sources */,
 				100000000000000000000012 /* ImportedFileStore.swift in Sources */,
+				100000000000000000000016 /* AppleFoundationModelProvider.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

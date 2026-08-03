@@ -1,0 +1,25 @@
+# Swift Package Manager project; no Xcode scheme or destination is required.
+timeout: 45
+concurrency: 4
+output: mutation-report.json
+htmlOutput: mutation-report.html
+exclude:
+  - "Sources/HealthDataImporter/CLI.swift"
+  - "Sources/HealthDataImporterCore/EnvLoader.swift"
+  - "Sources/HealthDataImporterCore/ResourceBundle.swift"
+  - "**/Generated/**"
+mutators:
+  - name: RelationalOperatorReplacement
+    active: true
+  - name: BooleanLiteralReplacement
+    active: true
+  - name: LogicalOperatorReplacement
+    active: true
+  - name: ArithmeticOperatorReplacement
+    active: true
+  - name: NegateConditional
+    active: true
+  - name: SwapTernary
+    active: true
+  - name: RemoveSideEffects
+    active: true

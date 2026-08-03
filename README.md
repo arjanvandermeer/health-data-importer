@@ -32,11 +32,11 @@ swift run health-data-importer files delete <id>
 
 The optional destination can be a file path or a directory; when omitted, retrieval uses the current directory. For local development or machines without the app's iCloud container, set `HEALTH_DATA_IMPORTER_ARCHIVE_DIR` to use an explicit archive directory.
 
-The output includes the LLM extraction, an identity validation report, and a deterministic observation validation report. The observation report says whether each observation is accepted or rejected, which Apple Health key it maps to, and why.
+The output includes the LLM extraction, an identity validation report, and a deterministic observation validation report. The observation report says whether each observation is accepted, unsupported, or rejected, which Apple Health key it maps to when one exists, and why.
 
-## Configure OpenRouter
+## Configure Model Provider
 
-The tool always calls OpenRouter. The default OpenRouter model is Gemini 2.5 Flash Lite:
+The importer has a pluggable model-provider layer. The default provider remains OpenRouter-compatible chat completions using Gemini 2.5 Flash Lite:
 
 Create a local `.env` from `.env.example`:
 
@@ -47,9 +47,15 @@ cp .env.example .env
 Then set:
 
 ```bash
+LLM_PROVIDER=openrouter
 OPENROUTER_API_KEY=sk-or-v1-your-key-here
 OPENROUTER_MODEL=google/gemini-2.5-flash-lite
 ```
+
+`LLM_PROVIDER` supports:
+
+- `openrouter`: the existing OpenRouter or Cloudflare Worker path.
+- `apple-foundation`: Apple's on-device Foundation Models framework, when the current SDK, OS, and device support it.
 
 `OPENROUTER_MODEL` is an OpenRouter model slug, such as `google/gemini-2.5-flash-lite`, `openai/gpt-4o-mini`, or `anthropic/claude-3.5-sonnet`.
 
@@ -57,7 +63,27 @@ For iOS, do not bundle an OpenRouter key in the app. Use the Cloudflare Worker p
 
 ```bash
 OPENROUTER_ENDPOINT=http://127.0.0.1:8787/v1/chat/completions
+OPENROUTER_PROXY_AUTH_TOKEN=<same value stored in the Worker secret>
 ```
+
+For Apple Foundation Models:
+
+```bash
+LLM_PROVIDER=apple-foundation
+```
+
+This keeps document extraction, prompt-injection validation, tokenization, detokenization, date rewriting, identity checks, and HealthKit validation local. The provider only replaces the model-generation step. The Apple provider uses FoundationModels guided Swift generation (`@Generable`/`@Guide`) instead of OpenRouter's HTTP JSON schema, then runs an Apple-only source-traceability pass before handing results to the shared validator. If Apple Foundation Models are unavailable, the app fails with a clear provider-unavailable error instead of falling back silently.
+
+### Prompt Overrides
+
+The importer supports provider/model-specific prompt files. Prompt selection order is:
+
+1. `LLM_PROMPT_PATH=/absolute/path/to/prompt.txt`
+2. Bundled or local `Prompts/<provider>-<sanitized-model>.txt`
+3. Bundled or local `Prompts/<provider>.txt`
+4. Built-in default prompt
+
+For example, Apple Foundation Models currently uses the compact bundled prompt at `Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt`. OpenRouter uses the built-in strict default unless a matching prompt file or explicit `LLM_PROMPT_PATH` is provided. Apple prompt overrides should describe extraction behavior, not raw JSON syntax, because the Apple provider supplies the output structure through FoundationModels guided generation.
 
 `.env` files are ignored by Git.
 
@@ -83,6 +109,8 @@ The native JavaScript Worker lives in `Backend/openrouter-worker`.
 cd Backend/openrouter-worker
 npm install
 npx wrangler secret put OPENROUTER_API_KEY
+openssl rand -base64 48
+npx wrangler secret put OPENROUTER_PROXY_AUTH_TOKEN
 npm run dev
 ```
 
@@ -92,7 +120,7 @@ Deploy with:
 npm run deploy
 ```
 
-The Worker injects `OPENROUTER_API_KEY` server-side and forwards OpenRouter-compatible chat completion requests. It prevents shipping the OpenRouter key in the iOS app, but public distribution should still add abuse controls such as App Attest, authentication, rate limits, or user accounts.
+The Worker injects `OPENROUTER_API_KEY` server-side and forwards authenticated OpenRouter-compatible chat completion requests. Clients must send `Authorization: Bearer <OPENROUTER_PROXY_AUTH_TOKEN>`. This prevents shipping the OpenRouter key in the iOS app and blocks unauthenticated callers, but a static app token is still extractable from a public app. Before public distribution, replace or augment it with Apple App Attest and add Cloudflare rate limits or user-level quotas.
 
 ## Supported inputs
 
@@ -104,7 +132,7 @@ Sample PDF inputs live in `Samples/`.
 
 ## Tokenization and privacy
 
-Before sending extracted text to OpenRouter, the CLI tokenizes common sensitive values locally and keeps the token map in memory only.
+Before passing extracted text to a model provider, the CLI tokenizes common sensitive values locally and keeps the token map in memory only.
 
 - The input file name is replaced with `TOKEN_FILENAME`.
 - Email addresses are replaced with `TOKEN_EMAIL_ADDRESS`, then `TOKEN_EMAIL_ADDRESS_AAAA`, and so on.
@@ -117,7 +145,7 @@ The CLI also stops before sending if the original file name or extracted documen
 
 Tokenization is limited and does not guarantee privacy. It does not broadly rewrite prose, addresses, organization names, locations, rare identifiers, unusual spellings, or context that could identify a person. Treat it as a best-effort reduction step, not as anonymization.
 
-As a second line of defense, configure OpenRouter privacy or data rules to redact any remaining numeric value. Prefer a rule that does not redact digits attached to letters, because units such as `kg/m2` or `kg/m²` should remain intact. For example, `(?<![A-Za-z_])\d+(?:[.,]\d+)?(?![A-Za-z_])` avoids the app's alphabetic tokens and skips unit suffix digits.
+As a second line of defense for remote OpenRouter traffic, configure OpenRouter privacy or data rules to redact any remaining numeric value. Prefer a rule that does not redact digits attached to letters, because units such as `kg/m2` or `kg/m²` should remain intact. For example, `(?<![A-Za-z_])\d+(?:[.,]\d+)?(?![A-Za-z_])` avoids the app's alphabetic tokens and skips unit suffix digits.
 
 ## Prompt-injection guardrail
 
@@ -149,6 +177,17 @@ Run the normal offline test suite with:
 ```bash
 swift test
 ```
+
+Run the complete local quality gate with:
+
+```bash
+./scripts/quality-gate.sh
+```
+
+The gate includes coverage thresholds, Worker tests, credential scanning, diff
+hygiene, warnings-as-errors, and an unsigned iOS simulator build. See
+[`QUALITY.md`](QUALITY.md) for metrics, CI, mutation testing, live-model canaries,
+and release procedures.
 
 There is also an opt-in live OpenRouter regression test for the full sample-PDF pipeline. It does not call the model unless explicitly enabled:
 

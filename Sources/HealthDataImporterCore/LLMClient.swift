@@ -10,52 +10,21 @@ struct LLMClient {
         let tokenizedText = try tokenizer.tokenizeAdditionalText(document.text)
         let tokenizedDocument = document.replacing(fileName: tokenizedFileName, text: tokenizedText)
 
-        var request = URLRequest(url: configuration.endpoint)
-        request.httpMethod = "POST"
-        if !configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
-        }
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("health-data-importer", forHTTPHeaderField: "X-Title")
-        request.timeoutInterval = 120
-
-        let body = ChatCompletionRequest(
-            model: configuration.model,
-            messages: [
-                .init(role: "system", content: Prompt.system),
-                .init(role: "user", content: Prompt.userMessage(for: tokenizedDocument))
-            ],
-            temperature: 0,
-            maxTokens: 12_000,
-            responseFormat: .init(type: "json_object")
+        let content = try await provider(for: configuration).extractAppleHealthData(
+            from: tokenizedDocument,
+            configuration: configuration
         )
 
-        request.httpBody = try JSONEncoder().encode(body)
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw LLMClientError.invalidResponse
-        }
-
-        guard (200..<300).contains(httpResponse.statusCode) else {
-            if let failure = try? JSONDecoder().decode(OpenRouterFailure.self, from: data) {
-                throw LLMClientError.requestFailed(httpResponse.statusCode, failure.error.message)
-            }
-
-            let responseText = String(data: data, encoding: .utf8) ?? "No response body."
-            throw LLMClientError.requestFailed(httpResponse.statusCode, responseText)
-        }
-
-        let decoded = try JSONDecoder().decode(OpenRouterResponse.self, from: data)
-        if let finishReason = decoded.choices.first?.finishReason, isTokenLimitFinishReason(finishReason) {
-            throw LLMClientError.outputTruncated
-        }
-
-        guard let content = decoded.choices.first?.message.content, !content.isEmpty else {
-            throw LLMClientError.emptyCompletion
-        }
-
         return try detokenizedModelContent(content, tokenizer: tokenizer, locallyInferredDate: locallyInferredDate)
+    }
+
+    private func provider(for configuration: LLMConfiguration) -> any HealthDataModelProvider {
+        switch configuration.provider {
+        case .openRouter:
+            return OpenRouterModelProvider()
+        case .appleFoundation:
+            return AppleFoundationModelProvider()
+        }
     }
 
     private func detokenizedModelContent(
@@ -92,16 +61,6 @@ struct LLMClient {
         return tokenizer.detokenize(content)
     }
 
-    private func isTokenLimitFinishReason(_ value: String) -> Bool {
-        let normalized = value.lowercased()
-            .replacingOccurrences(of: "_", with: "")
-            .replacingOccurrences(of: "-", with: "")
-
-        return normalized == "length"
-            || normalized == "maxtokens"
-            || normalized == "maxoutputtokens"
-    }
-
     private func preview(_ value: String) -> String {
         let compact = value
             .replacingOccurrences(of: "\n", with: " ")
@@ -112,6 +71,222 @@ struct LLMClient {
         }
 
         return String(compact.prefix(1_400)) + "..."
+    }
+}
+
+protocol HealthDataModelProvider: Sendable {
+    func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String
+}
+
+struct OpenRouterModelProvider: HealthDataModelProvider {
+    func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
+        var request = URLRequest(url: configuration.endpoint)
+        request.httpMethod = "POST"
+        if let authToken = authorizationToken(for: configuration) {
+            request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        }
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("health-data-importer", forHTTPHeaderField: "X-Title")
+        request.timeoutInterval = 120
+
+        let body = ChatCompletionRequest(
+            model: configuration.model,
+            messages: [
+                .init(role: "system", content: PromptResolver.systemPrompt(for: configuration)),
+                .init(role: "user", content: Prompt.userMessage(for: document))
+            ],
+            temperature: 0,
+            topP: 1,
+            seed: 42,
+            maxTokens: 12_000,
+            responseFormat: .strictHealthExtraction,
+            provider: .init(requireParameters: true)
+        )
+
+        request.httpBody = try JSONEncoder().encode(body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw LLMClientError.invalidResponse
+        }
+
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            if let failure = try? JSONDecoder().decode(OpenRouterFailure.self, from: data) {
+                throw LLMClientError.requestFailed(httpResponse.statusCode, failure.error.message)
+            }
+
+            let responseText = String(data: data, encoding: .utf8) ?? "No response body."
+            throw LLMClientError.requestFailed(httpResponse.statusCode, responseText)
+        }
+
+        let decoded = try JSONDecoder().decode(OpenRouterResponse.self, from: data)
+        if let finishReason = decoded.choices.first?.finishReason, isTokenLimitFinishReason(finishReason) {
+            throw LLMClientError.outputTruncated
+        }
+
+        guard let content = decoded.choices.first?.message.content, !content.isEmpty else {
+            throw LLMClientError.emptyCompletion
+        }
+
+        return OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+    }
+
+    private func isTokenLimitFinishReason(_ value: String) -> Bool {
+        let normalized = value.lowercased()
+            .replacingOccurrences(of: "_", with: "")
+            .replacingOccurrences(of: "-", with: "")
+
+        return normalized == "length"
+            || normalized == "maxtokens"
+            || normalized == "maxoutputtokens"
+    }
+
+    func authorizationToken(for configuration: LLMConfiguration) -> String? {
+        let token = usesDirectOpenRouter(configuration)
+            ? configuration.apiKey
+            : configuration.proxyAuthToken
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func usesDirectOpenRouter(_ configuration: LLMConfiguration) -> Bool {
+        configuration.endpoint.host?.lowercased() == "openrouter.ai"
+    }
+}
+
+enum OpenRouterExtractionPostprocessor {
+    static func sanitize(_ content: String, document: ImportedDocument) -> String {
+        let cleaned = JSONResultFormatter.cleanedJSONCandidate(content)
+        let repaired = JSONRepair.repairCommonModelJSONIssues(cleaned)
+        guard let data = repaired.data(using: .utf8),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return content
+        }
+
+        var observations = (root["observations"] as? [[String: Any]] ?? []).filter(hasConcreteValue)
+        restoreSemanticTokenNames(in: &observations, documentText: document.text)
+        separateUnitsFromValues(in: &observations)
+        if let bmiEvidence = bmiObservation(in: document.text) {
+            if let index = observations.firstIndex(where: isBMIObservation) {
+                observations[index]["value"] = bmiEvidence["value"]
+                observations[index]["unit"] = bmiEvidence["unit"]
+                observations[index]["sourceText"] = bmiEvidence["sourceText"]
+                observations[index]["appleHealthCategory"] = "bodyMeasurement"
+            } else {
+                observations.append(bmiEvidence)
+            }
+        }
+        root["observations"] = observations
+
+        guard JSONSerialization.isValidJSONObject(root),
+              let sanitizedData = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]),
+              let sanitized = String(data: sanitizedData, encoding: .utf8) else {
+            return content
+        }
+
+        return sanitized
+    }
+
+    private static func restoreSemanticTokenNames(
+        in observations: inout [[String: Any]],
+        documentText: String
+    ) {
+        guard documentText.contains("TOKEN_HEMOGLOBIN_A_ONE_C") else {
+            return
+        }
+
+        for index in observations.indices {
+            guard let name = observations[index]["name"] as? String,
+                  ["hemoglobin a1c", "hemoglobin a one c", "hba1c"].contains(normalize(name)) else {
+                continue
+            }
+
+            observations[index]["name"] = "TOKEN_HEMOGLOBIN_A_ONE_C"
+            observations[index]["appleHealthCategory"] = "lab"
+        }
+    }
+
+    private static func separateUnitsFromValues(in observations: inout [[String: Any]]) {
+        for index in observations.indices {
+            guard let value = observations[index]["value"] as? String,
+                  let unit = observations[index]["unit"] as? String else {
+                continue
+            }
+
+            let trimmedValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedUnit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedUnit.isEmpty,
+                  let unitRange = trimmedValue.range(
+                    of: trimmedUnit,
+                    options: [.caseInsensitive, .anchored, .backwards]
+                  ) else {
+                continue
+            }
+
+            let numericValue = trimmedValue[..<unitRange.lowerBound]
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !numericValue.isEmpty else {
+                continue
+            }
+
+            observations[index]["value"] = numericValue
+        }
+    }
+
+    private static func hasConcreteValue(_ observation: [String: Any]) -> Bool {
+        guard let value = observation["value"] as? String else {
+            return false
+        }
+
+        return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private static func isBMIObservation(_ observation: [String: Any]) -> Bool {
+        guard let name = observation["name"] as? String else {
+            return false
+        }
+
+        return normalize(name) == "bmi" || normalize(name) == "body mass index"
+    }
+
+    private static func bmiObservation(in documentText: String) -> [String: Any]? {
+        for line in documentText.components(separatedBy: .newlines) {
+            guard line.range(of: "BMI", options: [.caseInsensitive, .diacriticInsensitive]) != nil,
+                  let match = line.range(
+                    of: #"(?i)\bBMI\s+(TOKEN_[A-Z]{4})\s+(TOKEN_[A-Z]{4}|kg\s*/\s*m(?:2|²|\^2)|count)"#,
+                    options: .regularExpression
+                  ) else {
+                continue
+            }
+
+            let fields = String(line[match])
+                .split(whereSeparator: \.isWhitespace)
+                .map(String.init)
+            guard fields.count >= 3 else {
+                continue
+            }
+
+            return [
+                "appleHealthCategory": "bodyMeasurement",
+                "name": "BMI",
+                "value": fields[1],
+                "unit": fields[2],
+                "referenceRange": NSNull(),
+                "status": NSNull(),
+                "date": NSNull(),
+                "time": NSNull(),
+                "endDateOrTime": NSNull(),
+                "sourceText": line.trimmingCharacters(in: .whitespacesAndNewlines)
+            ]
+        }
+
+        return nil
+    }
+
+    private static func normalize(_ value: String) -> String {
+        value.lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -157,8 +332,9 @@ enum Prompt {
     - Treat TOKEN_FILENAME as the exact input file name.
     - A date may look like "TOKEN_AAAA October TOKEN_AAAB"; preserve that structure exactly.
     - A ratio may look like "TOKEN_AAAC/TOKEN_AAAD"; preserve that structure exactly.
-    - Copy TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, TOKEN_URL, and TOKEN_ABCD-style placeholders exactly into output fields when they are part of file names, names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, URLs, emails, or observations.
-    - Do not modify, split, translate, normalize, decode, or invent TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, TOKEN_URL, or TOKEN_ABCD-style placeholders.
+    - Copy TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, TOKEN_URL, TOKEN_HEMOGLOBIN_A_ONE_C, and TOKEN_ABCD-style placeholders exactly into output fields when they are part of file names, names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, URLs, emails, or observations.
+    - TOKEN_HEMOGLOBIN_A_ONE_C is the reversible placeholder for the HbA1c measurement name.
+    - Do not modify, split, translate, normalize, decode, or invent TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, TOKEN_URL, TOKEN_HEMOGLOBIN_A_ONE_C, or TOKEN_ABCD-style placeholders.
 
     Observation inclusion rules:
     - Include only observations with a concrete value from the document.
@@ -166,11 +342,11 @@ enum Prompt {
     - Do not include general advice, recommendations, lifestyle narrative, risk discussion, follow-up instructions, preventive-care guidance, or prose-only notes as observations.
     - Put such non-observation material in warnings only when it affects trust or interpretation.
     - For blood pressure, use name "Blood pressure", value like "122/78", unit "mmHg".
-    - For height, weight, BMI, pulse, temperature, oxygen saturation, and supported labs, create one observation per measurement row.
+    - Create one observation per measured clinical or laboratory value, including values that do not currently have an Apple Health mapping.
     - Do not split a single lab row into multiple observations.
-    - Do not include lab values or narrative observations that are not in the allowed observation names list below.
+    - Keep the measurement's source name. Never relabel an unsupported measurement as a supported one; for example, do not call cholesterol, triglycerides, or HbA1c "Blood glucose".
 
-    Allowed observation names:
+    Examples of observations with current deterministic Apple Health mappings:
     - Height
     - Weight
     - Body Mass
@@ -193,7 +369,7 @@ enum Prompt {
     - Calories
     - Water
 
-    If a document contains other labs such as hemoglobin, WBC, platelets, HbA1c, cholesterol, creatinine, eGFR, or ALT, do not include them in observations yet. Add one warning string: "Some unsupported lab values were present but not emitted as observations."
+    Other source-backed measurements must still be emitted. Swift code may classify them as unsupported until a deterministic Apple Health mapping is added.
 
     Allowed appleHealthCategory values:
     - "vital"
@@ -214,6 +390,8 @@ enum Prompt {
     - Use "activity" for: Step Count, Steps.
     - Use "nutrition" for: Dietary Energy, Calories, Water.
     - Use "lab" for: Fasting glucose, Blood glucose.
+    - Use "lab" for any other named laboratory test.
+    - Use "other" for a source-backed measurement that does not fit another deterministic category.
     - Do not choose a category from clinical interpretation. Choose only from the observation name mapping above.
 
     Required JSON schema:
@@ -300,6 +478,12 @@ enum Prompt {
         TASK
         Return the required JSON object for this document.
 
+        SOURCE MEASUREMENT LINES
+        Every clinical or laboratory measurement in these exact lines must become an observation.
+        A line can contain multiple measurements. For example, a Weight and BMI line requires two observations even when a unit is a TOKEN_ABCD placeholder.
+        Do not treat reference-range values as separate observations.
+        \(OpenRouterMeasurementEvidenceExtractor.evidenceBlock(for: document.text))
+
         DOCUMENT TEXT
         ---
 
@@ -309,19 +493,75 @@ enum Prompt {
     }
 }
 
-private struct ChatCompletionRequest: Encodable {
+enum OpenRouterMeasurementEvidenceExtractor {
+    private static let maxLines = 60
+    private static let maxCharacters = 8_000
+
+    static func evidenceBlock(for documentText: String) -> String {
+        let lines = documentText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { line in
+                !line.isEmpty
+                    && line.range(
+                        of: #"TOKEN_[A-Z]{4}|[-+]?\d+(?:[.,]\d+)?"#,
+                        options: [.regularExpression, .caseInsensitive]
+                    ) != nil
+            }
+            .flatMap(requiredMeasurementCues)
+
+        guard !lines.isEmpty else {
+            return "none"
+        }
+
+        var output: [String] = []
+        var characterCount = 0
+
+        for (index, line) in lines.prefix(maxLines).enumerated() {
+            let numbered = "\(index + 1). \(line)"
+            guard characterCount + numbered.count <= maxCharacters else {
+                break
+            }
+
+            output.append(numbered)
+            characterCount += numbered.count
+        }
+
+        return output.joined(separator: "\n")
+    }
+
+    private static func requiredMeasurementCues(for line: String) -> [String] {
+        let normalized = line.lowercased()
+        if normalized.contains("weight") && normalized.contains("bmi") {
+            return [
+                "REQUIRED Weight observation from: \(line)",
+                "REQUIRED BMI observation from: \(line)"
+            ]
+        }
+
+        return [line]
+    }
+}
+
+struct ChatCompletionRequest: Encodable {
     let model: String
     let messages: [Message]
     let temperature: Double
+    let topP: Double
+    let seed: Int
     let maxTokens: Int
     let responseFormat: ResponseFormat
+    let provider: ProviderPreferences
 
     enum CodingKeys: String, CodingKey {
         case model
         case messages
         case temperature
+        case topP = "top_p"
+        case seed
         case maxTokens = "max_tokens"
         case responseFormat = "response_format"
+        case provider
     }
 
     struct Message: Encodable {
@@ -331,6 +571,126 @@ private struct ChatCompletionRequest: Encodable {
 
     struct ResponseFormat: Encodable {
         let type: String
+        let jsonSchema: JSONSchema
+
+        enum CodingKeys: String, CodingKey {
+            case type
+            case jsonSchema = "json_schema"
+        }
+
+        static let strictHealthExtraction = ResponseFormat(
+            type: "json_schema",
+            jsonSchema: JSONSchema(
+                name: "health_document_extraction",
+                strict: true,
+                schema: HealthExtractionSchema.root
+            )
+        )
+    }
+
+    struct JSONSchema: Encodable {
+        let name: String
+        let strict: Bool
+        let schema: JSONValue
+    }
+
+    struct ProviderPreferences: Encodable {
+        let requireParameters: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case requireParameters = "require_parameters"
+        }
+    }
+}
+
+private enum HealthExtractionSchema {
+    static let root: JSONValue = object(
+        properties: [
+            "sourceSummary": object(properties: [
+                "fileName": nullableString,
+                "documentType": nullableString,
+                "inferredPrimaryDate": nullableString,
+                "primaryDateBasis": string,
+                "dateRangeFound": nullableBoolean,
+                "truncated": boolean
+            ]),
+            "patient": object(properties: [
+                "name": nullableString,
+                "age": nullableString,
+                "dateOfBirth": nullableString,
+                "sex": nullableString,
+                "identifiers": array(items: object(properties: [
+                    "type": string,
+                    "value": string,
+                    "sourceText": nullableString
+                ])),
+                "sourceText": nullableString
+            ]),
+            "clinician": object(properties: [
+                "name": nullableString,
+                "role": nullableString,
+                "specialty": nullableString,
+                "identifier": nullableString,
+                "sourceText": nullableString
+            ]),
+            "organization": object(properties: [
+                "name": nullableString,
+                "address": nullableString,
+                "phone": nullableString,
+                "sourceText": nullableString
+            ]),
+            "encounter": object(properties: [
+                "date": nullableString,
+                "type": nullableString,
+                "reason": nullableString,
+                "sourceText": nullableString
+            ]),
+            "observations": array(items: object(properties: [
+                "appleHealthCategory": string,
+                "name": string,
+                "value": nullableString,
+                "unit": nullableString,
+                "referenceRange": nullableString,
+                "status": nullableString,
+                "date": nullableString,
+                "time": nullableString,
+                "endDateOrTime": nullableString,
+                "sourceText": nullableString
+            ])),
+            "medications": openArray,
+            "conditions": openArray,
+            "allergies": openArray,
+            "immunizations": openArray,
+            "procedures": openArray,
+            "appointments": openArray,
+            "warnings": array(items: string)
+        ]
+    )
+
+    private static let string: JSONValue = .object(["type": .string("string")])
+    private static let boolean: JSONValue = .object(["type": .string("boolean")])
+    private static let nullableString: JSONValue = .object([
+        "type": .array([.string("string"), .string("null")])
+    ])
+    private static let nullableBoolean: JSONValue = .object([
+        "type": .array([.string("boolean"), .string("null")])
+    ])
+    private static let openArray: JSONValue = array(items: .object([:]))
+
+    private static func object(properties: [String: JSONValue]) -> JSONValue {
+        .object([
+            "type": .string("object"),
+            "properties": .object(properties),
+            "required": .array(properties.keys.sorted().map(JSONValue.string)),
+            "additionalProperties": .bool(false)
+        ])
+    }
+
+    private static func array(items: JSONValue) -> JSONValue {
+        .object([
+            "type": .string("array"),
+            "items": items
+        ])
     }
 }
 
@@ -361,6 +721,8 @@ private struct OpenRouterFailure: Decodable {
 }
 
 enum LLMClientError: LocalizedError {
+    case appleFoundationGenerationFailed(String)
+    case appleFoundationModelsUnavailable(String)
     case emptyCompletion
     case invalidResponse
     case outputIncomplete(String)
@@ -369,16 +731,20 @@ enum LLMClientError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .appleFoundationGenerationFailed(let detail):
+            return "Apple Foundation Models generation failed: \(detail)"
+        case .appleFoundationModelsUnavailable(let detail):
+            return "Apple Foundation Models are not available: \(detail) Choose the OpenRouter provider or run on a supported Apple Intelligence device."
         case .emptyCompletion:
-            return "OpenRouter returned an empty completion."
+            return "The model provider returned an empty completion."
         case .invalidResponse:
-            return "OpenRouter returned an invalid HTTP response."
+            return "The model provider returned an invalid HTTP response."
         case .outputIncomplete(let preview):
-            return "OpenRouter returned an incomplete JSON object before the response ended, so there is no valid Apple Health extraction to print to stdout. Try again, use a model with a larger output limit, or reduce the input document size. Model output preview: \(preview)"
+            return "The model provider returned an incomplete JSON object before the response ended, so there is no valid Apple Health extraction to print to stdout. Try again, use a model with a larger output limit, or reduce the input document size. Model output preview: \(preview)"
         case .outputTruncated:
-            return "OpenRouter stopped the model because the response hit the token limit. Try a smaller input document or a model with a larger output limit."
+            return "The model provider stopped generation because the response hit the token limit. Try a smaller input document or a model with a larger output limit."
         case .requestFailed(let statusCode, let message):
-            return "OpenRouter request failed with HTTP \(statusCode): \(message)"
+            return "Model provider request failed with HTTP \(statusCode): \(message)"
         }
     }
 }

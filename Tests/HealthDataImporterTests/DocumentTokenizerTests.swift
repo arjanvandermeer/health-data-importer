@@ -161,7 +161,7 @@ import Testing
     #expect(tokenized.contains("Patient name: TOKEN_AAAA"))
     #expect(tokenized.contains("Blood Pressure: TOKEN_AAAB/TOKEN_AAAC mmHg"))
     #expect(tokenized.contains("Oxygen Saturation: TOKEN_AAAD %"))
-    #expect(tokenized.contains("Body Mass Index: TOKEN_AAAE kg/m2"))
+    #expect(tokenized.contains("Body Mass Index: TOKEN_AAAE TOKEN_AAAF"))
     #expect(tokenized.contains("Blood Pressure"))
     #expect(tokenized.contains("Oxygen Saturation"))
     #expect(tokenized.contains("Body Mass Index"))
@@ -184,6 +184,60 @@ import Testing
     #expect(tokenized.contains("European decimal: TOKEN_AAAC mmol/L"))
     #expect(tokenized.contains("Fractional value: TOKEN_AAAD ratio"))
     #expect(tokenizer.detokenize(tokenized) == text)
+}
+
+@Test func tokenizesCompleteDecimalsAdjacentToUnits() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = """
+    eGFR: 92 mL/min/1.73m2
+    BMI: 24.6 kg/m2
+    Scientific unit: 6.1 x10^9/L
+    """
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized.contains("eGFR: TOKEN_AAAA TOKEN_AAAB"))
+    #expect(tokenized.contains("BMI: TOKEN_AAAC TOKEN_AAAD"))
+    #expect(tokenized.contains("Scientific unit: TOKEN_AAAE TOKEN_AAAF"))
+    #expect(tokenizer.tokenMap["TOKEN_AAAB"] == "mL/min/1.73m2")
+    #expect(tokenizer.tokenMap["TOKEN_AAAD"] == "kg/m2")
+    #expect(tokenizer.tokenMap["TOKEN_AAAF"] == "x10^9/L")
+    #expect(tokenizer.detokenize(tokenized) == text)
+}
+
+@Test func tokenizesDigitsEmbeddedInLabelsAndUnits() throws {
+    let tokenizer = DocumentTokenizer()
+    let text = "HbA1c 34 mmol/mol; Area 1.9 m2; BMI 24.6 kg/m2; WBC 6.1 x10^9/L"
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized.range(of: #"\d"#, options: .regularExpression) == nil)
+    #expect(tokenizer.tokenMap.values.contains("HbA1c"))
+    #expect(tokenized.contains("TOKEN_HEMOGLOBIN_A_ONE_C"))
+    #expect(tokenizer.tokenMap.values.contains("m2"))
+    #expect(tokenizer.tokenMap.values.contains("kg/m2"))
+    #expect(tokenizer.tokenMap.values.contains("x10^9/L"))
+    #expect(!tokenizer.tokenMap.values.contains("1"))
+    #expect(!tokenizer.tokenMap.values.contains("2"))
+    #expect(tokenizer.detokenize(tokenized) == text)
+}
+
+@Test func generatedDecimalsAdjacentToUnitsAlwaysRoundTrip() throws {
+    let units = ["m2", "kg/m2", "mL/min/1.73m2", "x10^9/L"]
+
+    for whole in 1...20 {
+        for fraction in [1, 5, 25, 73, 99] {
+            for unit in units {
+                let value = "\(whole).\(fraction)"
+                let text = "Measurement \(value)\(unit)"
+                let tokenizer = DocumentTokenizer()
+                let tokenized = try tokenizer.tokenize(text)
+
+                #expect(tokenizer.tokenMap.values.contains(value))
+                #expect(tokenizer.detokenize(tokenized) == text)
+            }
+        }
+    }
 }
 
 @Test func tokenizesSpelledOutNumberWords() throws {

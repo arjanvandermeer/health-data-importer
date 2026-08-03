@@ -1,33 +1,70 @@
 import Foundation
 
 public struct LLMConfiguration: Sendable {
+    public let provider: LLMProvider
     public let apiKey: String
+    public let proxyAuthToken: String
     public let model: String
     public let apiKeySource: String
     public let endpoint: URL
+    public let promptOverridePath: String?
 
     public init(
+        provider: LLMProvider = .openRouter,
         apiKey: String,
+        proxyAuthToken: String = "",
         model: String,
         apiKeySource: String,
-        endpoint: URL = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
+        endpoint: URL = URL(string: "https://openrouter.ai/api/v1/chat/completions")!,
+        promptOverridePath: String? = nil
     ) {
+        self.provider = provider
         self.apiKey = apiKey
+        self.proxyAuthToken = proxyAuthToken
         self.model = model
         self.apiKeySource = apiKeySource
         self.endpoint = endpoint
+        self.promptOverridePath = promptOverridePath
+    }
+}
+
+public enum LLMProvider: String, Sendable {
+    case openRouter = "openrouter"
+    case appleFoundation = "apple-foundation"
+
+    public init?(configuredValue: String) {
+        let normalized = configuredValue
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "_", with: "-")
+            .replacingOccurrences(of: " ", with: "-")
+
+        switch normalized {
+        case "openrouter", "open-router", "remote":
+            self = .openRouter
+        case "apple", "apple-foundation", "apple-foundation-models", "foundation-models", "foundationmodels":
+            self = .appleFoundation
+        default:
+            return nil
+        }
     }
 }
 
 public enum EnvLoader {
+    private static let providerName = "LLM_PROVIDER"
+    private static let legacyProviderName = "HEALTH_DATA_IMPORTER_LLM_PROVIDER"
     private static let apiKeyName = "OPENROUTER_API_KEY"
+    private static let proxyAuthTokenName = "OPENROUTER_PROXY_AUTH_TOKEN"
     private static let modelName = "OPENROUTER_MODEL"
     private static let endpointName = "OPENROUTER_ENDPOINT"
+    private static let promptOverridePathName = "LLM_PROMPT_PATH"
     private static let fallbackModel = "google/gemini-2.5-flash-lite"
     private static let fallbackEndpoint = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
 
-    public static func loadLLMConfiguration(sourceFilePath: String? = nil) -> LLMConfiguration {
-        let processEnvironment = ProcessInfo.processInfo.environment
+    public static func loadLLMConfiguration(
+        sourceFilePath: String? = nil,
+        environment processEnvironment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> LLMConfiguration {
         let fileValues = mergedEnvFileValues(sourceFilePath: sourceFilePath)
 
         let apiKey = clean(processEnvironment[apiKeyName])
@@ -35,7 +72,18 @@ public enum EnvLoader {
             ?? clean(fileValues[apiKeyName])
             .map { ($0, ".env:\(apiKeyName)") }
             ?? ("", "none")
+        let proxyAuthToken = clean(processEnvironment[proxyAuthTokenName])
+            ?? clean(fileValues[proxyAuthTokenName])
 
+        let provider = clean(processEnvironment[providerName])
+            .flatMap(LLMProvider.init(configuredValue:))
+            ?? clean(fileValues[providerName])
+            .flatMap(LLMProvider.init(configuredValue:))
+            ?? clean(processEnvironment[legacyProviderName])
+            .flatMap(LLMProvider.init(configuredValue:))
+            ?? clean(fileValues[legacyProviderName])
+            .flatMap(LLMProvider.init(configuredValue:))
+            ?? .openRouter
         let model = clean(processEnvironment[modelName])
             ?? clean(fileValues[modelName])
             ?? fallbackModel
@@ -44,12 +92,17 @@ public enum EnvLoader {
             ?? clean(fileValues[endpointName])
             .flatMap(URL.init(string:))
             ?? fallbackEndpoint
+        let promptOverridePath = clean(processEnvironment[promptOverridePathName])
+            ?? clean(fileValues[promptOverridePathName])
 
         return LLMConfiguration(
+            provider: provider,
             apiKey: apiKey.0,
+            proxyAuthToken: proxyAuthToken ?? "",
             model: model,
             apiKeySource: apiKey.1,
-            endpoint: endpoint
+            endpoint: endpoint,
+            promptOverridePath: promptOverridePath
         )
     }
 
@@ -72,17 +125,18 @@ public enum EnvLoader {
         var candidates: [URL] = []
         let cursor = URL(fileURLWithPath: fileManager.currentDirectoryPath)
 
-        candidates.append(contentsOf: bundledEnvFileCandidates())
-        appendEnvCandidates(startingAt: cursor, to: &candidates)
-
         if let sourceFilePath {
             let sourceDirectory = URL(fileURLWithPath: sourceFilePath).deletingLastPathComponent()
             appendEnvCandidates(startingAt: sourceDirectory, to: &candidates)
         }
 
+        appendEnvCandidates(startingAt: cursor, to: &candidates)
+
         if let homeURL = homeDirectoryURL() {
             candidates.append(homeURL.appendingPathComponent(".config/health-data-importer/.env"))
         }
+
+        candidates.append(contentsOf: bundledEnvFileCandidates())
 
         var seen = Set<String>()
         return candidates.filter { url in
