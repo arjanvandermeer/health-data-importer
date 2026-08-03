@@ -192,7 +192,9 @@ As a second line of defense for remote OpenRouter traffic, configure OpenRouter 
 
 ## Prompt-injection guardrail
 
-Before tokenization or any OpenRouter call, the CLI scans extracted document text for prompt-injection patterns using `PromptInjectionValidator`. The reusable validator is based on OpenRouter's regex guardrail guidance and blocks common instruction overrides, prompt extraction attempts, role spoofing, control tokens, safety bypass requests, and simple evasion forms such as typoglycemia, Base64/hex encoding, and character-spaced text.
+Before tokenization or any model-provider call, the CLI scans extracted document text for prompt-injection patterns using `PromptInjectionValidator`. The reusable validator is based on OpenRouter's regex guardrail guidance and detects common instruction overrides, prompt extraction attempts, role spoofing, control tokens, safety bypass requests, and simple evasion forms such as typoglycemia, Base64/hex encoding, and character-spaced text.
+
+Each finding records a stable rule ID, high severity, matched evidence, and its source, normalized-text, or decoded-payload location. The production pipeline uses the default blocking policy; callers that need an interactive review flow can use the same report with a warn or record-and-continue policy. Blocked-document messages stay provider-neutral so they are accurate for both remote and on-device models.
 
 This is intentionally conservative. Regex-based detection is not exhaustive, and false positives are possible, so blocked documents should be reviewed before relaxing or allowlisting any pattern.
 

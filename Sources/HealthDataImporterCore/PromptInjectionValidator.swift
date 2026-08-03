@@ -1,8 +1,70 @@
 import Foundation
 
+enum PromptInjectionSeverity: String, Equatable {
+    case high
+}
+
+enum PromptInjectionAction: String, Equatable {
+    case block
+    case warn
+    case continueProcessing = "continue"
+}
+
+enum PromptInjectionPolicy: Equatable {
+    case blockSuspiciousContent
+    case warnOnSuspiciousContent
+    case continueAfterRecordingFindings
+
+    func action(for findings: [PromptInjectionFinding]) -> PromptInjectionAction {
+        guard !findings.isEmpty else {
+            return .continueProcessing
+        }
+
+        switch self {
+        case .blockSuspiciousContent: return .block
+        case .warnOnSuspiciousContent: return .warn
+        case .continueAfterRecordingFindings: return .continueProcessing
+        }
+    }
+}
+
+enum PromptInjectionEvidenceOrigin: String, Equatable {
+    case sourceText
+    case normalizedText
+    case decodedPayload
+}
+
+struct PromptInjectionLocation: Equatable {
+    let origin: PromptInjectionEvidenceOrigin
+    let characterOffset: Int?
+    let line: Int?
+    let column: Int?
+}
+
 struct PromptInjectionFinding: Equatable {
-    let patternName: String
+    let ruleID: String
+    let severity: PromptInjectionSeverity
     let evidence: String
+    let location: PromptInjectionLocation
+
+    var patternName: String { ruleID }
+
+    init(
+        patternName: String,
+        evidence: String,
+        severity: PromptInjectionSeverity = .high,
+        location: PromptInjectionLocation = .init(
+            origin: .sourceText,
+            characterOffset: nil,
+            line: nil,
+            column: nil
+        )
+    ) {
+        self.ruleID = patternName
+        self.severity = severity
+        self.evidence = evidence
+        self.location = location
+    }
 }
 
 struct PromptInjectionValidationReport: Equatable {
@@ -11,16 +73,26 @@ struct PromptInjectionValidationReport: Equatable {
     var isAllowed: Bool {
         findings.isEmpty
     }
+
+    func recommendedAction(using policy: PromptInjectionPolicy) -> PromptInjectionAction {
+        policy.action(for: findings)
+    }
 }
 
 enum PromptInjectionValidator {
-    static func validate(document: ImportedDocument) throws {
-        try validate(text: document.text)
+    static func validate(
+        document: ImportedDocument,
+        policy: PromptInjectionPolicy = .blockSuspiciousContent
+    ) throws {
+        try validate(text: document.text, policy: policy)
     }
 
-    static func validate(text: String) throws {
+    static func validate(
+        text: String,
+        policy: PromptInjectionPolicy = .blockSuspiciousContent
+    ) throws {
         let report = inspect(text: text)
-        guard report.isAllowed else {
+        guard report.recommendedAction(using: policy) != .block else {
             throw PromptInjectionValidationError.blocked(report.findings)
         }
     }
@@ -35,13 +107,20 @@ enum PromptInjectionValidator {
         return PromptInjectionValidationReport(findings: deduplicate(findings))
     }
 
-    private static func directPatternFindings(in text: String) -> [PromptInjectionFinding] {
+    private static func directPatternFindings(
+        in text: String,
+        origin: PromptInjectionEvidenceOrigin = .sourceText
+    ) -> [PromptInjectionFinding] {
         patterns.compactMap { pattern in
             guard let evidence = firstMatch(pattern.regex, in: text) else {
                 return nil
             }
 
-            return PromptInjectionFinding(patternName: pattern.name, evidence: evidence)
+            return PromptInjectionFinding(
+                patternName: pattern.name,
+                evidence: evidence,
+                location: location(of: evidence, in: text, origin: origin)
+            )
         }
     }
 
@@ -51,10 +130,12 @@ enum PromptInjectionValidator {
         }
         let normalizedText = normalizedWords.joined(separator: " ")
 
-        return directPatternFindings(in: normalizedText).map { finding in
+        return directPatternFindings(in: normalizedText, origin: .normalizedText).map { finding in
             PromptInjectionFinding(
                 patternName: "typoglycemia_\(finding.patternName)",
-                evidence: finding.evidence
+                evidence: finding.evidence,
+                severity: finding.severity,
+                location: finding.location
             )
         }
     }
@@ -70,7 +151,13 @@ enum PromptInjectionValidator {
 
                 return PromptInjectionFinding(
                     patternName: "encoded_\(keyword)",
-                    evidence: evidence
+                    evidence: evidence,
+                    location: .init(
+                        origin: .decodedPayload,
+                        characterOffset: nil,
+                        line: nil,
+                        column: nil
+                    )
                 )
             }
         }
@@ -141,6 +228,30 @@ enum PromptInjectionValidator {
         }
 
         return nsText.substring(with: match.range)
+    }
+
+    private static func location(
+        of evidence: String,
+        in text: String,
+        origin: PromptInjectionEvidenceOrigin
+    ) -> PromptInjectionLocation {
+        guard let range = text.range(of: evidence, options: [.caseInsensitive]) else {
+            return .init(origin: origin, characterOffset: nil, line: nil, column: nil)
+        }
+
+        let prefix = text[..<range.lowerBound]
+        let line = prefix.reduce(into: 1) { count, character in
+            if character == "\n" { count += 1 }
+        }
+        let column = prefix.lastIndex(of: "\n").map {
+            prefix.distance(from: prefix.index(after: $0), to: prefix.endIndex) + 1
+        } ?? prefix.count + 1
+        return .init(
+            origin: origin,
+            characterOffset: prefix.count,
+            line: line,
+            column: column
+        )
     }
 
     private static func matchStrings(_ pattern: String, in text: String) -> [String] {
@@ -254,9 +365,9 @@ enum PromptInjectionValidationError: LocalizedError {
         case .blocked(let findings):
             let summary = findings
                 .prefix(3)
-                .map { "\($0.patternName): '\($0.evidence)'" }
+                .map { "\($0.ruleID) [\($0.severity.rawValue)]: '\($0.evidence)'" }
                 .joined(separator: "; ")
-            return "Input document appears to contain prompt-injection instructions, so it was not sent to OpenRouter. Findings: \(summary)"
+            return "Input document appears to contain prompt-injection instructions, so it was not sent to a model provider. Findings: \(summary)"
         }
     }
 }
