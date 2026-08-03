@@ -21,6 +21,7 @@ const criticalMinimums = new Map([
   ["HealthKitValidation.swift", 75],
   ["PromptInjectionValidator.swift", 90],
   ["ImportedFileStore.swift", 70],
+  ["DocumentReader.swift", 80],
 ]);
 
 const failures = [];

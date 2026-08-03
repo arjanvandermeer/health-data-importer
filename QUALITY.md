@@ -25,6 +25,7 @@ that the iOS check was skipped.
 | `HealthKitValidation.swift` line coverage | 75% |
 | `PromptInjectionValidator.swift` line coverage | 90% |
 | `ImportedFileStore.swift` line coverage | 70% |
+| `DocumentReader.swift` line coverage | 80% |
 | Compiler warnings | 0 |
 | Credential findings | 0 |
 | Worker tests | 100% passing |

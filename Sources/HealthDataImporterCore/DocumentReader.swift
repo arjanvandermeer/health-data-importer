@@ -118,15 +118,15 @@ enum DocumentReader {
 
     private static func extractOfficeText(from url: URL) throws -> String {
 #if os(macOS)
+        if url.pathExtension.lowercased() == "docx" {
+            return try extractDocxText(from: url)
+        }
+
         if let text = try? ProcessRunner.runTextOutput(
             executable: "/usr/bin/textutil",
             arguments: ["-convert", "txt", "-stdout", url.path]
         ), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return normalizeWhitespace(in: text)
-        }
-
-        if url.pathExtension.lowercased() == "docx" {
-            return try extractDocxText(from: url)
         }
 
         throw ImportError.unreadableOfficeDocument(url.lastPathComponent)
