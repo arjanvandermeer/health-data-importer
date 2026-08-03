@@ -16,6 +16,7 @@ if (!data) {
 const overallMinimum = Number(process.env.COVERAGE_MINIMUM ?? "65");
 const overall = data.totals.lines.percent;
 const criticalMinimums = new Map([
+  ["HealthDataImporterEngine.swift", 85],
   ["DocumentTokenizer.swift", 90],
   ["HealthKitValidation.swift", 75],
   ["PromptInjectionValidator.swift", 90],

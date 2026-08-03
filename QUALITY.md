@@ -20,6 +20,7 @@ that the iOS check was skipped.
 | Metric | Required |
 | --- | ---: |
 | Overall Swift line coverage | 65% |
+| `HealthDataImporterEngine.swift` line coverage | 85% |
 | `DocumentTokenizer.swift` line coverage | 90% |
 | `HealthKitValidation.swift` line coverage | 75% |
 | `PromptInjectionValidator.swift` line coverage | 90% |
