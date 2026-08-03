@@ -22,6 +22,7 @@ struct ImportedFileStoreTests {
         #expect(stored.fileName == "source-report.pdf")
         #expect(stored.documentDate == "2024-03-18")
         #expect(stored.uploadedAt == uploadDate)
+        #expect(stored.contentSHA256?.count == 64)
         #expect(try Data(contentsOf: store.fileURL(for: stored.id)) == contents)
 
         let output = temporaryRoot.appendingPathComponent("retrieved.pdf")
@@ -30,6 +31,99 @@ struct ImportedFileStoreTests {
 
         try store.delete(id: stored.id)
         #expect(try store.list().isEmpty)
+    }
+
+    @Test func rejectsMissingInputsCollisionsUnknownIDsAndMissingArchivedFiles() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let store = try ImportedFileStore(rootURL: archive)
+        let missingSource = temporaryRoot.appendingPathComponent("missing.pdf")
+
+        #expect(throws: CocoaError.self) {
+            try store.store(fileAt: missingSource, documentDate: nil)
+        }
+        #expect(try store.list().isEmpty)
+
+        let input = temporaryRoot.appendingPathComponent("source.pdf")
+        try Data("original".utf8).write(to: input)
+        let stored = try store.store(fileAt: input, documentDate: nil)
+        let existingDestination = temporaryRoot.appendingPathComponent("existing.pdf")
+        try Data("existing".utf8).write(to: existingDestination)
+
+        #expect(throws: ImportedFileStoreError.destinationExists(existingDestination.path)) {
+            try store.retrieve(id: stored.id, to: existingDestination)
+        }
+
+        let unknownID = UUID()
+        #expect(throws: ImportedFileStoreError.notFound(unknownID.uuidString)) {
+            try store.fileURL(for: unknownID)
+        }
+        #expect(throws: ImportedFileStoreError.notFound(unknownID.uuidString)) {
+            try store.delete(id: unknownID)
+        }
+
+        try FileManager.default.removeItem(at: archive.appendingPathComponent(stored.storedFileName))
+        #expect(throws: ImportedFileStoreError.fileMissing(stored.fileName)) {
+            try store.fileURL(for: stored.id)
+        }
+        #expect(throws: ImportedFileStoreError.fileMissing(stored.fileName)) {
+            try store.retrieve(id: stored.id, to: temporaryRoot.appendingPathComponent("recovered.pdf"))
+        }
+    }
+
+    @Test func preservesDuplicateFileNamesAndOrdersEqualTimestampsDeterministically() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let firstSourceDirectory = temporaryRoot.appendingPathComponent("first", isDirectory: true)
+        let secondSourceDirectory = temporaryRoot.appendingPathComponent("second", isDirectory: true)
+        try FileManager.default.createDirectory(at: firstSourceDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: secondSourceDirectory, withIntermediateDirectories: true)
+        let firstSource = firstSourceDirectory.appendingPathComponent("report.pdf")
+        let secondSource = secondSourceDirectory.appendingPathComponent("report.pdf")
+        try Data("first".utf8).write(to: firstSource)
+        try Data("second".utf8).write(to: secondSource)
+        let store = try ImportedFileStore(rootURL: temporaryRoot.appendingPathComponent("archive", isDirectory: true))
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let first = try store.store(fileAt: firstSource, documentDate: "2024-03-18", uploadedAt: timestamp)
+        let second = try store.store(fileAt: secondSource, documentDate: "2024-03-18", uploadedAt: timestamp)
+
+        #expect(first.fileName == second.fileName)
+        #expect(first.storedFileName != second.storedFileName)
+        #expect(try store.list() == [first, second].sorted { $0.id.uuidString < $1.id.uuidString })
+    }
+
+    @Test func metadataWriteFailureRollsBackCopiedOriginalAndMetadata() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let input = temporaryRoot.appendingPathComponent("source.pdf")
+        try Data("original".utf8).write(to: input)
+        let store = try ImportedFileStore(rootURL: archive) { _, _ in
+            throw TestArchiveError.failed
+        }
+
+        #expect(throws: TestArchiveError.failed) {
+            try store.store(fileAt: input, documentDate: "2024-03-18")
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: archive.path).isEmpty)
+    }
+
+    @Test func retrievalRejectsTamperedArchivedBytesUsingStoredDigest() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let input = temporaryRoot.appendingPathComponent("source.pdf")
+        try Data("original bytes".utf8).write(to: input)
+        let store = try ImportedFileStore(rootURL: archive)
+        let stored = try store.store(fileAt: input, documentDate: nil)
+        try Data("tampered bytes".utf8).write(to: archive.appendingPathComponent(stored.storedFileName))
+
+        #expect(throws: ImportedFileStoreError.contentDigestMismatch(stored.fileName)) {
+            try store.retrieve(id: stored.id, to: temporaryRoot.appendingPathComponent("retrieved.pdf"))
+        }
+        #expect(!FileManager.default.fileExists(atPath: temporaryRoot.appendingPathComponent("retrieved.pdf").path))
     }
 
     @Test func rejectsEscapingStoredFileNameBeforeDeletingAnything() throws {

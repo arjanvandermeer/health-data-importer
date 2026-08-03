@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
@@ -6,13 +7,22 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
     public let documentDate: String?
     public let uploadedAt: Date
     public let storedFileName: String
+    public let contentSHA256: String?
 
-    public init(id: UUID, fileName: String, documentDate: String?, uploadedAt: Date, storedFileName: String) {
+    public init(
+        id: UUID,
+        fileName: String,
+        documentDate: String?,
+        uploadedAt: Date,
+        storedFileName: String,
+        contentSHA256: String? = nil
+    ) {
         self.id = id
         self.fileName = fileName
         self.documentDate = documentDate
         self.uploadedAt = uploadedAt
         self.storedFileName = storedFileName
+        self.contentSHA256 = contentSHA256
     }
 }
 
@@ -84,28 +94,46 @@ public struct ImportedFileStore {
 
     private let rootURL: URL
     private let fileManager: FileManager
+    private let metadataWriter: (Data, URL) throws -> Void
+    private let operationLock: NSLock
 
     public init(rootURL: URL? = nil, fileManager: FileManager = .default) throws {
+        try self.init(rootURL: rootURL, fileManager: fileManager) { data, url in
+            try data.write(to: url, options: .atomic)
+        }
+    }
+
+    init(
+        rootURL: URL? = nil,
+        fileManager: FileManager = .default,
+        metadataWriter: @escaping (Data, URL) throws -> Void
+    ) throws {
         self.fileManager = fileManager
         self.rootURL = try rootURL ?? Self.defaultRootURL(fileManager: fileManager)
+        self.metadataWriter = metadataWriter
+        self.operationLock = NSLock()
         try fileManager.createDirectory(at: self.rootURL, withIntermediateDirectories: true)
     }
 
     public func store(fileAt sourceURL: URL, documentDate: String?, uploadedAt: Date = Date()) throws -> StoredImportedFile {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+
         let id = UUID()
         let safeName = Self.sanitizedFileName(sourceURL.lastPathComponent)
         let storedFileName = "\(id.uuidString)-\(safeName)"
-        let record = StoredImportedFile(
-            id: id,
-            fileName: sourceURL.lastPathComponent,
-            documentDate: documentDate,
-            uploadedAt: uploadedAt,
-            storedFileName: storedFileName
-        )
         let destination = try containedFileURL(named: storedFileName, within: rootURL)
 
         do {
             try fileManager.copyItem(at: sourceURL, to: destination)
+            let record = StoredImportedFile(
+                id: id,
+                fileName: sourceURL.lastPathComponent,
+                documentDate: documentDate,
+                uploadedAt: uploadedAt,
+                storedFileName: storedFileName,
+                contentSHA256: try digest(at: destination)
+            )
             try writeMetadata(record)
             return record
         } catch {
@@ -158,7 +186,11 @@ public struct ImportedFileStore {
         }
 
         return ImportedFileListing(
-            files: files.sorted { $0.uploadedAt > $1.uploadedAt },
+            files: files.sorted {
+                $0.uploadedAt == $1.uploadedAt
+                    ? $0.id.uuidString < $1.id.uuidString
+                    : $0.uploadedAt > $1.uploadedAt
+            },
             issues: issues
         )
     }
@@ -174,6 +206,9 @@ public struct ImportedFileStore {
 
     @discardableResult
     public func retrieve(id: UUID, to destinationURL: URL) throws -> URL {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+
         let record = try record(for: id)
         let finalURL = destinationURL.hasDirectoryPath
             ? try containedFileURL(named: record.fileName, within: destinationURL)
@@ -181,11 +216,19 @@ public struct ImportedFileStore {
         guard !fileManager.fileExists(atPath: finalURL.path) else {
             throw ImportedFileStoreError.destinationExists(finalURL.path)
         }
-        try fileManager.copyItem(at: try fileURL(for: id), to: finalURL)
+        let storedURL = try containedFileURL(named: record.storedFileName, within: rootURL)
+        guard fileManager.fileExists(atPath: storedURL.path) else {
+            throw ImportedFileStoreError.fileMissing(record.fileName)
+        }
+        try verifyDigest(of: record, at: storedURL)
+        try fileManager.copyItem(at: storedURL, to: finalURL)
         return finalURL
     }
 
     public func delete(id: UUID) throws {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+
         let record = try record(for: id)
         let fileURL = try containedFileURL(named: record.storedFileName, within: rootURL)
         if fileManager.fileExists(atPath: fileURL.path) {
@@ -227,7 +270,21 @@ public struct ImportedFileStore {
 
     private func writeMetadata(_ record: StoredImportedFile) throws {
         let data = try JSONEncoder.importedFileStore.encode(record)
-        try data.write(to: metadataURL(for: record.id), options: .atomic)
+        try metadataWriter(data, metadataURL(for: record.id))
+    }
+
+    private func digest(at url: URL) throws -> String {
+        let hash = SHA256.hash(data: try Data(contentsOf: url))
+        return hash.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func verifyDigest(of record: StoredImportedFile, at url: URL) throws {
+        guard let expected = record.contentSHA256 else {
+            return
+        }
+        guard try digest(at: url) == expected else {
+            throw ImportedFileStoreError.contentDigestMismatch(record.fileName)
+        }
     }
 
     private func metadataURL(for id: UUID) -> URL {
@@ -295,7 +352,8 @@ public struct ImportedFileStore {
     }
 }
 
-public enum ImportedFileStoreError: LocalizedError {
+public enum ImportedFileStoreError: LocalizedError, Equatable {
+    case contentDigestMismatch(String)
     case destinationExists(String)
     case fileMissing(String)
     case iCloudUnavailable
@@ -307,6 +365,7 @@ public enum ImportedFileStoreError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
+        case .contentDigestMismatch(let name): "The archived original failed its integrity check: \(name)"
         case .destinationExists(let path): "A file already exists at: \(path)"
         case .fileMissing(let name): "The stored file is missing from iCloud: \(name)"
         case .iCloudUnavailable: "iCloud Drive is unavailable. Sign in to iCloud Drive and try again."
