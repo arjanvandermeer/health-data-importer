@@ -165,6 +165,7 @@ enum OpenRouterExtractionPostprocessor {
 
         var observations = (root["observations"] as? [[String: Any]] ?? []).filter(hasConcreteValue)
         restoreSemanticTokenNames(in: &observations, documentText: document.text)
+        separateUnitsFromValues(in: &observations)
         if let bmiEvidence = bmiObservation(in: document.text) {
             if let index = observations.firstIndex(where: isBMIObservation) {
                 observations[index]["value"] = bmiEvidence["value"]
@@ -202,6 +203,33 @@ enum OpenRouterExtractionPostprocessor {
 
             observations[index]["name"] = "TOKEN_HEMOGLOBIN_A_ONE_C"
             observations[index]["appleHealthCategory"] = "lab"
+        }
+    }
+
+    private static func separateUnitsFromValues(in observations: inout [[String: Any]]) {
+        for index in observations.indices {
+            guard let value = observations[index]["value"] as? String,
+                  let unit = observations[index]["unit"] as? String else {
+                continue
+            }
+
+            let trimmedValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedUnit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedUnit.isEmpty,
+                  let unitRange = trimmedValue.range(
+                    of: trimmedUnit,
+                    options: [.caseInsensitive, .anchored, .backwards]
+                  ) else {
+                continue
+            }
+
+            let numericValue = trimmedValue[..<unitRange.lowerBound]
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !numericValue.isEmpty else {
+                continue
+            }
+
+            observations[index]["value"] = numericValue
         }
     }
 

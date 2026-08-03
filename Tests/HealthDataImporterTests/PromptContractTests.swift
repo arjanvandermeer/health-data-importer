@@ -195,6 +195,31 @@ import Testing
     #expect(observations.first?["appleHealthCategory"] as? String == "lab")
 }
 
+@Test func openRouterPostprocessorSeparatesUnitAppendedToValue() throws {
+    let sourceText = "eGFR TOKEN_AAAA mL/min/TOKEN_AAABmTOKEN_AAAC > TOKEN_AAAD"
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: sourceText,
+        originalCharacterCount: sourceText.count,
+        visibleCharacterCount: sourceText.count,
+        wasTruncated: false
+    )
+    let content = """
+    {"observations":[{"appleHealthCategory":"lab","name":"eGFR","value":"TOKEN_AAAA mL/min/TOKEN_AAABmTOKEN_AAAC","unit":"mL/min/TOKEN_AAABmTOKEN_AAAC","sourceText":"\(sourceText)"}]}
+    """
+
+    let sanitized = OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+    let data = try #require(sanitized.data(using: .utf8))
+    let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let observations = try #require(root["observations"] as? [[String: Any]])
+
+    #expect(observations.first?["value"] as? String == "TOKEN_AAAA")
+    #expect(observations.first?["unit"] as? String == "mL/min/TOKEN_AAABmTOKEN_AAAC")
+    #expect(observations.first?["sourceText"] as? String == sourceText)
+}
+
 #if !canImport(FoundationModels)
 @Test func appleFoundationProviderFailsClearlyWhenFrameworkIsUnavailable() async throws {
     let document = ImportedDocument(
