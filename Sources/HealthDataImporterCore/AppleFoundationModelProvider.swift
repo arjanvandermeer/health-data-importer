@@ -5,7 +5,11 @@ import FoundationModels
 #endif
 
 struct AppleFoundationModelProvider: HealthDataModelProvider {
-    func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
+    func extractAppleHealthData(
+        from document: ImportedDocument,
+        configuration: LLMConfiguration,
+        prompt: ResolvedPrompt
+    ) async throws -> String {
 #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) {
             let model = SystemLanguageModel.default
@@ -13,7 +17,7 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
 
             let session = LanguageModelSession(
                 model: model,
-                instructions: PromptResolver.systemPrompt(for: configuration)
+                instructions: prompt.content
             )
             let pipelineOutput: AppleFoundationObservationCandidatePipelineOutput<AppleFoundationHealthExtraction>
             do {

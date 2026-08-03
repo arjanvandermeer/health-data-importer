@@ -72,7 +72,7 @@ import Testing
     #expect(LLMProvider(configuredValue: "unsupported-provider") == nil)
 }
 
-@Test func appleFoundationUsesCompactBundledPrompt() {
+@Test func appleFoundationUsesCompactBundledPrompt() throws {
     let configuration = LLMConfiguration(
         provider: .appleFoundation,
         apiKey: "",
@@ -80,7 +80,7 @@ import Testing
         apiKeySource: "test"
     )
 
-    let prompt = PromptResolver.systemPrompt(for: configuration)
+    let prompt = try PromptResolver.resolve(for: configuration).content
 
     #expect(prompt.contains("You extract Apple Health import data"))
     #expect(prompt.contains("using the guided Swift structure supplied by the app"))
@@ -111,7 +111,201 @@ import Testing
         promptOverridePath: url.path
     )
 
-    #expect(PromptResolver.systemPrompt(for: configuration) == "custom test prompt")
+    let resolved = try PromptResolver.resolve(for: configuration)
+
+    #expect(resolved.content == "custom test prompt")
+    #expect(resolved.source == .explicitFile(url.path))
+}
+
+@Test func explicitPromptPathFailureIsNotSilentlyIgnored() {
+    let path = FileManager.default.temporaryDirectory
+        .appendingPathComponent("missing-health-data-importer-prompt-\(UUID().uuidString).txt")
+        .path
+    let configuration = LLMConfiguration(
+        provider: .openRouter,
+        apiKey: "",
+        model: "test/model",
+        apiKeySource: "test",
+        promptOverridePath: path
+    )
+
+    do {
+        _ = try PromptResolver.resolve(for: configuration)
+        Issue.record("Expected unreadable prompt override to fail.")
+    } catch let error as PromptResolverError {
+        guard case let .explicitOverrideUnreadable(resolvedPath, _) = error else {
+            Issue.record("Expected an unreadable prompt override error, got \(error).")
+            return
+        }
+        #expect(resolvedPath == path)
+    } catch {
+        Issue.record("Expected PromptResolverError, got \(error).")
+    }
+}
+
+@Test func promptResolverErrorsHaveActionableDescriptions() {
+    let unreadable = PromptResolverError.explicitOverrideUnreadable(
+        path: "/private/prompt.txt",
+        reason: "Permission denied"
+    )
+    let empty = PromptResolverError.explicitOverrideEmpty(path: "/private/empty.txt")
+
+    #expect(unreadable.errorDescription == "Unable to read LLM_PROMPT_PATH at /private/prompt.txt: Permission denied")
+    #expect(empty.errorDescription == "LLM_PROMPT_PATH at /private/empty.txt is empty.")
+}
+
+@Test func emptyExplicitPromptPathIsAConfigurationError() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("empty-health-data-importer-prompt-\(UUID().uuidString).txt")
+    try "  \n\t".write(to: url, atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(at: url) }
+
+    let configuration = LLMConfiguration(
+        provider: .openRouter,
+        apiKey: "",
+        model: "test/model",
+        apiKeySource: "test",
+        promptOverridePath: url.path
+    )
+
+    #expect(throws: PromptResolverError.explicitOverrideEmpty(path: url.path)) {
+        try PromptResolver.resolve(for: configuration)
+    }
+}
+
+@Test func blankConfiguredPromptPathIsAConfigurationError() {
+    let configuration = LLMConfiguration(
+        provider: .openRouter,
+        apiKey: "",
+        model: "test/model",
+        apiKeySource: "test",
+        promptOverridePath: "  \n\t"
+    )
+
+    #expect(throws: PromptResolverError.explicitOverrideEmpty(path: "<configured value>")) {
+        try PromptResolver.resolve(for: configuration)
+    }
+}
+
+@Test func bundledPromptResolutionReportsDeterministicResourceIdentifier() throws {
+    let configuration = LLMConfiguration(
+        provider: .appleFoundation,
+        apiKey: "",
+        model: "apple-foundation",
+        apiKeySource: "test"
+    )
+
+    let resolved = try PromptResolver.resolve(for: configuration)
+
+    #expect(resolved.source == .bundledResource("Prompts/apple-foundation.txt"))
+}
+
+@Test func bundledPromptResolutionIsDeterministicForEveryProviderFallback() throws {
+    for model in ["apple-foundation", "future/apple-model"] {
+        let configuration = LLMConfiguration(
+            provider: .appleFoundation,
+            apiKey: "",
+            model: model,
+            apiKeySource: "test"
+        )
+        #expect(
+            try PromptResolver.resolve(for: configuration).source
+                == .bundledResource("Prompts/apple-foundation.txt")
+        )
+    }
+
+    for model in ["google/gemini-2.5-flash-lite", "openai/gpt-4o-mini"] {
+        let configuration = LLMConfiguration(
+            provider: .openRouter,
+            apiKey: "",
+            model: model,
+            apiKeySource: "test"
+        )
+        #expect(try PromptResolver.resolve(for: configuration).source == .builtInDefault)
+    }
+}
+
+@Test func promptResourceKeysAreDeterministicForProviderAndModel() {
+    let apple = LLMConfiguration(
+        provider: .appleFoundation,
+        apiKey: "",
+        model: "Future/Apple Model",
+        apiKeySource: "test"
+    )
+    let openRouter = LLMConfiguration(
+        provider: .openRouter,
+        apiKey: "",
+        model: "OpenAI/GPT-4o Mini",
+        apiKeySource: "test"
+    )
+
+    #expect(PromptResolver.promptResourceNames(for: apple) == [
+        "apple-foundation-future-apple-model",
+        "apple-foundation",
+    ])
+    #expect(PromptResolver.promptResourceNames(for: openRouter) == [
+        "openrouter-openai-gpt-4o-mini",
+        "openrouter",
+    ])
+}
+
+@Test func llmClientUsesOneResolvedPromptAndReturnsItsProvenance() async throws {
+    let promptURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("health-data-importer-provider-prompt-\(UUID().uuidString).txt")
+    try "exact provider instructions".write(to: promptURL, atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(at: promptURL) }
+
+    let configuration = LLMConfiguration(
+        provider: .openRouter,
+        apiKey: "",
+        model: "test/model",
+        apiKeySource: "test",
+        promptOverridePath: promptURL.path
+    )
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/report.pdf"),
+        fileName: "report.pdf",
+        documentType: "pdf",
+        text: "Height 178 cm",
+        originalCharacterCount: 13,
+        visibleCharacterCount: 13,
+        wasTruncated: false
+    )
+    let client = LLMClient(providerOverride: PromptAssertingModelProvider(
+        expectedPrompt: "exact provider instructions"
+    ))
+
+    let result = try await client.extractValidatedAppleHealthDataResult(
+        from: document,
+        configuration: configuration
+    )
+    let stringResult = try await client.extractValidatedAppleHealthData(
+        from: document,
+        configuration: configuration
+    )
+
+    #expect(result.content == #"{"observations":[]}"#)
+    #expect(result.promptSource == .explicitFile(promptURL.path))
+    #expect(stringResult == result.content)
+}
+
+@Test func llmClientSelectsTheConfiguredDefaultProviderWithoutCallingIt() {
+    let client = LLMClient()
+    let openRouter = LLMConfiguration(
+        provider: .openRouter,
+        apiKey: "",
+        model: "test/model",
+        apiKeySource: "test"
+    )
+    let apple = LLMConfiguration(
+        provider: .appleFoundation,
+        apiKey: "",
+        model: "apple-foundation",
+        apiKeySource: "test"
+    )
+
+    #expect(client.provider(for: openRouter) is OpenRouterModelProvider)
+    #expect(client.provider(for: apple) is AppleFoundationModelProvider)
 }
 
 @Test func openRouterProviderUsesProxyTokenForWorkerEndpoints() {
@@ -277,6 +471,23 @@ import Testing
     #expect(observations.first?["sourceText"] as? String == sourceText)
 }
 
+private struct PromptAssertingModelProvider: HealthDataModelProvider {
+    let expectedPrompt: String
+
+    func extractAppleHealthData(
+        from document: ImportedDocument,
+        configuration: LLMConfiguration,
+        prompt: ResolvedPrompt
+    ) async throws -> String {
+        #expect(prompt.content == expectedPrompt)
+        #expect(prompt.source.description.contains("explicit file:"))
+        #expect(document.fileName == "TOKEN_FILENAME")
+        #expect(document.text.contains("TOKEN_"))
+        #expect(configuration.model == "test/model")
+        return #"{"observations":[]}"#
+    }
+}
+
 #if !canImport(FoundationModels)
 @Test func appleFoundationProviderFailsClearlyWhenFrameworkIsUnavailable() async throws {
     let document = ImportedDocument(
@@ -298,7 +509,8 @@ import Testing
     await #expect(throws: LLMClientError.self) {
         _ = try await AppleFoundationModelProvider().extractAppleHealthData(
             from: document,
-            configuration: configuration
+            configuration: configuration,
+            prompt: try PromptResolver.resolve(for: configuration)
         )
     }
 }

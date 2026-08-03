@@ -1,6 +1,12 @@
 import Foundation
 
 struct LLMClient {
+    private let providerOverride: (any HealthDataModelProvider)?
+
+    init(providerOverride: (any HealthDataModelProvider)? = nil) {
+        self.providerOverride = providerOverride
+    }
+
     func extractAppleHealthData(
         from document: ImportedDocument,
         configuration: LLMConfiguration,
@@ -19,6 +25,19 @@ struct LLMClient {
         configuration: LLMConfiguration,
         progress: ImportProgressHandler = { _ in }
     ) async throws -> String {
+        try await extractValidatedAppleHealthDataResult(
+            from: document,
+            configuration: configuration,
+            progress: progress
+        ).content
+    }
+
+    func extractValidatedAppleHealthDataResult(
+        from document: ImportedDocument,
+        configuration: LLMConfiguration,
+        progress: ImportProgressHandler = { _ in }
+    ) async throws -> ModelExtractionResult {
+        let prompt = try PromptResolver.resolve(for: configuration)
         let tokenizer = try DocumentTokenizer()
         let locallyInferredDate = DocumentDateInferrer.inferPrimaryDate(from: document.text)
         let tokenized = try tokenizer.tokenizeDocument(fileName: document.fileName, text: document.text)
@@ -31,13 +50,24 @@ struct LLMClient {
         try Task.checkCancellation()
         let content = try await provider(for: configuration).extractAppleHealthData(
             from: tokenizedDocument,
-            configuration: configuration
+            configuration: configuration,
+            prompt: prompt
         )
 
-        return try detokenizedModelContent(content, tokenizer: tokenizer, locallyInferredDate: locallyInferredDate)
+        return ModelExtractionResult(
+            content: try detokenizedModelContent(
+                content,
+                tokenizer: tokenizer,
+                locallyInferredDate: locallyInferredDate
+            ),
+            promptSource: prompt.source
+        )
     }
 
-    private func provider(for configuration: LLMConfiguration) -> any HealthDataModelProvider {
+    func provider(for configuration: LLMConfiguration) -> any HealthDataModelProvider {
+        if let providerOverride {
+            return providerOverride
+        }
         switch configuration.provider {
         case .openRouter:
             return OpenRouterModelProvider()
@@ -94,11 +124,19 @@ struct LLMClient {
 }
 
 protocol HealthDataModelProvider: Sendable {
-    func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String
+    func extractAppleHealthData(
+        from document: ImportedDocument,
+        configuration: LLMConfiguration,
+        prompt: ResolvedPrompt
+    ) async throws -> String
 }
 
 struct OpenRouterModelProvider: HealthDataModelProvider {
-    func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
+    func extractAppleHealthData(
+        from document: ImportedDocument,
+        configuration: LLMConfiguration,
+        prompt: ResolvedPrompt
+    ) async throws -> String {
         var request = URLRequest(url: configuration.endpoint)
         request.httpMethod = "POST"
         if let authToken = authorizationToken(for: configuration) {
@@ -111,7 +149,7 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
         let body = ChatCompletionRequest(
             model: configuration.model,
             messages: [
-                .init(role: "system", content: PromptResolver.systemPrompt(for: configuration)),
+                .init(role: "system", content: prompt.content),
                 .init(role: "user", content: Prompt.userMessage(for: document))
             ],
             temperature: 0,

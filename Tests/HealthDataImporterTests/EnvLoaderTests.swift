@@ -37,3 +37,14 @@ import Testing
     #expect(configuration.provider == .appleFoundation)
     #expect(configuration.proxyAuthToken == "proxy-token-from-env-file")
 }
+
+@Test func envLoaderPreservesAnExplicitlyBlankPromptOverride() {
+    let configuration = EnvLoader.loadLLMConfiguration(
+        environment: ["LLM_PROMPT_PATH": "  \t"]
+    )
+
+    #expect(configuration.promptOverridePath == "  \t")
+    #expect(throws: PromptResolverError.explicitOverrideEmpty(path: "<configured value>")) {
+        try PromptResolver.resolve(for: configuration)
+    }
+}

@@ -83,6 +83,8 @@ public struct CLIApplication {
         do {
             let command = try CLICommand.parse(arguments)
             switch command {
+            case .config:
+                try printConfiguration(loadConfiguration())
             case .importFile(let options):
                 try await runImport(options)
             case .listFiles:
@@ -146,6 +148,18 @@ public struct CLIApplication {
         return output.hasSuffix("\n") ? output : output + "\n"
     }
 
+    private func printConfiguration(_ configuration: LLMConfiguration) throws {
+        let prompt = try PromptResolver.resolve(for: configuration)
+        let lines = [
+            "Provider: \(configuration.provider.rawValue)",
+            "Model: \(configuration.model)",
+            "API key source: \(configuration.apiKeySource)",
+            "Proxy auth token configured: \(!configuration.proxyAuthToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)",
+            "Prompt source: \(prompt.source.description)",
+        ]
+        try writeLine(lines.joined(separator: "\n"), using: writeStandardOutput)
+    }
+
     private func printStoredFiles(_ listing: ImportedFileListing) throws {
         guard !listing.files.isEmpty else {
             try writeLine("No stored files.", using: writeStandardOutput)
@@ -190,6 +204,7 @@ public struct CLIApplication {
 }
 
 enum CLICommand {
+    case config
     case importFile(CLIOptions)
     case listFiles
     case retrieve(UUID, URL)
@@ -198,6 +213,7 @@ enum CLICommand {
     static let usage = """
     Usage:
       health-data-importer [--provider openrouter|apple-foundation] [--model openrouter/model] [--no-archive | --archive-dir path] [--output path] <file>
+      health-data-importer config
       health-data-importer files list
       health-data-importer files retrieve <id> [destination]
       health-data-importer files delete <id>
@@ -208,6 +224,10 @@ enum CLICommand {
 
     static func parse(_ arguments: [String]) throws -> CLICommand {
         let values = Array(arguments.dropFirst())
+        if values.first == "config" {
+            guard values.count == 1 else { throw CLIError.invalidConfigCommand }
+            return .config
+        }
         if values.first == "files" {
             return try parseFilesCommand(Array(values.dropFirst()))
         }
@@ -344,6 +364,7 @@ enum CLIError: LocalizedError {
     case fileNotFound(String)
     case helpRequested
     case invalidFileCount
+    case invalidConfigCommand
     case invalidFilesCommand
     case invalidJSONOutput(String)
     case invalidProvider(String)
@@ -362,6 +383,7 @@ enum CLIError: LocalizedError {
         case .fileNotFound(let path): "File not found: \(path)"
         case .helpRequested: nil
         case .invalidFileCount: "Provide exactly one input file."
+        case .invalidConfigCommand: "The config command does not accept arguments."
         case .invalidFilesCommand: "Invalid stored-files command."
         case .invalidJSONOutput(let detail): "The completed import did not produce valid JSON: \(detail)"
         case .invalidProvider(let provider): "Invalid LLM provider: \(provider). Use openrouter or apple-foundation."

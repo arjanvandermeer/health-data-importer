@@ -89,11 +89,11 @@ This keeps document extraction, prompt-injection validation, tokenization, detok
 The importer supports provider/model-specific prompt files. Prompt selection order is:
 
 1. `LLM_PROMPT_PATH=/absolute/path/to/prompt.txt`
-2. Bundled or local `Prompts/<provider>-<sanitized-model>.txt`
-3. Bundled or local `Prompts/<provider>.txt`
+2. Bundled `Prompts/<provider>-<sanitized-model>.txt`
+3. Bundled `Prompts/<provider>.txt`
 4. Built-in default prompt
 
-For example, Apple Foundation Models currently uses the compact bundled prompt at `Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt`. OpenRouter uses the built-in strict default unless a matching prompt file or explicit `LLM_PROMPT_PATH` is provided. Apple prompt overrides should describe extraction behavior, not raw JSON syntax, because the Apple provider supplies the output structure through FoundationModels guided generation.
+An unreadable or empty `LLM_PROMPT_PATH` stops the command with a configuration error; it never silently falls back. Local prompt files in the current working directory are not loaded. Use `health-data-importer config` to display the selected prompt source and redacted configuration. Every successful `ProcessedImport` also records the exact prompt source used by its model request. For example, Apple Foundation Models currently uses the compact bundled prompt at `Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt`. OpenRouter uses the built-in strict default unless a matching bundled prompt or explicit `LLM_PROMPT_PATH` is provided. Apple prompt overrides should describe extraction behavior, not raw JSON syntax, because the Apple provider supplies the output structure through FoundationModels guided generation.
 
 `.env` files are ignored by Git.
 

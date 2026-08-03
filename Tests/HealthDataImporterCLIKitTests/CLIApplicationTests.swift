@@ -265,16 +265,85 @@ struct CLIApplicationTests {
         #expect(standardError.contains("Use either --no-archive or --archive-dir"))
     }
 
+    @Test func configPrintsPromptProvenanceWithoutSecrets() async {
+        let secretConfiguration = LLMConfiguration(
+            provider: .appleFoundation,
+            apiKey: "sk-private-api-key",
+            proxyAuthToken: "private-proxy-token",
+            model: "apple-foundation",
+            apiKeySource: "environment:OPENROUTER_API_KEY"
+        )
+        var processCallCount = 0
+        var standardOutput = ""
+        var standardError = ""
+        let application = makeApplication(
+            processImport: { _, _ in
+                processCallCount += 1
+                return Self.processedImport
+            },
+            archiveImport: { processedImport, _, _ in
+                ArchivedImportResult(processedImport: processedImport, storedFile: nil, archiveWarning: nil)
+            },
+            configuration: secretConfiguration,
+            standardOutput: { standardOutput += $0 },
+            standardError: { standardError += $0 }
+        )
+
+        let status = await application.run(arguments: ["health-data-importer", "config"])
+
+        #expect(status == 0)
+        #expect(processCallCount == 0)
+        #expect(standardError.isEmpty)
+        #expect(standardOutput.contains("Provider: apple-foundation"))
+        #expect(standardOutput.contains("Model: apple-foundation"))
+        #expect(standardOutput.contains("API key source: environment:OPENROUTER_API_KEY"))
+        #expect(standardOutput.contains("Proxy auth token configured: true"))
+        #expect(standardOutput.contains("Prompt source: bundled resource: Prompts/apple-foundation.txt"))
+        #expect(!standardOutput.contains("sk-private-api-key"))
+        #expect(!standardOutput.contains("private-proxy-token"))
+    }
+
+    @Test func configRejectsArgumentsBeforeLoadingOrProcessing() async {
+        var configurationLoadCount = 0
+        var processCallCount = 0
+        var standardOutput = ""
+        var standardError = ""
+        let application = CLIApplication(
+            processImport: { _, _ in
+                processCallCount += 1
+                return Self.processedImport
+            },
+            archiveImport: { processedImport, _, _ in
+                ArchivedImportResult(processedImport: processedImport, storedFile: nil, archiveWarning: nil)
+            },
+            loadConfiguration: {
+                configurationLoadCount += 1
+                return Self.configuration
+            },
+            writeStandardOutput: { standardOutput += $0 },
+            writeStandardError: { standardError += $0 }
+        )
+
+        let status = await application.run(arguments: ["health-data-importer", "config", "extra"])
+
+        #expect(status == 1)
+        #expect(configurationLoadCount == 0)
+        #expect(processCallCount == 0)
+        #expect(standardOutput.isEmpty)
+        #expect(standardError.contains("The config command does not accept arguments."))
+    }
+
     private func makeApplication(
         processImport: @escaping CLIApplication.ProcessImport,
         archiveImport: @escaping CLIApplication.ArchiveImport,
+        configuration: LLMConfiguration = Self.configuration,
         standardOutput: @escaping CLIApplication.WriteText,
         standardError: @escaping CLIApplication.WriteText
     ) -> CLIApplication {
         CLIApplication(
             processImport: processImport,
             archiveImport: archiveImport,
-            loadConfiguration: { Self.configuration },
+            loadConfiguration: { configuration },
             writeStandardOutput: standardOutput,
             writeStandardError: standardError
         )

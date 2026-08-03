@@ -17,7 +17,7 @@ extension HealthDataImportPipeline {
                 try PromptInjectionValidator.validate(document: $0, policy: promptInjectionPolicy)
             },
             extractModelResult: { document, configuration, progress in
-                try await LLMClient().extractValidatedAppleHealthData(
+                try await LLMClient().extractValidatedAppleHealthDataResult(
                     from: document,
                     configuration: configuration,
                     progress: progress

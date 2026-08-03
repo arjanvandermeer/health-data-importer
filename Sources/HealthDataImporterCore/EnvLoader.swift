@@ -92,8 +92,8 @@ public enum EnvLoader {
             ?? clean(fileValues[endpointName])
             .flatMap(URL.init(string:))
             ?? fallbackEndpoint
-        let promptOverridePath = clean(processEnvironment[promptOverridePathName])
-            ?? clean(fileValues[promptOverridePathName])
+        let promptOverridePath = processEnvironment[promptOverridePathName]
+            ?? fileValues[promptOverridePathName]
 
         return LLMConfiguration(
             provider: provider,
