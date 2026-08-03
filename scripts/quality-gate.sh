@@ -17,7 +17,7 @@ echo "==> Cloudflare Worker tests"
 npm --prefix Backend/openrouter-worker test
 
 echo "==> OpenRouter PR reviewer tests"
-npm --prefix Tools/openrouter-pr-review test
+npm --prefix "$gate_root/Tools/openrouter-pr-review" test
 
 echo "==> Credential scan"
 bash "$gate_root/scripts/credential-scan.sh"

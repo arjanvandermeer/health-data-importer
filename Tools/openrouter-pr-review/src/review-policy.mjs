@@ -10,7 +10,12 @@ export function reviewedDecisionForSHA(reviews, headSHA) {
   for (const review of reviews) {
     const match = String(review.body ?? "").match(markerPattern);
     if (match?.[1].toLowerCase() === headSHA.toLowerCase()) {
-      return match[2].toUpperCase();
+      const decision = match[2].toUpperCase();
+      const expectedState = decision === "APPROVE" ? "APPROVED" : "CHANGES_REQUESTED";
+      if (review.state && String(review.state).toUpperCase() !== expectedState) {
+        continue;
+      }
+      return decision;
     }
   }
   return null;

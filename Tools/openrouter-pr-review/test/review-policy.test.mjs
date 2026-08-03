@@ -30,6 +30,14 @@ test("review markers deduplicate only the exact head SHA", () => {
   assert.equal(reviewedDecisionForSHA(reviews, "b".repeat(40)), null);
 });
 
+test("dismissed reviews do not prevent a corrected infrastructure rerun", () => {
+  const reviews = [{
+    body: reviewMarker(headSHA, "REQUEST_CHANGES"),
+    state: "DISMISSED",
+  }];
+  assert.equal(reviewedDecisionForSHA(reviews, headSHA), null);
+});
+
 test("deterministic policy rejects a model approval when CI fails", () => {
   const result = determineDecision({
     modelReview: validReview(),
@@ -174,6 +182,8 @@ test("quality gate supports a trusted script validating a separate candidate che
   assert.match(gate, /project_root="\$\{QUALITY_PROJECT_ROOT:-\$gate_root\}"/);
   assert.match(gate, /node "\$gate_root\/scripts\/check-coverage\.mjs"/);
   assert.match(gate, /bash "\$gate_root\/scripts\/credential-scan\.sh"/);
+  assert.match(gate, /npm --prefix "\$gate_root\/Tools\/openrouter-pr-review" test/);
+  assert.doesNotMatch(gate, /npm --prefix Tools\/openrouter-pr-review test/);
 });
 
 test("fresh in-progress labeling prevents premature reopening", () => {
