@@ -28,6 +28,7 @@
 		100000000000000000000015 /* apple-foundation.txt in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* apple-foundation.txt */; };
 		100000000000000000000016 /* AppleFoundationModelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* AppleFoundationModelProvider.swift */; };
 		100000000000000000000017 /* HealthDataImportPipeline+Live.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* HealthDataImportPipeline+Live.swift */; };
+		100000000000000000000018 /* PlatformIdentitySources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000018 /* PlatformIdentitySources.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -54,6 +55,7 @@
 		200000000000000000000015 /* apple-foundation.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "apple-foundation.txt"; path = "../Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt"; sourceTree = SOURCE_ROOT; };
 		200000000000000000000016 /* AppleFoundationModelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppleFoundationModelProvider.swift; path = ../Sources/HealthDataImporterCore/AppleFoundationModelProvider.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000017 /* HealthDataImportPipeline+Live.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HealthDataImportPipeline+Live.swift"; path = "../Sources/HealthDataImporterCore/HealthDataImportPipeline+Live.swift"; sourceTree = SOURCE_ROOT; };
+		200000000000000000000018 /* PlatformIdentitySources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlatformIdentitySources.swift; path = ../Sources/HealthDataImporterCore/PlatformIdentitySources.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -102,6 +104,7 @@
 				20000000000000000000000A /* LLMClient.swift */,
 				20000000000000000000000B /* LocalDateJSONRewriter.swift */,
 				20000000000000000000000C /* PatientIdentityValidation.swift */,
+				200000000000000000000018 /* PlatformIdentitySources.swift */,
 				20000000000000000000000D /* PromptInjectionValidator.swift */,
 				200000000000000000000014 /* PromptResolver.swift */,
 				20000000000000000000000E /* ResourceBundle.swift */,
@@ -212,6 +215,7 @@
 				10000000000000000000000A /* LLMClient.swift in Sources */,
 				10000000000000000000000B /* LocalDateJSONRewriter.swift in Sources */,
 				10000000000000000000000C /* PatientIdentityValidation.swift in Sources */,
+				100000000000000000000018 /* PlatformIdentitySources.swift in Sources */,
 				10000000000000000000000D /* PromptInjectionValidator.swift in Sources */,
 				100000000000000000000014 /* PromptResolver.swift in Sources */,
 				10000000000000000000000E /* ResourceBundle.swift in Sources */,

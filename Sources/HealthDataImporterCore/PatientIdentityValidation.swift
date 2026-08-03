@@ -1,13 +1,5 @@
 import Foundation
 
-#if canImport(Contacts)
-import Contacts
-#endif
-
-#if canImport(HealthKit)
-import HealthKit
-#endif
-
 struct IdentityValidationReport: Encodable {
     let decision: IdentityDecision
     let extractedPatient: ExtractedPatientIdentity
@@ -42,10 +34,71 @@ enum IdentityDecision: String, Encodable {
     case unableToVerify
 }
 
+protocol ActiveUserIdentitySource: Sendable {
+    func read() async -> ActiveUserIdentity
+}
+
+protocol LocalAccountIdentitySource: Sendable {
+    func fullName() async -> String?
+}
+
+protocol ContactsIdentitySource: Sendable {
+    func readIdentity() async -> ContactsIdentityEvidence
+}
+
+protocol HealthKitIdentitySource: Sendable {
+    func readIdentity() async -> HealthKitIdentityEvidence
+}
+
+struct ContactsIdentityEvidence: Sendable {
+    let name: String?
+    let dateOfBirth: String?
+    let status: String
+}
+
+struct HealthKitIdentityEvidence: Sendable {
+    let dateOfBirth: String?
+    let status: String
+}
+
+struct ActiveUserIdentityReader: ActiveUserIdentitySource {
+    private let localAccount: any LocalAccountIdentitySource
+    private let contacts: any ContactsIdentitySource
+    private let healthKit: any HealthKitIdentitySource
+
+    init(
+        localAccount: any LocalAccountIdentitySource = LocalAccountIdentityReader(),
+        contacts: any ContactsIdentitySource = ContactsMeCardReader(),
+        healthKit: any HealthKitIdentitySource = HealthKitDateOfBirthReader()
+    ) {
+        self.localAccount = localAccount
+        self.contacts = contacts
+        self.healthKit = healthKit
+    }
+
+    func read() async -> ActiveUserIdentity {
+        let resolvedAccountName = await localAccount.fullName()
+        let resolvedContacts = await contacts.readIdentity()
+        let resolvedHealthKit = await healthKit.readIdentity()
+
+        return ActiveUserIdentity(
+            localAccountFullName: resolvedAccountName,
+            contactsMeCardName: resolvedContacts.name,
+            contactsMeCardDateOfBirth: resolvedContacts.dateOfBirth,
+            contactsStatus: resolvedContacts.status,
+            healthKitDateOfBirth: resolvedHealthKit.dateOfBirth,
+            healthKitStatus: resolvedHealthKit.status
+        )
+    }
+}
+
 enum PatientIdentityValidator {
-    static func validate(rawLLMResponse: String) async -> IdentityValidationReport {
+    static func validate(
+        rawLLMResponse: String,
+        activeUserSource: any ActiveUserIdentitySource = ActiveUserIdentityReader()
+    ) async -> IdentityValidationReport {
         let extracted = extractedPatient(from: rawLLMResponse)
-        let active = await ActiveUserIdentityReader.read()
+        let active = await activeUserSource.read()
         var checks: [IdentityCheck] = []
         var reasons: [String] = []
 
@@ -183,167 +236,6 @@ enum PatientIdentityValidator {
     }
 }
 
-enum ActiveUserIdentityReader {
-    static func read() async -> ActiveUserIdentity {
-        let accountName = LocalAccountIdentityReader.fullName()
-        let contacts = await ContactsMeCardReader.readName()
-        let healthKit = await HealthKitDateOfBirthReader.readDateOfBirth()
-
-        return ActiveUserIdentity(
-            localAccountFullName: accountName,
-            contactsMeCardName: contacts.name,
-            contactsMeCardDateOfBirth: contacts.dateOfBirth,
-            contactsStatus: contacts.status,
-            healthKitDateOfBirth: healthKit.dateOfBirth,
-            healthKitStatus: healthKit.status
-        )
-    }
-}
-
-enum LocalAccountIdentityReader {
-    static func fullName() -> String? {
-        #if os(macOS)
-        let name = NSFullUserName().trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? nil : name
-        #else
-        return nil
-        #endif
-    }
-}
-
-enum ContactsMeCardReader {
-    static func readName() async -> (name: String?, dateOfBirth: String?, status: String) {
-        #if os(macOS) && canImport(Contacts)
-        let store = CNContactStore()
-
-        do {
-            let granted = try await requestAccess(store: store)
-            guard granted else {
-                return (nil, nil, "Contacts permission was not granted, so My Card identity was skipped.")
-            }
-
-            let keys = [
-                CNContactGivenNameKey,
-                CNContactMiddleNameKey,
-                CNContactFamilyNameKey,
-                CNContactNicknameKey,
-                CNContactOrganizationNameKey,
-                CNContactBirthdayKey
-            ] as [CNKeyDescriptor]
-
-            let contact = try store.unifiedMeContactWithKeys(toFetch: keys)
-            let birthday = isoDate(from: contact.birthday)
-            let name = [
-                contact.givenName,
-                contact.middleName,
-                contact.familyName
-            ]
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
-
-            if !name.isEmpty {
-                return (name, birthday, birthday == nil ? "Read Contacts My Card name." : "Read Contacts My Card name and birthday.")
-            }
-
-            let nickname = contact.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !nickname.isEmpty {
-                return (nickname, birthday, birthday == nil ? "Read Contacts My Card nickname." : "Read Contacts My Card nickname and birthday.")
-            }
-
-            let organization = contact.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !organization.isEmpty {
-                return (organization, birthday, birthday == nil ? "Contacts My Card had only an organization name." : "Contacts My Card had only an organization name and birthday.")
-            }
-
-            return (nil, birthday, birthday == nil ? "Contacts My Card exists but contains no usable person name or birthday." : "Contacts My Card birthday was available.")
-        } catch {
-            return (nil, nil, friendlyContactsStatus(for: error))
-        }
-        #elseif canImport(Contacts)
-        return (nil, nil, "Contacts My Card lookup is not available on this platform, so Contacts identity was skipped.")
-        #else
-        return (nil, nil, "Contacts framework is not available for this build target.")
-        #endif
-    }
-
-    #if canImport(Contacts)
-    private static func isoDate(from components: DateComponents?) -> String? {
-        guard let components,
-              let month = components.month,
-              let day = components.day
-        else {
-            return nil
-        }
-
-        guard let year = components.year else {
-            return String(format: "--%02d-%02d", month, day)
-        }
-
-        return String(format: "%04d-%02d-%02d", year, month, day)
-    }
-
-    private static func friendlyContactsStatus(for error: Error) -> String {
-        let nsError = error as NSError
-
-        if nsError.domain == CNErrorDomain {
-            switch CNError.Code(rawValue: nsError.code) {
-            case .authorizationDenied:
-                return "Contacts permission is denied, so My Card identity was skipped."
-            case .recordDoesNotExist:
-                return "Contacts My Card was not found."
-            default:
-                break
-            }
-        }
-
-        return "Contacts My Card could not be read, so that identity source was skipped."
-    }
-
-    private static func requestAccess(store: CNContactStore) async throws -> Bool {
-        try await withCheckedThrowingContinuation { continuation in
-            store.requestAccess(for: .contacts) { granted, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: granted)
-                }
-            }
-        }
-    }
-    #endif
-}
-
-enum HealthKitDateOfBirthReader {
-    static func readDateOfBirth() async -> (dateOfBirth: String?, status: String) {
-        #if canImport(HealthKit)
-        guard HKHealthStore.isHealthDataAvailable() else {
-            return (nil, "HealthKit data is not available on this device.")
-        }
-
-        guard let dateOfBirthType = HKObjectType.characteristicType(forIdentifier: .dateOfBirth) else {
-            return (nil, "HealthKit date of birth characteristic type is unavailable.")
-        }
-
-        let healthStore = HKHealthStore()
-
-        do {
-            try await healthStore.requestAuthorization(toShare: [], read: [dateOfBirthType])
-            let components = try healthStore.dateOfBirthComponents()
-            guard let year = components.year, let month = components.month, let day = components.day else {
-                return (nil, "HealthKit returned incomplete date of birth components.")
-            }
-
-            return (String(format: "%04d-%02d-%02d", year, month, day), "Read HealthKit date of birth.")
-        } catch {
-            return (nil, "Could not read HealthKit date of birth: \(error.localizedDescription)")
-        }
-        #else
-        return (nil, "HealthKit framework is not available for this build target.")
-        #endif
-    }
-}
-
 struct NameMatcher {
     private let aliasGroups: [[String]]
 
@@ -360,6 +252,13 @@ struct NameMatcher {
         }
 
         if leftTokens == rightTokens {
+            return true
+        }
+
+        if leftTokens.count > 1,
+           rightTokens.count > 1,
+           leftTokens.last == rightTokens.first,
+           rightTokens.last.map({ namesEquivalent(leftTokens[0], $0) }) == true {
             return true
         }
 
@@ -434,6 +333,7 @@ enum DateParser {
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = TimeZone(secondsFromGMT: 0)
             formatter.dateFormat = format
+            formatter.isLenient = false
 
             if let date = formatter.date(from: trimmed) {
                 let output = DateFormatter()
