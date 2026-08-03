@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+gate_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+project_root="${QUALITY_PROJECT_ROOT:-$gate_root}"
 cd "$project_root"
 
 echo "==> Swift warnings"
@@ -10,13 +11,16 @@ swift build -Xswiftc -warnings-as-errors
 echo "==> Swift tests and coverage"
 swift test --enable-code-coverage
 coverage_path="$(swift test --show-codecov-path)"
-node scripts/check-coverage.mjs "$coverage_path"
+node "$gate_root/scripts/check-coverage.mjs" "$coverage_path"
 
 echo "==> Cloudflare Worker tests"
 npm --prefix Backend/openrouter-worker test
 
+echo "==> OpenRouter PR reviewer tests"
+npm --prefix Tools/openrouter-pr-review test
+
 echo "==> Credential scan"
-bash scripts/credential-scan.sh
+bash "$gate_root/scripts/credential-scan.sh"
 
 echo "==> Diff hygiene"
 git diff --check

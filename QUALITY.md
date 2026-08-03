@@ -9,8 +9,9 @@ Run:
 ```
 
 It treats warnings as errors, runs the Swift suite with coverage, enforces
-coverage thresholds, runs Worker tests, scans tracked files for credentials,
-checks diff whitespace, and builds the unsigned iOS simulator target.
+coverage thresholds, runs Worker and OpenRouter PR reviewer tests, scans tracked
+files for credentials, checks diff whitespace, and builds the unsigned iOS
+simulator target.
 
 Set `QUALITY_SKIP_IOS=1` only when Xcode is unavailable. Any handoff must report
 that the iOS check was skipped.
@@ -63,6 +64,9 @@ up as those gaps are closed.
 ## Pull-request and release procedure
 
 Configure the `main` branch to require the **Quality gate / quality** status.
+The separate **OpenRouter PR review** workflow can submit an automated formal
+review after its isolated quality run succeeds. Its setup and security model are
+documented in [`Docs/OPENROUTER_PR_REVIEW.md`](Docs/OPENROUTER_PR_REVIEW.md).
 Before a release:
 
 1. Run the local quality gate.

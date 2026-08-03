@@ -189,6 +189,14 @@ hygiene, warnings-as-errors, and an unsigned iOS simulator build. See
 [`QUALITY.md`](QUALITY.md) for metrics, CI, mutation testing, live-model canaries,
 and release procedures.
 
+## Automated pull request review
+
+The repository includes a GitHub-native reviewer that runs the quality gate and
+uses a configurable OpenRouter endpoint to review every new PR head. It does not
+require a locally running Codex agent and it never merges or edits PR branches.
+See [`Docs/OPENROUTER_PR_REVIEW.md`](Docs/OPENROUTER_PR_REVIEW.md) for repository
+settings, secrets, model routing, trust boundaries, and privacy limitations.
+
 There is also an opt-in live OpenRouter regression test for the full sample-PDF pipeline. It does not call the model unless explicitly enabled:
 
 ```bash
