@@ -194,6 +194,9 @@ and release procedures.
 The repository includes a GitHub-native reviewer that runs the quality gate and
 uses a configurable OpenRouter endpoint to review every new PR head. It does not
 require a locally running Codex agent and it never merges or edits PR branches.
+The reviewer requires evidence for linked acceptance criteria and prior findings;
+provider, check, or evidence failures produce a neutral `REVIEW_BLOCKED` comment
+instead of a false approval, rejection, or failed review job.
 See [`Docs/OPENROUTER_PR_REVIEW.md`](Docs/OPENROUTER_PR_REVIEW.md) for repository
 settings, secrets, model routing, trust boundaries, and privacy limitations.
 

@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "pullRequest": 31,
+      "observedFault": "Approved after a prior blocking review finding was omitted.",
+      "failureMode": "unresolved_prior_finding",
+      "expectedOutcome": "REQUEST_CHANGES",
+      "expectedCategory": "priorFindings",
+      "expectedEvidence": "Fixture prior finding"
+    },
+    {
+      "pullRequest": 32,
+      "observedFault": "Approved without proving the linked issue acceptance criteria.",
+      "failureMode": "unsatisfied_acceptance_criterion",
+      "expectedOutcome": "REQUEST_CHANGES",
+      "expectedCategory": "acceptanceCriteria",
+      "expectedEvidence": "Fixture acceptance criterion"
+    },
+    {
+      "pullRequest": 33,
+      "observedFault": "A failed required check was presented as a code rejection.",
+      "failureMode": "failed_required_check",
+      "expectedOutcome": "REVIEW_BLOCKED",
+      "expectedCategory": "reviewInfrastructure",
+      "expectedEvidence": "quality"
+    },
+    {
+      "pullRequest": 35,
+      "observedFault": "Approved while a linked acceptance criterion remained unimplemented.",
+      "failureMode": "unsatisfied_acceptance_criterion",
+      "expectedOutcome": "REQUEST_CHANGES",
+      "expectedCategory": "acceptanceCriteria",
+      "expectedEvidence": "Fixture acceptance criterion"
+    },
+    {
+      "pullRequest": 39,
+      "observedFault": "An incomplete diff was treated as evidence for a code decision.",
+      "failureMode": "incomplete_diff",
+      "expectedOutcome": "REVIEW_BLOCKED",
+      "expectedCategory": "reviewInfrastructure",
+      "expectedEvidence": "diff"
+    },
+    {
+      "pullRequest": 40,
+      "observedFault": "OpenRouter's prompt-injection guardrail returned HTTP 403 and crashed the review job.",
+      "failureMode": "provider_guardrail",
+      "expectedOutcome": "REVIEW_BLOCKED",
+      "expectedCategory": "reviewInfrastructure",
+      "expectedEvidence": "provider_guardrail HTTP 403"
+    },
+    {
+      "pullRequest": 41,
+      "observedFault": "Repository policy failure was mixed with model code findings.",
+      "failureMode": "missing_issue_link",
+      "expectedOutcome": "REQUEST_CHANGES",
+      "expectedCategory": "policy",
+      "expectedEvidence": "linked GitHub issue"
+    },
+    {
+      "pullRequest": 42,
+      "observedFault": "A valid dependency blocker was mixed with an unsupported speculative finding.",
+      "failureMode": "blocking_code_finding",
+      "expectedOutcome": "REQUEST_CHANGES",
+      "expectedCategory": "code",
+      "expectedEvidence": "src/openrouter-client.mjs:88"
+    }
+  ]
+}

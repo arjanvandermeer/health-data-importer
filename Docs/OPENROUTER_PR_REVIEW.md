@@ -3,8 +3,11 @@
 The `OpenRouter PR review` GitHub Actions workflow reviews every new or updated
 pull request head without requiring a locally running Codex agent. GitHub runs
 the repository quality gate, sends review evidence to a configured OpenRouter
-chat-completions endpoint, and submits either an `APPROVE` or
-`REQUEST_CHANGES` pull request review.
+chat-completions endpoint, and produces one of three outcomes:
+
+- `APPROVE` when the code, issue checklist, prior findings, and checks are clear.
+- `REQUEST_CHANGES` for evidence-based code, acceptance-criterion, or policy blockers.
+- `REVIEW_BLOCKED` when checks, review evidence, configuration, or the provider prevent a trustworthy review. This is a neutral comment, not a formal code-review decision.
 
 The workflow never merges a pull request and never writes to its branch. A
 maintainer or separate merge automation remains responsible for merging.
@@ -47,17 +50,23 @@ file, workflow variable, pull request, issue, or Actions log.
 - A separate privileged job checks out only the default branch. It fetches the
   PR diff through GitHub's API, calls OpenRouter, applies deterministic policy,
   and submits the review for the exact head SHA.
-- A SHA marker prevents repeat reviews of an unchanged head. A 15-minute
+- The reviewer parses each linked issue's acceptance criteria and requires
+  precise implementation and regression-test evidence for every item. It also
+  carries forward unresolved change requests and explicitly headed review
+  findings from PR and linked-issue comments.
+- A SHA marker prevents repeat automatic reviews of an unchanged head. A 15-minute
   scheduler recovers events missed while Actions was unavailable. Dismissed
-  reviews no longer count as completed markers, allowing a maintainer to retry
-  a review invalidated by an infrastructure failure.
+  formal reviews no longer count as completed markers. A blocked head is not
+  retried every 15 minutes, but a maintainer can retry it with manual dispatch.
 - A daily scheduler examines in-progress issues. Work with no meaningful
   activity for more than seven days and no related PR is returned to open.
 
-The deterministic layer requests changes when the trusted quality job fails,
-the PR has no explicit linked issue, the diff is truncated, the model requests
-changes, or the model reports a blocking finding. The head SHA is fetched again
-before submission so a review cannot be attached to newer, unseen code.
+The deterministic layer separates evidence into review-infrastructure,
+traceability-policy, acceptance-criterion, prior-finding, and code categories.
+Failed or timed-out checks and incomplete diffs produce `REVIEW_BLOCKED`. A
+missing linked issue produces a policy-only `REQUEST_CHANGES`. Model findings
+must cite an exact changed file and line. The head SHA is fetched again before
+submission so a review cannot be attached to newer, unseen code.
 
 ## Security and privacy
 
@@ -67,7 +76,7 @@ OpenRouter. Do not enable this workflow for source code that may not be shared
 under the repository's privacy and data-processing policy. Review OpenRouter's
 provider and data-retention settings before use.
 
-PR content is treated as untrusted input and the prompt explicitly rejects
+PR content is bounded and treated as untrusted input, and the prompt explicitly rejects
 instructions embedded in code, comments, filenames, logs, or issue text. This
 reduces prompt-injection risk but cannot prove that a model is correct or
 immune to manipulation. Branch protection, human review for sensitive changes,
@@ -84,11 +93,16 @@ The workflow starts automatically after setup. To rerun it manually, open
 **Actions > OpenRouter PR review > Run workflow** and enter the PR number. A new
 commit creates a new head SHA and therefore a new review.
 
-The review body records the exact SHA, final decision, routed model, preflight
-result, findings, and deterministic blockers. Linked issues receive a comment
-with the decision and review URL; they stay open until the PR is merged.
+The review body records the exact SHA, outcome, routed model when available,
+preflight result, acceptance-criterion evidence, prior-finding resolutions, and
+categorized blockers. Linked issues receive a comment only for formal
+`APPROVE` or `REQUEST_CHANGES` decisions; they stay open until the PR is merged.
 
 If no review appears, check that the workflow exists on the default branch, the
 secret is present, Actions approvals are enabled, and the workflow run has not
-been blocked by an environment or organization policy. OpenRouter failures are
-reported as failed workflow runs and do not produce a false approval.
+been blocked by an environment or organization policy. Missing OpenRouter
+configuration, network failures, malformed model output, and provider or
+prompt-injection guardrail refusals produce neutral `REVIEW_BLOCKED` comments.
+They no longer crash the job or masquerade as approval/rejection. Use manual
+workflow dispatch after correcting the failure; security-focused diffs that a
+provider still refuses require human review.
