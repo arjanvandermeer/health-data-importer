@@ -6,6 +6,7 @@ struct ImportHomeView: View {
     @State private var isProcessing = false
     @State private var result: ImportResult?
     @State private var errorMessage: String?
+    @State private var storedFiles: [StoredImportedFile] = []
 
     private let configuration: LLMConfiguration = {
         let loadedConfiguration = EnvLoader.loadLLMConfiguration(sourceFilePath: #filePath)
@@ -30,6 +31,17 @@ struct ImportHomeView: View {
                 .controlSize(.large)
                 .disabled(isProcessing)
 
+                if !storedFiles.isEmpty {
+                    NavigationLink {
+                        StoredFilesView(files: $storedFiles)
+                    } label: {
+                        Label("Imported Files (\(storedFiles.count))", systemImage: "icloud.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                }
+
                 if isProcessing {
                     ProgressView("Processing document...")
                 }
@@ -43,8 +55,9 @@ struct ImportHomeView: View {
             }
             .padding()
             .navigationTitle("Health Importer")
+            .task { refreshStoredFiles() }
             .navigationDestination(item: $result) { result in
-                ResultView(resultText: result.text)
+                ResultView(resultText: result.text, archiveWarning: result.archiveWarning)
             }
             .fileImporter(
                 isPresented: $isFilePickerPresented,
@@ -96,12 +109,17 @@ struct ImportHomeView: View {
             }
 
             do {
-                let output = try await HealthDataImporterEngine.processFile(
+                let processed = try await HealthDataImporterEngine.processImport(
                     at: url,
                     configuration: configuration
                 )
+                let archived = ImportArchiveCoordinator.archive(processed, originalFileURL: url)
                 await MainActor.run {
-                    result = ImportResult(text: output)
+                    result = ImportResult(
+                        text: archived.processedImport.output,
+                        archiveWarning: archived.archiveWarning
+                    )
+                    refreshStoredFiles()
                     isProcessing = false
                 }
             } catch {
@@ -112,25 +130,95 @@ struct ImportHomeView: View {
             }
         }
     }
+
+    private func refreshStoredFiles() {
+        do {
+            let listing = try ImportedFileStore().scan()
+            storedFiles = listing.files
+            errorMessage = listing.issues.isEmpty
+                ? nil
+                : listing.issues.map(\.message).joined(separator: "\n")
+        } catch ImportedFileStoreError.iCloudUnavailable {
+            storedFiles = []
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
 }
 
 struct ImportResult: Hashable, Identifiable {
     let id = UUID()
     let text: String
+    let archiveWarning: String?
 }
 
 struct ResultView: View {
     let resultText: String
+    let archiveWarning: String?
 
     var body: some View {
         ScrollView {
-            Text(resultText)
-                .font(.system(.footnote, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
+            VStack(alignment: .leading, spacing: 16) {
+                if let archiveWarning {
+                    Label(archiveWarning, systemImage: "exclamationmark.icloud")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
+
+                Text(resultText)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
         }
         .navigationTitle("Extracted Data")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct StoredFilesView: View {
+    @Binding var files: [StoredImportedFile]
+    @State private var errorMessage: String?
+
+    var body: some View {
+        List {
+            if let errorMessage {
+                Text(errorMessage).foregroundStyle(.red)
+            }
+            ForEach(files) { file in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(file.fileName).font(.headline)
+                    LabeledContent("Document date", value: file.documentDate ?? "Not found")
+                    LabeledContent("Uploaded", value: file.uploadedAt.formatted(date: .abbreviated, time: .shortened))
+                    if let url = try? ImportedFileStore().fileURL(for: file.id) {
+                        ShareLink(item: url) {
+                            Label("Open or Share File", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .onDelete(perform: delete)
+        }
+        .navigationTitle("Imported Files")
+        .overlay {
+            if files.isEmpty {
+                ContentUnavailableView("No Imported Files", systemImage: "doc")
+            }
+        }
+    }
+
+    private func delete(at offsets: IndexSet) {
+        do {
+            let store = try ImportedFileStore()
+            for index in offsets {
+                try store.delete(id: files[index].id)
+            }
+            files.remove(atOffsets: offsets)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }

@@ -5,26 +5,66 @@ import HealthDataImporterCore
 struct HealthDataImporterCLI {
     static func main() async {
         do {
-            let options = try CLIOptions.parse(CommandLine.arguments)
-            let loadedConfiguration = EnvLoader.loadLLMConfiguration()
-            let configuration = try options.resolvedConfiguration(defaults: loadedConfiguration)
-            let output = try await HealthDataImporterEngine.processFile(
-                at: options.fileURL,
-                configuration: configuration
-            )
-
-            print(output)
+            let command = try CLICommand.parse(CommandLine.arguments)
+            switch command {
+            case .importFile(let options):
+                let defaults = EnvLoader.loadLLMConfiguration()
+                let processed = try await HealthDataImporterEngine.processImport(
+                    at: options.fileURL,
+                    configuration: try options.resolvedConfiguration(defaults: defaults)
+                )
+                print(processed.output)
+                let archived = ImportArchiveCoordinator.archive(processed, originalFileURL: options.fileURL)
+                if let stored = archived.storedFile {
+                    writeError("Stored original in iCloud with ID \(stored.id.uuidString).")
+                } else if let warning = archived.archiveWarning {
+                    writeError("Warning: \(warning)")
+                }
+            case .listFiles:
+                try printStoredFiles(ImportedFileStore().scan())
+            case .retrieve(let id, let destination):
+                let url = try ImportedFileStore().retrieve(id: id, to: destination)
+                print(url.path)
+            case .delete(let id):
+                try ImportedFileStore().delete(id: id)
+                print("Deleted \(id.uuidString).")
+            }
         } catch CLIError.helpRequested {
-            print(CLIOptions.usage)
+            print(CLICommand.usage)
         } catch let error as CLIError {
-            writeError(error.localizedDescription)
-            writeError("")
-            writeError(CLIOptions.usage)
-            Foundation.exit(1)
+            fail(error.localizedDescription, includeUsage: true)
         } catch {
-            writeError(error.localizedDescription)
-            Foundation.exit(1)
+            fail(error.localizedDescription, includeUsage: false)
         }
+    }
+
+    private static func printStoredFiles(_ listing: ImportedFileListing) throws {
+        guard !listing.files.isEmpty else {
+            print("No stored files.")
+            printArchiveIssues(listing.issues)
+            return
+        }
+        let formatter = ISO8601DateFormatter()
+        print("ID\tDOCUMENT DATE\tUPLOADED AT\tFILE NAME")
+        for file in listing.files {
+            print("\(file.id.uuidString)\t\(file.documentDate ?? "-")\t\(formatter.string(from: file.uploadedAt))\t\(file.fileName)")
+        }
+        printArchiveIssues(listing.issues)
+    }
+
+    private static func printArchiveIssues(_ issues: [ImportedFileStoreIssue]) {
+        for issue in issues {
+            writeError("Warning: \(issue.metadataFileName): \(issue.message)")
+        }
+    }
+
+    private static func fail(_ message: String, includeUsage: Bool) -> Never {
+        writeError(message)
+        if includeUsage {
+            writeError("")
+            writeError(CLICommand.usage)
+        }
+        Foundation.exit(1)
     }
 
     private static func writeError(_ message: String) {
@@ -34,58 +74,78 @@ struct HealthDataImporterCLI {
     }
 }
 
+enum CLICommand {
+    case importFile(CLIOptions)
+    case listFiles
+    case retrieve(UUID, URL)
+    case delete(UUID)
+
+    static let usage = """
+    Usage:
+      health-data-importer [--model openrouter/model] <file>
+      health-data-importer files list
+      health-data-importer files retrieve <id> [destination]
+      health-data-importer files delete <id>
+
+    A successful import stores the original file and its metadata in iCloud Drive.
+    Set HEALTH_DATA_IMPORTER_ARCHIVE_DIR to override the archive location.
+    """
+
+    static func parse(_ arguments: [String]) throws -> CLICommand {
+        let values = Array(arguments.dropFirst())
+        if values.first == "files" {
+            return try parseFilesCommand(Array(values.dropFirst()))
+        }
+        return .importFile(try CLIOptions.parse(values))
+    }
+
+    private static func parseFilesCommand(_ arguments: [String]) throws -> CLICommand {
+        guard let action = arguments.first else { throw CLIError.invalidFilesCommand }
+        switch action {
+        case "list" where arguments.count == 1:
+            return .listFiles
+        case "retrieve" where arguments.count == 2 || arguments.count == 3:
+            let id = try parseID(arguments[1])
+            let destination = arguments.count == 3
+                ? URL(fileURLWithPath: arguments[2]).standardizedFileURL
+                : URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            return .retrieve(id, destination)
+        case "delete" where arguments.count == 2:
+            return .delete(try parseID(arguments[1]))
+        default:
+            throw CLIError.invalidFilesCommand
+        }
+    }
+
+    private static func parseID(_ value: String) throws -> UUID {
+        guard let id = UUID(uuidString: value) else { throw CLIError.invalidStoredFileID(value) }
+        return id
+    }
+}
+
 struct CLIOptions {
     let fileURL: URL
     let model: String?
     let apiKey: String?
 
-    static let usage = """
-    Usage:
-      health-data-importer [--model openrouter/model] <file>
-
-    Supported files:
-      PDF, HTML, DOC, DOCX, RTF, ODT, XLSX, PPTX
-
-    Credentials:
-      Set OPENROUTER_API_KEY in the environment or in a local .env file.
-
-    Output:
-      Infers the document's primary report/encounter date and prints Apple Health JSON for that date to stdout.
-      This tool does not write to Apple Health.
-    """
-
     static func parse(_ arguments: [String]) throws -> CLIOptions {
         var model: String?
         var apiKey: String?
         var files: [String] = []
-        var iterator = arguments.dropFirst().makeIterator()
-
+        var iterator = arguments.makeIterator()
         while let argument = iterator.next() {
             switch argument {
-            case "-h", "--help":
-                throw CLIError.helpRequested
-            case "--model":
-                model = try requiredValue(after: argument, from: &iterator)
-            case "--api-key":
-                apiKey = try requiredValue(after: argument, from: &iterator)
+            case "-h", "--help": throw CLIError.helpRequested
+            case "--model": model = try requiredValue(after: argument, from: &iterator)
+            case "--api-key": apiKey = try requiredValue(after: argument, from: &iterator)
             default:
-                if argument.hasPrefix("-") {
-                    throw CLIError.unknownArgument(argument)
-                }
-
+                if argument.hasPrefix("-") { throw CLIError.unknownArgument(argument) }
                 files.append(argument)
             }
         }
-
-        guard files.count == 1, let file = files.first else {
-            throw CLIError.invalidFileCount
-        }
-
+        guard files.count == 1, let file = files.first else { throw CLIError.invalidFileCount }
         let url = URL(fileURLWithPath: file).standardizedFileURL
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw CLIError.fileNotFound(file)
-        }
-
+        guard FileManager.default.fileExists(atPath: url.path) else { throw CLIError.fileNotFound(file) }
         return CLIOptions(fileURL: url, model: model, apiKey: apiKey)
     }
 
@@ -95,48 +155,35 @@ struct CLIOptions {
             model: model ?? defaults.model,
             apiKeySource: apiKey == nil ? defaults.apiKeySource : "argument"
         )
-
         guard !resolved.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw CLIError.missingAPIKey
         }
-
         return resolved
     }
 
     private static func requiredValue(
         after argument: String,
-        from iterator: inout IndexingIterator<ArraySlice<String>>
+        from iterator: inout IndexingIterator<[String]>
     ) throws -> String {
-        guard let value = iterator.next(), !value.hasPrefix("-") else {
-            throw CLIError.missingValue(argument)
-        }
-
+        guard let value = iterator.next(), !value.hasPrefix("-") else { throw CLIError.missingValue(argument) }
         return value
     }
 }
 
 enum CLIError: LocalizedError {
-    case fileNotFound(String)
-    case helpRequested
-    case invalidFileCount
-    case missingAPIKey
-    case missingValue(String)
-    case unknownArgument(String)
+    case fileNotFound(String), helpRequested, invalidFileCount, invalidFilesCommand
+    case invalidStoredFileID(String), missingAPIKey, missingValue(String), unknownArgument(String)
 
     var errorDescription: String? {
         switch self {
-        case .fileNotFound(let path):
-            return "File not found: \(path)"
-        case .helpRequested:
-            return nil
-        case .invalidFileCount:
-            return "Provide exactly one input file."
-        case .missingAPIKey:
-            return "Missing OPENROUTER_API_KEY. Set it in the environment or a local .env file."
-        case .missingValue(let argument):
-            return "Missing value after \(argument)."
-        case .unknownArgument(let argument):
-            return "Unknown argument: \(argument)"
+        case .fileNotFound(let path): "File not found: \(path)"
+        case .helpRequested: nil
+        case .invalidFileCount: "Provide exactly one input file."
+        case .invalidFilesCommand: "Invalid stored-files command."
+        case .invalidStoredFileID(let id): "Invalid stored file ID: \(id)"
+        case .missingAPIKey: "Missing OPENROUTER_API_KEY. Set it in the environment or a local .env file."
+        case .missingValue(let argument): "Missing value after \(argument)."
+        case .unknownArgument(let argument): "Unknown argument: \(argument)"
         }
     }
 }
