@@ -4,73 +4,121 @@ import HealthDataImporterCore
 @main
 struct HealthDataImporterCLI {
     static func main() async {
-        do {
-            let command = try CLICommand.parse(CommandLine.arguments)
-            switch command {
-            case .importFile(let options):
-                let defaults = EnvLoader.loadLLMConfiguration()
-                let processed = try await HealthDataImporterEngine.processImport(
-                    at: options.fileURL,
-                    configuration: try options.resolvedConfiguration(defaults: defaults)
-                )
-                print(processed.output)
-                let archived = ImportArchiveCoordinator.archive(processed, originalFileURL: options.fileURL)
-                if let stored = archived.storedFile {
-                    writeError("Stored original in iCloud with ID \(stored.id.uuidString).")
-                } else if let warning = archived.archiveWarning {
-                    writeError("Warning: \(warning)")
-                }
-            case .listFiles:
-                try printStoredFiles(ImportedFileStore().scan())
-            case .retrieve(let id, let destination):
-                let url = try ImportedFileStore().retrieve(id: id, to: destination)
-                print(url.path)
-            case .delete(let id):
-                try ImportedFileStore().delete(id: id)
-                print("Deleted \(id.uuidString).")
-            }
-        } catch CLIError.helpRequested {
-            print(CLICommand.usage)
-        } catch let error as CLIError {
-            fail(error.localizedDescription, includeUsage: true)
-        } catch {
-            fail(error.localizedDescription, includeUsage: false)
+        let result = await CLICommandRunner.live.run(arguments: CommandLine.arguments)
+        write(result.stdout, to: .standardOutput)
+        write(result.stderr, to: .standardError)
+        if result.exitCode != 0 {
+            Foundation.exit(result.exitCode)
         }
     }
 
-    private static func printStoredFiles(_ listing: ImportedFileListing) throws {
-        guard !listing.files.isEmpty else {
-            print("No stored files.")
-            printArchiveIssues(listing.issues)
+    private static func write(_ value: String, to handle: FileHandle) {
+        guard !value.isEmpty, let data = value.data(using: .utf8) else {
             return
         }
+        handle.write(data)
+    }
+}
+
+struct CLIExecutionResult: Sendable {
+    let stdout: String
+    let stderr: String
+    let exitCode: Int32
+}
+
+struct CLICommandDependencies: Sendable {
+    let loadConfiguration: @Sendable () -> LLMConfiguration
+    let processImport: @Sendable (URL, LLMConfiguration) async throws -> ProcessedImport
+    let archiveImport: @Sendable (ProcessedImport, URL) -> ArchivedImportResult
+    let scanFiles: @Sendable () throws -> ImportedFileListing
+    let retrieveFile: @Sendable (UUID, URL) throws -> URL
+    let deleteFile: @Sendable (UUID) throws -> Void
+
+    static let live = CLICommandDependencies(
+        loadConfiguration: { EnvLoader.loadLLMConfiguration() },
+        processImport: { try await HealthDataImporterEngine.processImport(at: $0, configuration: $1) },
+        archiveImport: { ImportArchiveCoordinator.archive($0, originalFileURL: $1) },
+        scanFiles: { try ImportedFileStore().scan() },
+        retrieveFile: { try ImportedFileStore().retrieve(id: $0, to: $1) },
+        deleteFile: { try ImportedFileStore().delete(id: $0) }
+    )
+}
+
+struct CLICommandRunner: Sendable {
+    let dependencies: CLICommandDependencies
+
+    static let live = CLICommandRunner(dependencies: .live)
+
+    func run(arguments: [String]) async -> CLIExecutionResult {
+        do {
+            let command = try CLICommand.parse(arguments)
+            switch command {
+            case .importFile(let options):
+                let configuration = try options.resolvedConfiguration(
+                    defaults: dependencies.loadConfiguration()
+                )
+                let processed = try await dependencies.processImport(options.fileURL, configuration)
+                let archived = dependencies.archiveImport(processed, options.fileURL)
+                var stderr = ""
+                if let stored = archived.storedFile {
+                    stderr = line("Stored original in iCloud with ID \(stored.id.uuidString).")
+                } else if let warning = archived.archiveWarning {
+                    stderr = line("Warning: \(warning)")
+                }
+                return CLIExecutionResult(stdout: line(processed.output), stderr: stderr, exitCode: 0)
+            case .listFiles:
+                let output = formatStoredFiles(try dependencies.scanFiles())
+                return CLIExecutionResult(stdout: output.stdout, stderr: output.stderr, exitCode: 0)
+            case .retrieve(let id, let destination):
+                let url = try dependencies.retrieveFile(id, destination)
+                return CLIExecutionResult(stdout: line(url.path), stderr: "", exitCode: 0)
+            case .delete(let id):
+                try dependencies.deleteFile(id)
+                return CLIExecutionResult(stdout: line("Deleted \(id.uuidString)."), stderr: "", exitCode: 0)
+            }
+        } catch CLIError.helpRequested {
+            return CLIExecutionResult(stdout: line(CLICommand.usage), stderr: "", exitCode: 0)
+        } catch let error as CLIError {
+            return CLIExecutionResult(
+                stdout: "",
+                stderr: line(error.localizedDescription) + line("") + line(CLICommand.usage),
+                exitCode: 1
+            )
+        } catch {
+            return CLIExecutionResult(stdout: "", stderr: line(error.localizedDescription), exitCode: 1)
+        }
+    }
+
+    private func formatStoredFiles(_ listing: ImportedFileListing) -> (stdout: String, stderr: String) {
+        guard !listing.files.isEmpty else {
+            return (line("No stored files."), formatArchiveIssues(listing.issues))
+        }
         let formatter = ISO8601DateFormatter()
-        print("ID\tDOCUMENT DATE\tUPLOADED AT\tFILE NAME")
+        var stdout = line("ID\tDOCUMENT DATE\tUPLOADED AT\tFILE NAME")
         for file in listing.files {
-            print("\(file.id.uuidString)\t\(file.documentDate ?? "-")\t\(formatter.string(from: file.uploadedAt))\t\(file.fileName)")
+            stdout += line(
+                "\(file.id.uuidString)\t\(file.documentDate ?? "-")\t\(formatter.string(from: file.uploadedAt))\t\(escapedField(file.fileName))"
+            )
         }
-        printArchiveIssues(listing.issues)
+        return (stdout, formatArchiveIssues(listing.issues))
     }
 
-    private static func printArchiveIssues(_ issues: [ImportedFileStoreIssue]) {
-        for issue in issues {
-            writeError("Warning: \(issue.metadataFileName): \(issue.message)")
-        }
+    private func formatArchiveIssues(_ issues: [ImportedFileStoreIssue]) -> String {
+        issues.map {
+            line("Warning: \(escapedField($0.metadataFileName)): \(escapedField($0.message))")
+        }.joined()
     }
 
-    private static func fail(_ message: String, includeUsage: Bool) -> Never {
-        writeError(message)
-        if includeUsage {
-            writeError("")
-            writeError(CLICommand.usage)
-        }
-        Foundation.exit(1)
+    private func escapedField(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\t", with: "\\t")
+            .replacingOccurrences(of: "\r", with: "\\r")
+            .replacingOccurrences(of: "\n", with: "\\n")
     }
 
-    private static func writeError(_ message: String) {
-        if let data = (message + "\n").data(using: .utf8) {
-            FileHandle.standardError.write(data)
-        }
+    private func line(_ value: String) -> String {
+        value + "\n"
     }
 }
 

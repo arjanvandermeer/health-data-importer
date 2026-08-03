@@ -24,6 +24,7 @@ const criticalMinimums = new Map([
   ["DocumentReader.swift", 80],
   ["LLMClient.swift", 80],
   ["PatientIdentityValidation.swift", 80],
+  ["CLI.swift", 80],
 ]);
 
 const failures = [];

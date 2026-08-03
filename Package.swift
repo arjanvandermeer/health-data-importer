@@ -32,7 +32,7 @@ let package = Package(
         ),
         .testTarget(
             name: "HealthDataImporterTests",
-            dependencies: ["HealthDataImporterCore"]
+            dependencies: ["HealthDataImporterCore", "HealthDataImporter"]
         ),
     ]
 )

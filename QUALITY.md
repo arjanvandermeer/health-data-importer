@@ -28,6 +28,7 @@ that the iOS check was skipped.
 | `DocumentReader.swift` line coverage | 80% |
 | `LLMClient.swift` line coverage | 80% |
 | `PatientIdentityValidation.swift` line coverage | 80% |
+| `CLI.swift` line coverage | 80% |
 | Compiler warnings | 0 |
 | Credential findings | 0 |
 | Worker tests | 100% passing |
