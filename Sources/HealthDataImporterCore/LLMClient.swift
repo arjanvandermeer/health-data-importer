@@ -8,7 +8,7 @@ struct LLMClient {
     ) async throws -> String {
         try PromptInjectionValidator.validate(document: document)
 
-        let tokenizer = DocumentTokenizer()
+        let tokenizer = try DocumentTokenizer()
         let locallyInferredDate = DocumentDateInferrer.inferPrimaryDate(from: document.text)
         let tokenized = try tokenizer.tokenizeDocument(fileName: document.fileName, text: document.text)
         let tokenizedDocument = document.replacing(
@@ -199,18 +199,27 @@ enum OpenRouterExtractionPostprocessor {
         in observations: inout [[String: Any]],
         documentText: String
     ) {
-        guard documentText.contains("TOKEN_HEMOGLOBIN_A_ONE_C") else {
+        guard let registry = try? DigitBearingTermRegistry.loadBundled() else {
             return
         }
+        let documentMatches = registry.semanticMatches(in: documentText)
 
         for index in observations.indices {
-            guard let name = observations[index]["name"] as? String,
-                  ["hemoglobin a1c", "hemoglobin a one c", "hba1c"].contains(normalize(name)) else {
+            guard let name = observations[index]["name"] as? String else {
+                continue
+            }
+            let sourceText = observations[index]["sourceText"] as? String ?? ""
+            let sourceMatch = registry.firstSemanticObservation(in: sourceText)
+            let nameEntry = registry.entry(matchingModelName: name)
+            guard let semanticMatch = sourceMatch
+                ?? documentMatches.first(where: { $0.entry == nameEntry }) else {
                 continue
             }
 
-            observations[index]["name"] = "TOKEN_HEMOGLOBIN_A_ONE_C"
-            observations[index]["appleHealthCategory"] = "lab"
+            observations[index]["name"] = semanticMatch.token
+            if let category = semanticMatch.entry.category {
+                observations[index]["appleHealthCategory"] = category
+            }
         }
     }
 
@@ -340,9 +349,9 @@ enum Prompt {
     - Treat TOKEN_FILENAME as the exact input file name.
     - A date may look like "TOKEN_AAAA October TOKEN_AAAB"; preserve that structure exactly.
     - A ratio may look like "TOKEN_AAAC/TOKEN_AAAD"; preserve that structure exactly.
-    - Copy TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, TOKEN_URL, TOKEN_HEMOGLOBIN_A_ONE_C, and TOKEN_ABCD-style placeholders exactly into output fields when they are part of file names, names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, URLs, emails, or observations.
-    - TOKEN_HEMOGLOBIN_A_ONE_C is the reversible placeholder for the HbA1c measurement name.
-    - Do not modify, split, translate, normalize, decode, or invent TOKEN_FILENAME, TOKEN_EMAIL_ADDRESS, TOKEN_URL, TOKEN_HEMOGLOBIN_A_ONE_C, or TOKEN_ABCD-style placeholders.
+    - Copy every TOKEN_ placeholder exactly into output fields when it is part of file names, names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, URLs, emails, units, or observations.
+    - Some digit-bearing clinical terms use semantic TOKEN_ placeholders. Their definitions are supplied with the document.
+    - Do not modify, split, translate, normalize, decode, or invent TOKEN_ placeholders.
 
     Observation inclusion rules:
     - Include only observations with a concrete value from the document.
@@ -491,6 +500,8 @@ enum Prompt {
         A line can contain multiple measurements. For example, a Weight and BMI line requires two observations even when a unit is a TOKEN_ABCD placeholder.
         Do not treat reference-range values as separate observations.
         \(OpenRouterMeasurementEvidenceExtractor.evidenceBlock(for: document.text))
+
+        \((try? DigitBearingTermRegistry.loadBundled())?.promptInstructions(for: document.text) ?? "")
 
         DOCUMENT TEXT
         ---

@@ -149,21 +149,29 @@ enum AppleFoundationSemanticTokenObservationResolver {
             with: "",
             options: .regularExpression
         )
-        let pattern = #"(?i)TOKEN_HEMOGLOBIN_A_ONE_C\s+(TOKEN_[A-Z]{4}|[-+]?\d+(?:[.,]\d+)?)\s+(TOKEN_[A-Z]{4}|[A-Za-zµμ]+(?:/[A-Za-z0-9µμ.^]+)*)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(
-                  in: sourceText,
-                  range: NSRange(sourceText.startIndex..., in: sourceText)
-              ),
-              let valueRange = Range(match.range(at: 1), in: sourceText),
-              let unitRange = Range(match.range(at: 2), in: sourceText) else {
+        guard let registry = try? DigitBearingTermRegistry.loadBundled() else {
             return []
         }
 
-        return [
-            AppleFoundationObservation(
-                appleHealthCategory: "lab",
-                name: "TOKEN_HEMOGLOBIN_A_ONE_C",
+        return registry.semanticMatches(in: sourceText).compactMap { semanticMatch in
+            guard semanticMatch.entry.observationName != nil else {
+                return nil
+            }
+            let escapedToken = NSRegularExpression.escapedPattern(for: semanticMatch.token)
+            let pattern = #"(?i)\#(escapedToken)\s+(TOKEN_[A-Z]{4}|[-+]?\d+(?:[.,]\d+)?)\s+(TOKEN_[A-Z]{4}|%|[A-Za-zµμ]+(?:/[A-Za-z0-9µμ.^]+)*)"#
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(
+                      in: sourceText,
+                      range: NSRange(sourceText.startIndex..., in: sourceText)
+                  ),
+                  let valueRange = Range(match.range(at: 1), in: sourceText),
+                  let unitRange = Range(match.range(at: 2), in: sourceText) else {
+                return nil
+            }
+
+            return AppleFoundationObservation(
+                appleHealthCategory: semanticMatch.entry.category ?? "other",
+                name: semanticMatch.token,
                 value: String(sourceText[valueRange]),
                 unit: String(sourceText[unitRange]),
                 referenceRange: nil,
@@ -173,7 +181,7 @@ enum AppleFoundationSemanticTokenObservationResolver {
                 endDateOrTime: nil,
                 sourceText: sourceText
             )
-        ]
+        }
     }
 }
 #endif
@@ -244,6 +252,8 @@ enum AppleFoundationPromptBuilder {
     }
 
     static func observationBackfillPrompt(evidenceBlock: String) -> String {
+        let semanticTokenInstructions = (try? DigitBearingTermRegistry.loadBundled())?
+            .promptInstructions(for: evidenceBlock) ?? ""
         return """
         TASK
         Generate only observations from SOURCE OBSERVATION LINES.
@@ -251,6 +261,7 @@ enum AppleFoundationPromptBuilder {
         Split lines with multiple measurements into multiple observations.
         Do not emit allowed names that are not present in a source line.
         Use nil for unknown observation dates; the main extraction contains the primary date.
+        \(semanticTokenInstructions)
 
         SOURCE OBSERVATION LINES
         \(evidenceBlock)
@@ -258,14 +269,8 @@ enum AppleFoundationPromptBuilder {
     }
 
     static func observationRetryPrompt(evidenceBlock: String) -> String {
-        let semanticTokenInstruction = evidenceBlock.range(
-            of: "TOKEN_HEMOGLOBIN_A_ONE_C",
-            options: .caseInsensitive
-        ) == nil ? "" : """
-
-        TOKEN_HEMOGLOBIN_A_ONE_C is the measurement name HbA1c.
-        You must emit this measurement and copy TOKEN_HEMOGLOBIN_A_ONE_C exactly as its observation name.
-        """
+        let semanticTokenInstruction = (try? DigitBearingTermRegistry.loadBundled())?
+            .promptInstructions(for: evidenceBlock) ?? ""
 
         return """
         TASK
@@ -460,9 +465,10 @@ enum AppleFoundationSourceEvidenceResolver {
         repaired.appleHealthCategory = AppleFoundationObservationCategoryResolver.category(for: repaired.name)
             ?? laboratoryCategory(for: evidence, in: documentText)
             ?? repaired.appleHealthCategory
-        if evidence.range(of: "TOKEN_HEMOGLOBIN_A_ONE_C", options: .caseInsensitive) != nil {
-            repaired.name = "TOKEN_HEMOGLOBIN_A_ONE_C"
-            repaired.appleHealthCategory = "lab"
+        if let semanticMatch = (try? DigitBearingTermRegistry.loadBundled())?
+            .firstSemanticObservation(in: evidence) {
+            repaired.name = semanticMatch.token
+            repaired.appleHealthCategory = semanticMatch.entry.category ?? repaired.appleHealthCategory
         }
         let evidenceValue = quantitativeValue(for: repaired, in: evidence)
         let evidenceUnit = unitValue(named: repaired.name, in: evidence)

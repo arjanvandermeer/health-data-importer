@@ -195,6 +195,34 @@ import Testing
     #expect(observations.first?["appleHealthCategory"] as? String == "lab")
 }
 
+@Test func openRouterPostprocessorRestoresRegistryDrivenSemanticNames() throws {
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: "TOKEN_OXYGEN_SATURATION TOKEN_AAAA %\nTOKEN_VITAMIN_B_TWELVE TOKEN_AAAB pg/mL",
+        originalCharacterCount: 84,
+        visibleCharacterCount: 84,
+        wasTruncated: false
+    )
+    let content = """
+    {"observations":[
+      {"appleHealthCategory":"other","name":"Peripheral oxygen saturation","value":"TOKEN_AAAA","unit":"%","sourceText":"TOKEN_OXYGEN_SATURATION TOKEN_AAAA %"},
+      {"appleHealthCategory":"other","name":"Cobalamin","value":"TOKEN_AAAB","unit":"pg/mL","sourceText":"TOKEN_VITAMIN_B_TWELVE TOKEN_AAAB pg/mL"}
+    ]}
+    """
+
+    let sanitized = OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+    let data = try #require(sanitized.data(using: .utf8))
+    let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let observations = try #require(root["observations"] as? [[String: Any]])
+
+    #expect(observations[0]["name"] as? String == "TOKEN_OXYGEN_SATURATION")
+    #expect(observations[0]["appleHealthCategory"] as? String == "vital")
+    #expect(observations[1]["name"] as? String == "TOKEN_VITAMIN_B_TWELVE")
+    #expect(observations[1]["appleHealthCategory"] as? String == "lab")
+}
+
 @Test func openRouterPostprocessorSeparatesUnitAppendedToValue() throws {
     let sourceText = "eGFR TOKEN_AAAA mL/min/TOKEN_AAABmTOKEN_AAAC > TOKEN_AAAD"
     let document = ImportedDocument(
@@ -712,11 +740,32 @@ import Testing
 
     #expect(sanitized.first?.name == "TOKEN_HEMOGLOBIN_A_ONE_C")
     #expect(sanitized.first?.appleHealthCategory == "lab")
-    #expect(retryPrompt.contains("You must emit this measurement"))
+    #expect(retryPrompt.contains("TOKEN_HEMOGLOBIN_A_ONE_C is the measurement name HbA1c"))
+    #expect(retryPrompt.contains("Copy TOKEN_HEMOGLOBIN_A_ONE_C exactly as the observation name"))
     #expect(fallback.first?.name == "TOKEN_HEMOGLOBIN_A_ONE_C")
     #expect(fallback.first?.value == "TOKEN_AAAA")
     #expect(fallback.first?.unit == "mmol/mol")
     #expect(fallback.first?.sourceText == source)
+}
+
+@Test func appleFoundationSemanticFallbackUsesRegistryForOtherClinicalTerms() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let oxygenSource = "TOKEN_OXYGEN_SATURATION TOKEN_AAAA % Room air"
+    let thyroidSource = "TOKEN_THYROID_T_THREE TOKEN_AAAB nmol/L"
+    let oxygen = AppleFoundationSemanticTokenObservationResolver.observations(in: "4. \(oxygenSource)")
+    let thyroid = AppleFoundationSemanticTokenObservationResolver.observations(in: "5. \(thyroidSource)")
+    let retryPrompt = AppleFoundationPromptBuilder.observationRetryPrompt(evidenceBlock: oxygenSource)
+
+    #expect(oxygen.first?.name == "TOKEN_OXYGEN_SATURATION")
+    #expect(oxygen.first?.value == "TOKEN_AAAA")
+    #expect(oxygen.first?.unit == "%")
+    #expect(oxygen.first?.appleHealthCategory == "vital")
+    #expect(thyroid.first?.name == "TOKEN_THYROID_T_THREE")
+    #expect(thyroid.first?.appleHealthCategory == "lab")
+    #expect(retryPrompt.contains("measurement name Oxygen saturation"))
 }
 
 @Test func appleFoundationPostprocessorRepairsStatusValueFromEvidenceLine() throws {

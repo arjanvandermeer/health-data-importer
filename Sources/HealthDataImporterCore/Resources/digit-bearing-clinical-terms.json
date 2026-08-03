@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "terms": [
+    {
+      "aliases": ["HbA1c"],
+      "token": "TOKEN_HEMOGLOBIN_A_ONE_C",
+      "meaning": "the HbA1c laboratory measurement",
+      "observationName": "HbA1c",
+      "category": "lab",
+      "modelNames": ["Hemoglobin A1c", "Hemoglobin A one C"]
+    },
+    {
+      "aliases": ["SpO2"],
+      "token": "TOKEN_OXYGEN_SATURATION",
+      "meaning": "the peripheral oxygen saturation measurement",
+      "observationName": "Oxygen saturation",
+      "category": "vital",
+      "modelNames": ["Peripheral oxygen saturation", "Oxygen saturation"]
+    },
+    {
+      "aliases": ["CO2"],
+      "token": "TOKEN_CARBON_DIOXIDE",
+      "meaning": "the carbon dioxide laboratory measurement",
+      "observationName": "Carbon dioxide",
+      "category": "lab",
+      "modelNames": ["Carbon dioxide", "Bicarbonate"]
+    },
+    {
+      "aliases": ["B12"],
+      "token": "TOKEN_VITAMIN_B_TWELVE",
+      "meaning": "the vitamin B12 laboratory measurement",
+      "observationName": "Vitamin B12",
+      "category": "lab",
+      "modelNames": ["Vitamin B12", "Cobalamin"]
+    },
+    {
+      "aliases": ["T3"],
+      "token": "TOKEN_THYROID_T_THREE",
+      "meaning": "the T3 thyroid laboratory measurement",
+      "observationName": "T3",
+      "category": "lab",
+      "modelNames": ["Triiodothyronine", "T3"]
+    },
+    {
+      "aliases": ["T4"],
+      "token": "TOKEN_THYROID_T_FOUR",
+      "meaning": "the T4 thyroid laboratory measurement",
+      "observationName": "T4",
+      "category": "lab",
+      "modelNames": ["Thyroxine", "T4"]
+    },
+    {
+      "aliases": ["m2"],
+      "token": "TOKEN_SQUARE_METER",
+      "meaning": "the square metre unit suffix",
+      "observationName": null,
+      "category": null,
+      "modelNames": []
+    }
+  ]
+}
