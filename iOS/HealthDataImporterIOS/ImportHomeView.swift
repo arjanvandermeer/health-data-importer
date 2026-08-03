@@ -57,7 +57,7 @@ struct ImportHomeView: View {
             .navigationTitle("Health Importer")
             .task { refreshStoredFiles() }
             .navigationDestination(item: $result) { result in
-                ResultView(resultText: result.text)
+                ResultView(resultText: result.text, archiveWarning: result.archiveWarning)
             }
             .fileImporter(
                 isPresented: $isFilePickerPresented,
@@ -113,12 +113,12 @@ struct ImportHomeView: View {
                     at: url,
                     configuration: configuration
                 )
-                _ = try ImportedFileStore().store(
-                    fileAt: url,
-                    documentDate: processed.documentDate
-                )
+                let archived = ImportArchiveCoordinator.archive(processed, originalFileURL: url)
                 await MainActor.run {
-                    result = ImportResult(text: processed.output)
+                    result = ImportResult(
+                        text: archived.processedImport.output,
+                        archiveWarning: archived.archiveWarning
+                    )
                     refreshStoredFiles()
                     isProcessing = false
                 }
@@ -133,7 +133,11 @@ struct ImportHomeView: View {
 
     private func refreshStoredFiles() {
         do {
-            storedFiles = try ImportedFileStore().list()
+            let listing = try ImportedFileStore().scan()
+            storedFiles = listing.files
+            errorMessage = listing.issues.isEmpty
+                ? nil
+                : listing.issues.map(\.message).joined(separator: "\n")
         } catch ImportedFileStoreError.iCloudUnavailable {
             storedFiles = []
         } catch {
@@ -145,18 +149,29 @@ struct ImportHomeView: View {
 struct ImportResult: Hashable, Identifiable {
     let id = UUID()
     let text: String
+    let archiveWarning: String?
 }
 
 struct ResultView: View {
     let resultText: String
+    let archiveWarning: String?
 
     var body: some View {
         ScrollView {
-            Text(resultText)
-                .font(.system(.footnote, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
+            VStack(alignment: .leading, spacing: 16) {
+                if let archiveWarning {
+                    Label(archiveWarning, systemImage: "exclamationmark.icloud")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
+
+                Text(resultText)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
         }
         .navigationTitle("Extracted Data")
         .navigationBarTitleDisplayMode(.inline)

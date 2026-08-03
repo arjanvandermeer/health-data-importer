@@ -16,6 +16,69 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+public struct ImportedFileStoreIssue: Hashable, Sendable {
+    public let metadataFileName: String
+    public let message: String
+
+    public init(metadataFileName: String, message: String) {
+        self.metadataFileName = metadataFileName
+        self.message = message
+    }
+}
+
+public struct ImportedFileListing: Hashable, Sendable {
+    public let files: [StoredImportedFile]
+    public let issues: [ImportedFileStoreIssue]
+
+    public init(files: [StoredImportedFile], issues: [ImportedFileStoreIssue]) {
+        self.files = files
+        self.issues = issues
+    }
+}
+
+public struct ArchivedImportResult: Sendable {
+    public let processedImport: ProcessedImport
+    public let storedFile: StoredImportedFile?
+    public let archiveWarning: String?
+
+    public init(processedImport: ProcessedImport, storedFile: StoredImportedFile?, archiveWarning: String?) {
+        self.processedImport = processedImport
+        self.storedFile = storedFile
+        self.archiveWarning = archiveWarning
+    }
+}
+
+public enum ImportArchiveCoordinator {
+    public static func archive(
+        _ processedImport: ProcessedImport,
+        originalFileURL: URL
+    ) -> ArchivedImportResult {
+        archive(processedImport, originalFileURL: originalFileURL) { fileURL, documentDate in
+            try ImportedFileStore().store(fileAt: fileURL, documentDate: documentDate)
+        }
+    }
+
+    public static func archive(
+        _ processedImport: ProcessedImport,
+        originalFileURL: URL,
+        using store: (URL, String?) throws -> StoredImportedFile
+    ) -> ArchivedImportResult {
+        do {
+            return ArchivedImportResult(
+                processedImport: processedImport,
+                storedFile: try store(originalFileURL, processedImport.documentDate),
+                archiveWarning: nil
+            )
+        } catch {
+            return ArchivedImportResult(
+                processedImport: processedImport,
+                storedFile: nil,
+                archiveWarning: "The health data was extracted, but the original file could not be archived: \(error.localizedDescription)"
+            )
+        }
+    }
+}
+
 public struct ImportedFileStore {
     public static let iCloudContainerIdentifier = "iCloud.com.arjanvandermeer.health-data-importer"
 
@@ -39,7 +102,7 @@ public struct ImportedFileStore {
             uploadedAt: uploadedAt,
             storedFileName: storedFileName
         )
-        let destination = rootURL.appendingPathComponent(storedFileName, isDirectory: false)
+        let destination = try containedFileURL(named: storedFileName, within: rootURL)
 
         do {
             try fileManager.copyItem(at: sourceURL, to: destination)
@@ -53,21 +116,56 @@ public struct ImportedFileStore {
     }
 
     public func list() throws -> [StoredImportedFile] {
+        try scan().files
+    }
+
+    public func scan() throws -> ImportedFileListing {
         let urls = try fileManager.contentsOfDirectory(
             at: rootURL,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
         )
 
-        return try urls
+        let metadataURLs = urls
             .filter { $0.pathExtension == "json" && $0.lastPathComponent.hasSuffix(".metadata.json") }
-            .map { try JSONDecoder.importedFileStore.decode(StoredImportedFile.self, from: Data(contentsOf: $0)) }
-            .sorted { $0.uploadedAt > $1.uploadedAt }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        var files: [StoredImportedFile] = []
+        var issues: [ImportedFileStoreIssue] = []
+
+        for metadataURL in metadataURLs {
+            do {
+                let expectedID = try Self.metadataID(from: metadataURL)
+                let record = try decodedRecord(at: metadataURL, expectedID: expectedID)
+                files.append(record)
+
+                let storedURL = try containedFileURL(named: record.storedFileName, within: rootURL)
+                if !fileManager.fileExists(atPath: storedURL.path) {
+                    issues.append(
+                        ImportedFileStoreIssue(
+                            metadataFileName: metadataURL.lastPathComponent,
+                            message: "The archived original is missing or has not finished syncing: \(record.fileName)"
+                        )
+                    )
+                }
+            } catch {
+                issues.append(
+                    ImportedFileStoreIssue(
+                        metadataFileName: metadataURL.lastPathComponent,
+                        message: error.localizedDescription
+                    )
+                )
+            }
+        }
+
+        return ImportedFileListing(
+            files: files.sorted { $0.uploadedAt > $1.uploadedAt },
+            issues: issues
+        )
     }
 
     public func fileURL(for id: UUID) throws -> URL {
         let record = try record(for: id)
-        let url = rootURL.appendingPathComponent(record.storedFileName, isDirectory: false)
+        let url = try containedFileURL(named: record.storedFileName, within: rootURL)
         guard fileManager.fileExists(atPath: url.path) else {
             throw ImportedFileStoreError.fileMissing(record.fileName)
         }
@@ -78,7 +176,7 @@ public struct ImportedFileStore {
     public func retrieve(id: UUID, to destinationURL: URL) throws -> URL {
         let record = try record(for: id)
         let finalURL = destinationURL.hasDirectoryPath
-            ? destinationURL.appendingPathComponent(record.fileName)
+            ? try containedFileURL(named: record.fileName, within: destinationURL)
             : destinationURL
         guard !fileManager.fileExists(atPath: finalURL.path) else {
             throw ImportedFileStoreError.destinationExists(finalURL.path)
@@ -89,7 +187,7 @@ public struct ImportedFileStore {
 
     public func delete(id: UUID) throws {
         let record = try record(for: id)
-        let fileURL = rootURL.appendingPathComponent(record.storedFileName, isDirectory: false)
+        let fileURL = try containedFileURL(named: record.storedFileName, within: rootURL)
         if fileManager.fileExists(atPath: fileURL.path) {
             try fileManager.removeItem(at: fileURL)
         }
@@ -97,9 +195,33 @@ public struct ImportedFileStore {
     }
 
     private func record(for id: UUID) throws -> StoredImportedFile {
-        guard let record = try list().first(where: { $0.id == id }) else {
+        let url = metadataURL(for: id)
+        guard fileManager.fileExists(atPath: url.path) else {
             throw ImportedFileStoreError.notFound(id.uuidString)
         }
+        return try decodedRecord(at: url, expectedID: id)
+    }
+
+    private func decodedRecord(at url: URL, expectedID: UUID) throws -> StoredImportedFile {
+        let record: StoredImportedFile
+        do {
+            record = try JSONDecoder.importedFileStore.decode(StoredImportedFile.self, from: Data(contentsOf: url))
+        } catch {
+            throw ImportedFileStoreError.invalidMetadata(url.lastPathComponent)
+        }
+
+        guard record.id == expectedID else {
+            throw ImportedFileStoreError.metadataIDMismatch(
+                expected: expectedID.uuidString,
+                actual: record.id.uuidString
+            )
+        }
+        guard Self.isSafeLeafName(record.fileName),
+              Self.isSafeLeafName(record.storedFileName),
+              record.storedFileName.hasPrefix("\(record.id.uuidString)-") else {
+            throw ImportedFileStoreError.unsafeMetadata(url.lastPathComponent)
+        }
+        _ = try containedFileURL(named: record.storedFileName, within: rootURL)
         return record
     }
 
@@ -110,6 +232,38 @@ public struct ImportedFileStore {
 
     private func metadataURL(for id: UUID) -> URL {
         rootURL.appendingPathComponent("\(id.uuidString).metadata.json", isDirectory: false)
+    }
+
+    private func containedFileURL(named name: String, within directoryURL: URL) throws -> URL {
+        guard Self.isSafeLeafName(name) else {
+            throw ImportedFileStoreError.unsafePath(name)
+        }
+
+        let directory = directoryURL.standardizedFileURL
+        let candidate = directory.appendingPathComponent(name, isDirectory: false).standardizedFileURL
+        guard candidate.deletingLastPathComponent().standardizedFileURL == directory else {
+            throw ImportedFileStoreError.unsafePath(name)
+        }
+        return candidate
+    }
+
+    private static func metadataID(from url: URL) throws -> UUID {
+        let suffix = ".metadata.json"
+        let fileName = url.lastPathComponent
+        guard fileName.hasSuffix(suffix),
+              let id = UUID(uuidString: String(fileName.dropLast(suffix.count))) else {
+            throw ImportedFileStoreError.invalidMetadata(fileName)
+        }
+        return id
+    }
+
+    private static func isSafeLeafName(_ value: String) -> Bool {
+        !value.isEmpty
+            && value != "."
+            && value != ".."
+            && !value.contains("/")
+            && !value.contains("\\")
+            && !value.contains("\0")
     }
 
     private static func defaultRootURL(fileManager: FileManager) throws -> URL {
@@ -145,14 +299,23 @@ public enum ImportedFileStoreError: LocalizedError {
     case destinationExists(String)
     case fileMissing(String)
     case iCloudUnavailable
+    case invalidMetadata(String)
+    case metadataIDMismatch(expected: String, actual: String)
     case notFound(String)
+    case unsafeMetadata(String)
+    case unsafePath(String)
 
     public var errorDescription: String? {
         switch self {
         case .destinationExists(let path): "A file already exists at: \(path)"
         case .fileMissing(let name): "The stored file is missing from iCloud: \(name)"
         case .iCloudUnavailable: "iCloud Drive is unavailable. Sign in to iCloud Drive and try again."
+        case .invalidMetadata(let name): "The archive metadata is unreadable: \(name)"
+        case .metadataIDMismatch(let expected, let actual):
+            "Archive metadata ID \(actual) does not match its file ID \(expected)."
         case .notFound(let id): "No stored file has ID \(id)."
+        case .unsafeMetadata(let name): "The archive metadata contains an unsafe file name: \(name)"
+        case .unsafePath(let name): "The archive path is unsafe: \(name)"
         }
     }
 }

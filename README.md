@@ -22,6 +22,8 @@ It prints the extraction to stdout. It does not write to Apple Health.
 
 Successful imports retain the original file in the app's iCloud Drive container. Each entry records the original file name, extracted document date (when found), and upload date.
 
+Archiving is best-effort: extraction output is still shown if iCloud is unavailable or storage fails, with a separate warning explaining that the original was not retained. Corrupt or partially synced metadata is reported without hiding valid stored files.
+
 ```bash
 swift run health-data-importer files list
 swift run health-data-importer files retrieve <id> [destination]

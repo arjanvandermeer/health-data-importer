@@ -13,14 +13,15 @@ struct HealthDataImporterCLI {
                     at: options.fileURL,
                     configuration: try options.resolvedConfiguration(defaults: defaults)
                 )
-                let stored = try ImportedFileStore().store(
-                    fileAt: options.fileURL,
-                    documentDate: processed.documentDate
-                )
                 print(processed.output)
-                writeError("Stored original in iCloud with ID \(stored.id.uuidString).")
+                let archived = ImportArchiveCoordinator.archive(processed, originalFileURL: options.fileURL)
+                if let stored = archived.storedFile {
+                    writeError("Stored original in iCloud with ID \(stored.id.uuidString).")
+                } else if let warning = archived.archiveWarning {
+                    writeError("Warning: \(warning)")
+                }
             case .listFiles:
-                try printStoredFiles(ImportedFileStore().list())
+                try printStoredFiles(ImportedFileStore().scan())
             case .retrieve(let id, let destination):
                 let url = try ImportedFileStore().retrieve(id: id, to: destination)
                 print(url.path)
@@ -37,15 +38,23 @@ struct HealthDataImporterCLI {
         }
     }
 
-    private static func printStoredFiles(_ files: [StoredImportedFile]) throws {
-        guard !files.isEmpty else {
+    private static func printStoredFiles(_ listing: ImportedFileListing) throws {
+        guard !listing.files.isEmpty else {
             print("No stored files.")
+            printArchiveIssues(listing.issues)
             return
         }
         let formatter = ISO8601DateFormatter()
         print("ID\tDOCUMENT DATE\tUPLOADED AT\tFILE NAME")
-        for file in files {
+        for file in listing.files {
             print("\(file.id.uuidString)\t\(file.documentDate ?? "-")\t\(formatter.string(from: file.uploadedAt))\t\(file.fileName)")
+        }
+        printArchiveIssues(listing.issues)
+    }
+
+    private static func printArchiveIssues(_ issues: [ImportedFileStoreIssue]) {
+        for issue in issues {
+            writeError("Warning: \(issue.metadataFileName): \(issue.message)")
         }
     }
 
