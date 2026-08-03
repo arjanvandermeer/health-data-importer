@@ -21,6 +21,34 @@
                ReferencedContainer = "container:HealthDataImporterIOS.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "500000000000000000000002"
+               BuildableName = "HealthDataImporterIOSTests.xctest"
+               BlueprintName = "HealthDataImporterIOSTests"
+               ReferencedContainer = "container:HealthDataImporterIOS.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "500000000000000000000003"
+               BuildableName = "HealthDataImporterIOSUITests.xctest"
+               BlueprintName = "HealthDataImporterIOSUITests"
+               ReferencedContainer = "container:HealthDataImporterIOS.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -28,6 +56,37 @@
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES">
+      <Testables>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "500000000000000000000002"
+               BuildableName = "HealthDataImporterIOSTests.xctest"
+               BlueprintName = "HealthDataImporterIOSTests"
+               ReferencedContainer = "container:HealthDataImporterIOS.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "500000000000000000000003"
+               BuildableName = "HealthDataImporterIOSUITests.xctest"
+               BlueprintName = "HealthDataImporterIOSUITests"
+               ReferencedContainer = "container:HealthDataImporterIOS.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+      </Testables>
+      <MacroExpansion>
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "500000000000000000000001"
+            BuildableName = "HealthDataImporterIOS.app"
+            BlueprintName = "HealthDataImporterIOS"
+            ReferencedContainer = "container:HealthDataImporterIOS.xcodeproj">
+         </BuildableReference>
+      </MacroExpansion>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"

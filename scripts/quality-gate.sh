@@ -22,15 +22,16 @@ echo "==> Diff hygiene"
 git diff --check
 
 if [[ "${QUALITY_SKIP_IOS:-0}" != "1" ]]; then
-  echo "==> iOS simulator build"
+  echo "==> iOS unit and UI tests"
   derived_data="${TMPDIR:-/tmp}/health-data-importer-quality-derived-data"
+  ios_simulator_id="$(xcrun simctl list devices available -j | node scripts/select-ios-simulator.mjs)"
   xcodebuild \
     -project iOS/HealthDataImporterIOS.xcodeproj \
     -scheme HealthDataImporterIOS \
-    -destination 'generic/platform=iOS Simulator' \
+    -destination "platform=iOS Simulator,id=${ios_simulator_id}" \
     -derivedDataPath "$derived_data" \
-    CODE_SIGNING_ALLOWED=NO \
-    build
+    -parallel-testing-enabled NO \
+    test
 fi
 
 echo "Quality gate passed."

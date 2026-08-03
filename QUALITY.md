@@ -10,7 +10,8 @@ Run:
 
 It treats warnings as errors, runs the Swift suite with coverage, enforces
 coverage thresholds, runs Worker tests, scans tracked files for credentials,
-checks diff whitespace, and builds the unsigned iOS simulator target.
+checks diff whitespace, and runs the iOS unit and UI test targets on an available
+iPhone simulator. The simulator test action also verifies that the app builds.
 
 Set `QUALITY_SKIP_IOS=1` only when Xcode is unavailable. Any handoff must report
 that the iOS check was skipped.
@@ -32,7 +33,7 @@ that the iOS check was skipped.
 | Compiler warnings | 0 |
 | Credential findings | 0 |
 | Worker tests | 100% passing |
-| iOS simulator build | Passing |
+| iOS unit and UI tests | Passing |
 | Mutation score | 40% |
 
 Thresholds represent the measured baseline and may only move upward unless an
