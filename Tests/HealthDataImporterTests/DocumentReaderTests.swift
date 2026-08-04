@@ -33,6 +33,61 @@ struct DocumentReaderTests {
         #expect(document.text.contains("mmHg"))
     }
 
+    @Test func rejectsUnreadablePDF() throws {
+        let url = try temporaryFile(named: "broken.pdf", contents: "This is not a PDF.")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        do {
+            _ = try DocumentReader.importDocument(from: url)
+            Issue.record("Expected an unreadable PDF error.")
+        } catch let error as ImportError {
+            guard case .unreadablePDF("broken.pdf") = error else {
+                Issue.record("Unexpected import error: \(error.localizedDescription)")
+                return
+            }
+        }
+    }
+
+    @Test func extractsLegacyRTFThroughTextutil() throws {
+        let url = try temporaryFile(named: "measurement.rtf", contents: #"{\rtf1\ansi Weight 72 kg}"#)
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        let document = try DocumentReader.importDocument(from: url)
+
+        #expect(document.documentType == "office-document")
+        #expect(document.text.contains("Weight 72 kg"))
+    }
+
+    @Test func extractsRealDOCXArchiveThroughProcessReader() throws {
+        let url = try temporaryDOCXArchive(xml: """
+            <w:document xmlns:w="urn:word"><w:body><w:tbl><w:tr>
+              <w:tc><w:p><w:r><w:t>Heart rate</w:t></w:r></w:p></w:tc>
+              <w:tc><w:p><w:r><w:t>68 bpm</w:t></w:r></w:p></w:tc>
+            </w:tr></w:tbl></w:body></w:document>
+            """)
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        let document = try DocumentReader.importDocument(from: url)
+
+        #expect(document.text.contains("Row 1: Heart rate | 68 bpm"))
+    }
+
+    @Test func reportsUnzipFailureForInvalidDOCXArchive() throws {
+        let url = try temporaryFile(named: "broken.docx", contents: "This is not a ZIP archive.")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        do {
+            _ = try DocumentReader.importDocument(from: url)
+            Issue.record("Expected unzip to reject the invalid DOCX archive.")
+        } catch let error as ImportError {
+            guard case .helperToolFailed("unzip", let message) = error else {
+                Issue.record("Unexpected import error: \(error.localizedDescription)")
+                return
+            }
+            #expect(!message.isEmpty)
+        }
+    }
+
     @Test func preservesDOCXTableRowsAndCells() throws {
         let archive = FakeOOXMLArchiveReader(entries: [
             "word/document.xml": """
@@ -43,7 +98,9 @@ struct DocumentReaderTests {
                 <w:tr><w:tc><w:p><w:r><w:t>Glucose</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>5.4 mmol/L</w:t></w:r></w:p></w:tc></w:tr>
               </w:tbl>
             </w:body></w:document>
-            """
+            """,
+            "word/header1.xml": "<w:hdr xmlns:w=\"urn:word\"><w:p><w:r><w:t>Patient summary</w:t></w:r></w:p></w:hdr>",
+            "word/footer2.xml": "<w:ftr xmlns:w=\"urn:word\"><w:p><w:r><w:t>Confidential</w:t></w:r></w:p></w:ftr>"
         ])
 
         let text = try DOCXDocumentExtractor(archiveReader: archive)
@@ -53,6 +110,8 @@ struct DocumentReaderTests {
         #expect(text.contains("Table 1"))
         #expect(text.contains("Row 1: Test | Value"))
         #expect(text.contains("Row 2: Glucose | 5.4 mmol/L"))
+        #expect(text.contains("Header 1\nPatient summary"))
+        #expect(text.contains("Footer 2\nConfidential"))
     }
 
     @Test func resolvesXLSXSharedStringsAndPreservesCellReferences() throws {
@@ -63,9 +122,11 @@ struct DocumentReaderTests {
             "xl/worksheets/sheet1.xml": """
             <worksheet xmlns="urn:sheet"><sheetData>
               <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>
-              <row r="2"><c r="A2" t="inlineStr"><is><t>2026-07-05</t></is></c><c r="B2"><v>72.5</v></c><c r="C2" t="s"><v>2</v></c></row>
+              <row r="2"><c r="A2" t="inlineStr"><is><t>2026-07-05</t></is></c><c r="B2"><v>72.5</v></c><c r="C2" t="s"><v>2</v></c><c r="D2" t="b"><v>1</v></c></row>
             </sheetData></worksheet>
-            """
+            """,
+            "xl/worksheets/sheet2.xml": "<worksheet xmlns=\"urn:sheet\"><sheetData><row r=\"1\"><c r=\"A1\"><v>2</v></c></row></sheetData></worksheet>",
+            "xl/worksheets/sheet10.xml": "<worksheet xmlns=\"urn:sheet\"><sheetData><row r=\"1\"><c r=\"A1\"><v>10</v></c></row></sheetData></worksheet>"
         ])
 
         let text = try XLSXDocumentExtractor(archiveReader: archive)
@@ -73,7 +134,9 @@ struct DocumentReaderTests {
 
         #expect(text.contains("Sheet 1 (sheet1.xml)"))
         #expect(text.contains("Row 1: A1=Date | B1=Weight | C1=kg"))
-        #expect(text.contains("Row 2: A2=2026-07-05 | B2=72.5 | C2=kg"))
+        #expect(text.contains("Row 2: A2=2026-07-05 | B2=72.5 | C2=kg | D2=true"))
+        #expect(text.contains("Sheet 2 (sheet2.xml)"))
+        #expect(text.contains("Sheet 3 (sheet10.xml)"))
     }
 
     @Test func extractsPPTXSlideTextAndTableRows() throws {
@@ -145,6 +208,26 @@ struct DocumentReaderTests {
         try Data(contents.utf8).write(to: url)
         return url
     }
+
+    private func temporaryDOCXArchive(xml: String) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let wordDirectory = directory.appendingPathComponent("word", isDirectory: true)
+        try FileManager.default.createDirectory(at: wordDirectory, withIntermediateDirectories: true)
+        try Data(xml.utf8).write(to: wordDirectory.appendingPathComponent("document.xml"))
+
+        let archiveURL = directory.appendingPathComponent("structured.docx")
+        let process = Process()
+        process.currentDirectoryURL = directory
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        process.arguments = ["-q", "-r", archiveURL.path, "word"]
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw FixtureError.zipFailed(process.terminationStatus)
+        }
+        return archiveURL
+    }
 }
 
 private struct FakeOOXMLArchiveReader: OOXMLArchiveReading {
@@ -168,4 +251,8 @@ private struct FakeOOXMLArchiveReader: OOXMLArchiveReading {
 
 private enum FakeArchiveError: Error {
     case missingEntry(String)
+}
+
+private enum FixtureError: Error {
+    case zipFailed(Int32)
 }
