@@ -230,7 +230,9 @@ That test requires `OPENROUTER_API_KEY` in the environment or a local `.env` fil
 The tool checks whether the extracted patient appears to match the active user before any future HealthKit write step.
 
 - Name is compared against Contacts My Card when permission is granted. On macOS only, the local account full name is also used as a fallback signal.
-- Name matching allows common nicknames and small variants using `Sources/HealthDataImporter/Resources/name-aliases.json`.
+- iOS never uses the device or local account name. iOS does not expose Contacts My Card lookup, so the current iOS provider reports name verification as unavailable unless another identity provider is supplied.
+- Name matching allows common nicknames, initials, and small variants using `Sources/HealthDataImporterCore/Resources/name-aliases.json`.
 - Date of birth is compared against HealthKit date of birth when HealthKit is available and authorization succeeds.
+- Identity lookup is injected through `ActiveUserIdentityProviding`; validation itself can run without Contacts, HealthKit, or local-account access.
 
 This is read-only. The tool still does not write to Apple Health.

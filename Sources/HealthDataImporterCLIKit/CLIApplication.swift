@@ -21,7 +21,11 @@ public struct CLIApplication {
     public static var live: CLIApplication {
         CLIApplication(
             processImport: { fileURL, configuration in
-                try await HealthDataImporterEngine.processImport(at: fileURL, configuration: configuration)
+                try await HealthDataImporterEngine.processImport(
+                    at: fileURL,
+                    configuration: configuration,
+                    identityProvider: MacOSActiveUserIdentityProvider()
+                )
             },
             archiveImport: { processedImport, originalFileURL, archiveDirectory in
                 if let archiveDirectory {

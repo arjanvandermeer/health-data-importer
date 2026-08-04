@@ -113,7 +113,8 @@ struct ImportHomeView: View {
             do {
                 let processed = try await HealthDataImporterEngine.processImport(
                     at: url,
-                    configuration: configuration
+                    configuration: configuration,
+                    identityProvider: IOSActiveUserIdentityProvider()
                 )
                 let archived = ImportArchiveCoordinator.archive(processed, originalFileURL: url)
                 await MainActor.run {

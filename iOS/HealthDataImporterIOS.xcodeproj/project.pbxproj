@@ -28,6 +28,7 @@
 		100000000000000000000015 /* apple-foundation.txt in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* apple-foundation.txt */; };
 		100000000000000000000016 /* AppleFoundationModelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* AppleFoundationModelProvider.swift */; };
 		100000000000000000000017 /* HealthDataImportPipeline+Live.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* HealthDataImportPipeline+Live.swift */; };
+		100000000000000000000018 /* ActiveUserIdentityProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000018 /* ActiveUserIdentityProvider.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -54,6 +55,7 @@
 		200000000000000000000015 /* apple-foundation.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "apple-foundation.txt"; path = "../Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt"; sourceTree = SOURCE_ROOT; };
 		200000000000000000000016 /* AppleFoundationModelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppleFoundationModelProvider.swift; path = ../Sources/HealthDataImporterCore/AppleFoundationModelProvider.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000017 /* HealthDataImportPipeline+Live.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HealthDataImportPipeline+Live.swift"; path = "../Sources/HealthDataImporterCore/HealthDataImportPipeline+Live.swift"; sourceTree = SOURCE_ROOT; };
+		200000000000000000000018 /* ActiveUserIdentityProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ActiveUserIdentityProvider.swift; path = ../Sources/HealthDataImporterCore/ActiveUserIdentityProvider.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -90,6 +92,7 @@
 		400000000000000000000003 /* HealthDataImporterCore */ = {
 			isa = PBXGroup;
 			children = (
+				200000000000000000000018 /* ActiveUserIdentityProvider.swift */,
 				200000000000000000000016 /* AppleFoundationModelProvider.swift */,
 				200000000000000000000003 /* DocumentDateInferrer.swift */,
 				200000000000000000000004 /* DocumentReader.swift */,
@@ -201,6 +204,7 @@
 			files = (
 				100000000000000000000001 /* HealthDataImporterIOSApp.swift in Sources */,
 				100000000000000000000002 /* ImportHomeView.swift in Sources */,
+				100000000000000000000018 /* ActiveUserIdentityProvider.swift in Sources */,
 				100000000000000000000003 /* DocumentDateInferrer.swift in Sources */,
 				100000000000000000000004 /* DocumentReader.swift in Sources */,
 				100000000000000000000005 /* DocumentTokenizer.swift in Sources */,
@@ -351,6 +355,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Health Importer";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Select health documents to extract Apple Health data.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Compare the patient's date of birth with the active Apple Health profile before accepting imported data.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -380,6 +385,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Health Importer";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Select health documents to extract Apple Health data.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Compare the patient's date of birth with the active Apple Health profile before accepting imported data.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
