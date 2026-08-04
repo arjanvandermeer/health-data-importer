@@ -29,6 +29,7 @@
 		100000000000000000000016 /* AppleFoundationModelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* AppleFoundationModelProvider.swift */; };
 		100000000000000000000017 /* HealthDataImportPipeline+Live.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* HealthDataImportPipeline+Live.swift */; };
 		100000000000000000000018 /* ActiveUserIdentityProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000018 /* ActiveUserIdentityProvider.swift */; };
+		100000000000000000000019 /* DocumentExtractors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000019 /* DocumentExtractors.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -56,6 +57,7 @@
 		200000000000000000000016 /* AppleFoundationModelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppleFoundationModelProvider.swift; path = ../Sources/HealthDataImporterCore/AppleFoundationModelProvider.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000017 /* HealthDataImportPipeline+Live.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HealthDataImportPipeline+Live.swift"; path = "../Sources/HealthDataImporterCore/HealthDataImportPipeline+Live.swift"; sourceTree = SOURCE_ROOT; };
 		200000000000000000000018 /* ActiveUserIdentityProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ActiveUserIdentityProvider.swift; path = ../Sources/HealthDataImporterCore/ActiveUserIdentityProvider.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000019 /* DocumentExtractors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DocumentExtractors.swift; path = ../Sources/HealthDataImporterCore/DocumentExtractors.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -95,6 +97,7 @@
 				200000000000000000000018 /* ActiveUserIdentityProvider.swift */,
 				200000000000000000000016 /* AppleFoundationModelProvider.swift */,
 				200000000000000000000003 /* DocumentDateInferrer.swift */,
+				200000000000000000000019 /* DocumentExtractors.swift */,
 				200000000000000000000004 /* DocumentReader.swift */,
 				200000000000000000000005 /* DocumentTokenizer.swift */,
 				200000000000000000000006 /* EnvLoader.swift */,
@@ -206,6 +209,7 @@
 				100000000000000000000002 /* ImportHomeView.swift in Sources */,
 				100000000000000000000018 /* ActiveUserIdentityProvider.swift in Sources */,
 				100000000000000000000003 /* DocumentDateInferrer.swift in Sources */,
+				100000000000000000000019 /* DocumentExtractors.swift in Sources */,
 				100000000000000000000004 /* DocumentReader.swift in Sources */,
 				100000000000000000000005 /* DocumentTokenizer.swift in Sources */,
 				100000000000000000000006 /* EnvLoader.swift in Sources */,
