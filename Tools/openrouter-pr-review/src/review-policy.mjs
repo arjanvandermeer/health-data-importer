@@ -183,7 +183,7 @@ export function determineDecision({
       ...assessment.testEvidence,
     ].filter((evidence) => !isChangedEvidence(evidence, changedLines));
     if (unsupportedEvidence.length > 0) {
-      blockers.acceptanceCriteria.push(`${criterion.id} cites evidence outside the changed diff: ${formatEvidenceLocations(unsupportedEvidence)}.`);
+      blockers.reviewInfrastructure.push(`The model cited acceptance-criterion evidence outside the changed diff for ${criterion.id}: ${formatEvidenceLocations(unsupportedEvidence)}.`);
     }
   }
 
@@ -202,7 +202,7 @@ export function determineDecision({
       (evidence) => !isChangedEvidence(evidence, changedLines)
     );
     if (unsupportedEvidence.length > 0) {
-      blockers.priorFindings.push(`${finding.id} cites resolution evidence outside the changed diff: ${formatEvidenceLocations(unsupportedEvidence)}.`);
+      blockers.reviewInfrastructure.push(`The model cited prior-finding evidence outside the changed diff for ${finding.id}: ${formatEvidenceLocations(unsupportedEvidence)}.`);
     }
   }
 
@@ -387,13 +387,15 @@ export function prepareDiff(value, expectedFileCount, maximumLength) {
     || expectedFileCount < 1
     || returnedFileCount !== expectedFileCount;
   const truncated = truncateText(rawDiff, maximumLength);
+  const changedLines = changedLineLocations(rawDiff);
   return {
     text: incomplete
       ? `${truncated.text}\n\n[DIFF INCOMPLETE: expected ${expectedFileCount} files, received ${returnedFileCount}]`
       : truncated.text,
     truncated: truncated.truncated || incomplete,
     returnedFileCount,
-    changedLines: changedLineLocations(rawDiff),
+    changedLines,
+    changedLineRanges: compactChangedLineRanges(changedLines),
   };
 }
 
@@ -428,6 +430,46 @@ export function changedLineLocations(value) {
 
 export function changedLineKey(path, line) {
   return `${path}\u0000${line}`;
+}
+
+export function compactChangedLineRanges(changedLines) {
+  const linesByPath = new Map();
+  for (const location of changedLines ?? []) {
+    const separator = location.lastIndexOf("\u0000");
+    const path = location.slice(0, separator);
+    const line = Number(location.slice(separator + 1));
+    if (separator < 1 || !Number.isSafeInteger(line) || line < 1) {
+      continue;
+    }
+    const lines = linesByPath.get(path) ?? [];
+    lines.push(line);
+    linesByPath.set(path, lines);
+  }
+
+  return [...linesByPath.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([path, lines]) => ({ path, ranges: compactRanges(lines) }));
+}
+
+function compactRanges(values) {
+  const sorted = [...new Set(values)].sort((left, right) => left - right);
+  const ranges = [];
+  let start = sorted[0];
+  let end = sorted[0];
+
+  for (const value of sorted.slice(1)) {
+    if (value === end + 1) {
+      end = value;
+      continue;
+    }
+    ranges.push(start === end ? `${start}` : `${start}-${end}`);
+    start = value;
+    end = value;
+  }
+  if (start !== undefined) {
+    ranges.push(start === end ? `${start}` : `${start}-${end}`);
+  }
+  return ranges;
 }
 
 function normalizeAssessment(value, index, label, statuses) {

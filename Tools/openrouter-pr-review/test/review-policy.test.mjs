@@ -11,6 +11,7 @@ import {
 import {
   changedLineKey,
   changedLineLocations,
+  compactChangedLineRanges,
   determineDecision,
   extractIssueNumbers,
   formatBlockedReviewBody,
@@ -142,6 +143,33 @@ test("blocking findings outside changed lines defer instead of causing a false r
   assert.equal(result.decision, "REVIEW_BLOCKED");
   assert.match(result.blockers.reviewInfrastructure[0], /outside the changed diff/);
   assert.deepEqual(result.blockers.code, []);
+});
+
+test("acceptance evidence outside changed lines defers instead of falsely rejecting code", () => {
+  const criterion = { id: "issue-49-criterion-1", text: "Responses are never cached." };
+  const result = determineDecision({
+    modelReview: normalizeModelReview(validReview({
+      criterionAssessments: [{
+        id: criterion.id,
+        status: "SATISFIED",
+        rationale: "Implemented and tested.",
+        implementationEvidence: [evidence("worker.js", 40)],
+        testEvidence: [evidence("worker.test.js", 20)],
+      }],
+    })),
+    requiredChecks: successfulChecks(),
+    issueNumbers: [49],
+    diffTruncated: false,
+    acceptanceCriteria: [criterion],
+    changedLines: new Set([
+      changedLineKey("worker.js", 39),
+      changedLineKey("worker.test.js", 20),
+    ]),
+  });
+
+  assert.equal(result.decision, "REVIEW_BLOCKED");
+  assert.match(result.blockers.reviewInfrastructure[0], /outside the changed diff/);
+  assert.deepEqual(result.blockers.acceptanceCriteria, []);
 });
 
 test("acceptance criteria require explicit implementation and regression-test evidence", () => {
@@ -299,6 +327,10 @@ test("diff completeness is checked independently of its character limit", () => 
   assert.equal(complete.truncated, false);
   assert.equal(complete.returnedFileCount, 2);
   assert.deepEqual([...complete.changedLines], [changedLineKey("a", 3), changedLineKey("b", 1)]);
+  assert.deepEqual(complete.changedLineRanges, [
+    { path: "a", ranges: ["3"] },
+    { path: "b", ranges: ["1"] },
+  ]);
 
   const incomplete = prepareDiff("diff --git a/a b/a\n", 2, 1_000);
   assert.equal(incomplete.truncated, true);
@@ -312,7 +344,20 @@ test("changed-line indexing ignores removals and unchanged context", () => {
   assert.deepEqual([...lines], [changedLineKey("file.mjs", 11)]);
 });
 
-test("OpenRouter request uses strict structured output and reports the routed model", async () => {
+test("changed-line ranges are compact, sorted, and use new-file line numbers", () => {
+  const ranges = compactChangedLineRanges(new Set([
+    changedLineKey("z.js", 10),
+    changedLineKey("a.js", 8),
+    changedLineKey("a.js", 7),
+    changedLineKey("a.js", 10),
+  ]));
+  assert.deepEqual(ranges, [
+    { path: "a.js", ranges: ["7-8", "10"] },
+    { path: "z.js", ranges: ["10"] },
+  ]);
+});
+
+test("OpenRouter request uses strict structured output and authoritative changed-line ranges", async () => {
   let requestBody;
   const client = new OpenRouterClient({
     endpoint: "https://openrouter.example/v1/chat/completions",
@@ -328,7 +373,8 @@ test("OpenRouter request uses strict structured output and reports the routed mo
     },
   });
 
-  const result = await client.review({ diff: "untrusted" });
+  const changedLineRanges = [{ path: "src/file.js", ranges: ["4-7", "10"] }];
+  const result = await client.review({ diff: "untrusted", changedLineRanges });
 
   assert.equal(requestBody.model, "openrouter/auto");
   assert.equal(requestBody.response_format.type, "json_schema");
@@ -336,6 +382,8 @@ test("OpenRouter request uses strict structured output and reports the routed mo
   assert.ok(requestBody.response_format.json_schema.schema.required.includes("criterionAssessments"));
   assert.ok(requestBody.response_format.json_schema.schema.required.includes("priorFindingAssessments"));
   assert.equal(requestBody.provider.require_parameters, true);
+  assert.deepEqual(JSON.parse(requestBody.messages[1].content).changedLineRanges, changedLineRanges);
+  assert.match(requestBody.messages[0].content, /authoritative new-file line numbers/);
   assert.equal(result.model, "provider/review-model");
   assert.equal(result.review.decision, "APPROVE");
 });
@@ -379,13 +427,13 @@ test("OpenRouter guardrail refusal is a typed, non-retried infrastructure result
   assert.equal(attempts, 1);
 });
 
-test("versioned incident corpus preserves decisions for PRs 31, 32, 33, 35, 39, 40, 41, and 42", async () => {
+test("versioned incident corpus preserves decisions for PRs 31, 32, 33, 35, 39, 40, 41, 42, and 49", async () => {
   const corpus = JSON.parse(await readFile(
     new URL("./fixtures/review-regressions.v1.json", import.meta.url),
     "utf8"
   ));
   assert.equal(corpus.version, 1);
-  assert.deepEqual(corpus.cases.map((item) => item.pullRequest), [31, 32, 33, 35, 39, 40, 41, 42]);
+  assert.deepEqual(corpus.cases.map((item) => item.pullRequest), [31, 32, 33, 35, 39, 40, 41, 42, 49]);
 
   for (const fixture of corpus.cases) {
     const actual = regressionDecision(fixture);
@@ -417,6 +465,12 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
   assert.match(review, /OPENROUTER_API_KEY/);
   assert.doesNotMatch(review, /ref: \$\{\{ needs\.prepare\.outputs\.head_sha \}\}/);
   assert.doesNotMatch(workflow, /merge pull request|gh pr merge|git push/i);
+
+  const runner = await readFile(
+    new URL("../src/run-review.mjs", import.meta.url),
+    "utf8"
+  );
+  assert.match(runner, /changedLineRanges: diff\.changedLineRanges/);
 });
 
 test("quality gate supports a trusted script validating a separate candidate checkout", async () => {
@@ -545,6 +599,19 @@ function regressionDecision(fixture) {
       title: "Dependency range is unsafe",
       evidence: "The changed line accepts an unsupported dependency range.",
       recommendation: "Use the supported range and add a regression test.",
+    }];
+  } else if (fixture.failureMode === "unsupported_acceptance_evidence") {
+    input.acceptanceCriteria = [criterion];
+    input.changedLines = new Set([
+      changedLineKey("worker.js", 10),
+      changedLineKey("worker.test.js", 20),
+    ]);
+    review.criterionAssessments = [{
+      id: criterion.id,
+      status: "SATISFIED",
+      rationale: "Implemented and tested, but the implementation citation was miscounted.",
+      implementationEvidence: [evidence("worker.js", 11)],
+      testEvidence: [evidence("worker.test.js", 20)],
     }];
   }
 

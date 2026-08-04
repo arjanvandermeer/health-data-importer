@@ -64,6 +64,14 @@
       "expectedOutcome": "REQUEST_CHANGES",
       "expectedCategory": "code",
       "expectedEvidence": "src/openrouter-client.mjs:88"
+    },
+    {
+      "pullRequest": 49,
+      "observedFault": "Satisfied acceptance criteria with miscounted citations caused a false code rejection.",
+      "failureMode": "unsupported_acceptance_evidence",
+      "expectedOutcome": "REVIEW_BLOCKED",
+      "expectedCategory": "reviewInfrastructure",
+      "expectedEvidence": "outside the changed diff"
     }
   ]
 }
