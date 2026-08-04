@@ -1,0 +1,20 @@
+Synthetic Health Summary - no real person
+Report date: 5 July 2026
+Metric | Result
+Height | 175 cm
+Body weight | 70 kg
+BMI | 22.9 count
+Body fat percentage | 21 %
+Waist circumference | 82 cm
+Heart rate | 72 bpm
+Resting heart rate | 58 bpm
+Heart rate variability SDNN | 42 ms
+Systolic blood pressure | 122 mmHg
+Diastolic blood pressure | 78 mmHg
+Respiratory rate | 16 breaths/min
+Oxygen saturation | 98 %
+Body temperature | 36.8 degC
+Step count | 8432 count
+Blood glucose | 5.4 mmol/L
+Dietary energy | 2100 kcal
+Dietary water | 2.1 L

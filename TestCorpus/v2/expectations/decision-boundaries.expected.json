@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "documentID": "decision-boundaries",
+  "revision": 1,
+  "changeID": "v2-decision-boundaries-r1",
+  "observations": [
+    {"name":"Heart rate","value":"20","unit":"bpm","sourceEvidence":"Heart rate: 20 bpm","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.heartRate","canonicalValue":20,"canonicalUnit":"count/min"},
+    {"name":"Body temperature","value":"46","unit":"degC","sourceEvidence":"Body temperature: 46 degC","sourceOccurrence":1,"expectedDecision":"reject","healthKitKey":"HKQuantityTypeIdentifier.bodyTemperature","canonicalValue":46,"canonicalUnit":"degC"},
+    {"name":"Serum unicorn factor","value":"4.2","unit":"sparkle/L","sourceEvidence":"Serum unicorn factor: 4.2 sparkle/L","sourceOccurrence":1,"expectedDecision":"unsupported","healthKitKey":null,"canonicalValue":null,"canonicalUnit":null}
+  ]
+}

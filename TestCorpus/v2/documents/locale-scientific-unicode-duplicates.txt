@@ -1,0 +1,9 @@
+SYNTHETIC - aucun patient reel
+Date du rapport: 06/07/2026
+Reference range for pulse: 50-100 bpm
+Height: 1,75 m
+Body mass: 7.0e1 kg
+BMI: 22,9 kg/m²
+Heart rate: 7.2E+1 bpm
+Heart rate: 7.2E+1 bpm
+0CR scan - 0xygen saturation: 97 %

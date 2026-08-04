@@ -16,6 +16,9 @@ node "$gate_root/scripts/check-coverage.mjs" "$coverage_path"
 echo "==> Quality metric script tests"
 node --test "$gate_root"/scripts/*.test.mjs
 
+echo "==> Corpus expectation governance"
+node "$gate_root/scripts/check-corpus-governance.mjs"
+
 echo "==> Cloudflare Worker tests"
 npm --prefix Backend/openrouter-worker test
 

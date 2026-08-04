@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "documentID": "all-supported-metrics-table",
+  "revision": 1,
+  "changeID": "v2-all-supported-metrics-table-r1",
+  "observations": [
+    {"name":"Height","value":"175","unit":"cm","sourceEvidence":"Height | 175 cm","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.height","canonicalValue":175,"canonicalUnit":"cm"},
+    {"name":"Body weight","value":"70","unit":"kg","sourceEvidence":"Body weight | 70 kg","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bodyMass","canonicalValue":70,"canonicalUnit":"kg"},
+    {"name":"BMI","value":"22.9","unit":"count","sourceEvidence":"BMI | 22.9 count","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bodyMassIndex","canonicalValue":22.9,"canonicalUnit":"count"},
+    {"name":"Body fat percentage","value":"21","unit":"%","sourceEvidence":"Body fat percentage | 21 %","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bodyFatPercentage","canonicalValue":21,"canonicalUnit":"%"},
+    {"name":"Waist circumference","value":"82","unit":"cm","sourceEvidence":"Waist circumference | 82 cm","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.waistCircumference","canonicalValue":82,"canonicalUnit":"cm"},
+    {"name":"Heart rate","value":"72","unit":"bpm","sourceEvidence":"Heart rate | 72 bpm","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.heartRate","canonicalValue":72,"canonicalUnit":"count/min"},
+    {"name":"Resting heart rate","value":"58","unit":"bpm","sourceEvidence":"Resting heart rate | 58 bpm","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.restingHeartRate","canonicalValue":58,"canonicalUnit":"count/min"},
+    {"name":"Heart rate variability SDNN","value":"42","unit":"ms","sourceEvidence":"Heart rate variability SDNN | 42 ms","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.heartRateVariabilitySDNN","canonicalValue":42,"canonicalUnit":"ms"},
+    {"name":"Systolic blood pressure","value":"122","unit":"mmHg","sourceEvidence":"Systolic blood pressure | 122 mmHg","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bloodPressureSystolic","canonicalValue":122,"canonicalUnit":"mmHg"},
+    {"name":"Diastolic blood pressure","value":"78","unit":"mmHg","sourceEvidence":"Diastolic blood pressure | 78 mmHg","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bloodPressureDiastolic","canonicalValue":78,"canonicalUnit":"mmHg"},
+    {"name":"Respiratory rate","value":"16","unit":"breaths/min","sourceEvidence":"Respiratory rate | 16 breaths/min","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.respiratoryRate","canonicalValue":16,"canonicalUnit":"count/min"},
+    {"name":"Oxygen saturation","value":"98","unit":"%","sourceEvidence":"Oxygen saturation | 98 %","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.oxygenSaturation","canonicalValue":98,"canonicalUnit":"%"},
+    {"name":"Body temperature","value":"36.8","unit":"degC","sourceEvidence":"Body temperature | 36.8 degC","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bodyTemperature","canonicalValue":36.8,"canonicalUnit":"degC"},
+    {"name":"Step count","value":"8432","unit":"count","sourceEvidence":"Step count | 8432 count","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.stepCount","canonicalValue":8432,"canonicalUnit":"count"},
+    {"name":"Blood glucose","value":"5.4","unit":"mmol/L","sourceEvidence":"Blood glucose | 5.4 mmol/L","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bloodGlucose","canonicalValue":97.29828,"canonicalUnit":"mg/dL"},
+    {"name":"Dietary energy","value":"2100","unit":"kcal","sourceEvidence":"Dietary energy | 2100 kcal","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.dietaryEnergyConsumed","canonicalValue":2100,"canonicalUnit":"kcal"},
+    {"name":"Dietary water","value":"2.1","unit":"L","sourceEvidence":"Dietary water | 2.1 L","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.dietaryWater","canonicalValue":2.1,"canonicalUnit":"L"}
+  ]
+}

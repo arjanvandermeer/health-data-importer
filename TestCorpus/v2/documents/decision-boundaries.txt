@@ -1,0 +1,4 @@
+Synthetic boundary report 2026-07-07
+Heart rate: 20 bpm
+Body temperature: 46 degC
+Serum unicorn factor: 4.2 sparkle/L

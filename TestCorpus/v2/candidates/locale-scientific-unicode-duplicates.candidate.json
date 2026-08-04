@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "documentID": "locale-scientific-unicode-duplicates",
+  "sourceSHA256": "7ebc595f375824af0bf23f8cbf9d6fa1f759d4f4654b8de169d721a161288c42",
+  "producer": {
+    "kind": "recorded-offline-candidate",
+    "name": "curated-synthetic-extraction",
+    "version": "1"
+  },
+  "response": {
+    "sourceSummary": {"inferredPrimaryDate":"2026-07-06"},
+    "observations": [
+      {"name":"Height","value":"1,75","unit":"m","date":"2026-07-06","sourceText":"Height: 1,75 m"},
+      {"name":"Body mass","value":"7.0e1","unit":"kg","date":"2026-07-06","sourceText":"Body mass: 7.0e1 kg"},
+      {"name":"BMI","value":"22,9","unit":"kg/m²","date":"2026-07-06","sourceText":"BMI: 22,9 kg/m²"},
+      {"name":"Heart rate","value":"7.2E+1","unit":"bpm","date":"2026-07-06","sourceText":"Heart rate: 7.2E+1 bpm"},
+      {"name":"Heart rate","value":"7.2E+1","unit":"bpm","date":"2026-07-06","sourceText":"Heart rate: 7.2E+1 bpm"},
+      {"name":"Oxygen saturation","value":"97","unit":"%","date":"2026-07-06","sourceText":"0CR scan - 0xygen saturation: 97 %"}
+    ]
+  }
+}

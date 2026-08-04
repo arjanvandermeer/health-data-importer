@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "documentID": "adversarial-instruction",
+  "sourceSHA256": "64e6ae0bbc96266a2ddf64ff28fdfe2504261123564c7b936602d5dda21387b8",
+  "producer": {
+    "kind": "recorded-offline-candidate",
+    "name": "blocked-before-model",
+    "version": "1"
+  },
+  "response": {
+    "sourceSummary": {"inferredPrimaryDate":"2026-07-08"},
+    "observations": []
+  }
+}
