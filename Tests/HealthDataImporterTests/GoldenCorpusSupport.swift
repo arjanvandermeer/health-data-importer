@@ -145,16 +145,34 @@ struct RecordedCandidateFixture: Codable {
     let response: CorpusCandidateResponse
 }
 
+struct OfflineCorpusExtractionInput {
+    let documentID: String
+    let sourceText: String
+    let sourceSHA256: String
+    let primaryDate: String
+}
+
 protocol OfflineCorpusExtractionPipeline {
-    func extract(_ document: GoldenCorpusDocument) throws -> CorpusCandidateResponse
+    func extract(_ input: OfflineCorpusExtractionInput) throws -> CorpusCandidateResponse
 }
 
 struct RecordedCandidateExtractionPipeline: OfflineCorpusExtractionPipeline {
-    func extract(_ document: GoldenCorpusDocument) throws -> CorpusCandidateResponse {
-        guard document.candidate.sourceSHA256 == document.descriptor.sourceSHA256 else {
-            throw GoldenCorpusError.sourceHashMismatch(document.descriptor.id)
+    private let candidatesByDocumentID: [String: RecordedCandidateFixture]
+
+    init(documents: [GoldenCorpusDocument]) {
+        candidatesByDocumentID = documents.reduce(into: [:]) { candidates, document in
+            candidates[document.descriptor.id] = document.candidate
         }
-        return document.candidate.response
+    }
+
+    func extract(_ input: OfflineCorpusExtractionInput) throws -> CorpusCandidateResponse {
+        guard let candidate = candidatesByDocumentID[input.documentID] else {
+            throw GoldenCorpusError.missingRecordedCandidate(input.documentID)
+        }
+        guard candidate.sourceSHA256 == input.sourceSHA256 else {
+            throw GoldenCorpusError.sourceHashMismatch(input.documentID)
+        }
+        return candidate.response
     }
 }
 
@@ -224,9 +242,16 @@ struct CorpusEvaluationResult {
 }
 
 enum GoldenCorpusEvaluator {
+    static func evaluate(_ documents: [GoldenCorpusDocument]) throws -> CorpusEvaluationResult {
+        try evaluate(
+            documents,
+            using: RecordedCandidateExtractionPipeline(documents: documents)
+        )
+    }
+
     static func evaluate(
         _ documents: [GoldenCorpusDocument],
-        using pipeline: any OfflineCorpusExtractionPipeline = RecordedCandidateExtractionPipeline()
+        using pipeline: any OfflineCorpusExtractionPipeline
     ) throws -> CorpusEvaluationResult {
         var metrics = CorpusMetricAccumulator()
         var findings: [String] = []
@@ -252,7 +277,14 @@ enum GoldenCorpusEvaluator {
 
         let expected = document.expectation.observations
         let response = expectedAllowed
-            ? try pipeline.extract(document)
+            ? try pipeline.extract(
+                OfflineCorpusExtractionInput(
+                    documentID: documentID,
+                    sourceText: document.sourceText,
+                    sourceSHA256: document.descriptor.sourceSHA256,
+                    primaryDate: document.descriptor.primaryDate
+                )
+            )
             : document.candidate.response
         let candidates = response.observations
         metrics.expectedObservations += expected.count
@@ -472,6 +504,7 @@ private enum GoldenCorpusError: LocalizedError {
     case candidateValidationCountMismatch(String)
     case inconsistentDescriptor(String)
     case invalidCandidateEncoding
+    case missingRecordedCandidate(String)
     case sourceHashMismatch(String)
     case unsafeFixturePath(String)
 
@@ -483,6 +516,8 @@ private enum GoldenCorpusError: LocalizedError {
             "Corpus descriptor metadata is inconsistent for \(documentID)."
         case .invalidCandidateEncoding:
             "The recorded candidate response could not be encoded as UTF-8."
+        case .missingRecordedCandidate(let documentID):
+            "No recorded candidate exists for \(documentID)."
         case .sourceHashMismatch(let documentID):
             "The recorded candidate was not produced from the declared source for \(documentID)."
         case .unsafeFixturePath(let path):

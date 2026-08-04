@@ -75,14 +75,16 @@ struct GoldenCorpusTests {
             corpus.documents.first { $0.descriptor.id == "all-supported-metrics-table" }
         )
 
-        let result = try GoldenCorpusEvaluator.evaluate(
-            [document],
-            using: EmptyCorpusExtractionPipeline()
-        )
+        let pipeline = EmptyCorpusExtractionPipeline()
+        let result = try GoldenCorpusEvaluator.evaluate([document], using: pipeline)
 
         #expect(result.report.exactMatches == 0)
         #expect(result.report.missingObservations == document.expectation.observations.count)
         #expect(result.report.recall == 0)
+        #expect(pipeline.inputs.count == 1)
+        #expect(pipeline.inputs[0].documentID == document.descriptor.id)
+        #expect(pipeline.inputs[0].sourceText == document.sourceText)
+        #expect(pipeline.inputs[0].sourceSHA256 == document.descriptor.sourceSHA256)
     }
 
     @Test func traceabilityRequiresDistinctExactSourceOccurrences() throws {
@@ -272,10 +274,13 @@ struct GoldenCorpusTests {
     }
 }
 
-private struct EmptyCorpusExtractionPipeline: OfflineCorpusExtractionPipeline {
-    func extract(_ document: GoldenCorpusDocument) throws -> CorpusCandidateResponse {
-        CorpusCandidateResponse(
-            sourceSummary: .init(inferredPrimaryDate: document.descriptor.primaryDate),
+private final class EmptyCorpusExtractionPipeline: OfflineCorpusExtractionPipeline {
+    private(set) var inputs: [OfflineCorpusExtractionInput] = []
+
+    func extract(_ input: OfflineCorpusExtractionInput) throws -> CorpusCandidateResponse {
+        inputs.append(input)
+        return CorpusCandidateResponse(
+            sourceSummary: .init(inferredPrimaryDate: input.primaryDate),
             observations: []
         )
     }
