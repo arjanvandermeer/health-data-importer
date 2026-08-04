@@ -165,6 +165,7 @@ async function reviewPullRequest(initialPullRequest) {
       observedGitHubChecks: checkState.observedChecks,
       repositoryInstructions,
       diffTruncated: diff.truncated,
+      changedLineRanges: diff.changedLineRanges,
       diff: diff.text,
     });
   } catch (error) {
