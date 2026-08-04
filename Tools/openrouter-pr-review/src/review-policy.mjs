@@ -143,6 +143,7 @@ export function determineDecision({
   priorFindings = [],
   changedLines = null,
 }) {
+  const citationErrors = [];
   const blockers = {
     reviewInfrastructure: [],
     policy: [],
@@ -183,7 +184,9 @@ export function determineDecision({
       ...assessment.testEvidence,
     ].filter((evidence) => !isChangedEvidence(evidence, changedLines));
     if (unsupportedEvidence.length > 0) {
-      blockers.reviewInfrastructure.push(`The model cited acceptance-criterion evidence outside the changed diff for ${criterion.id}: ${formatEvidenceLocations(unsupportedEvidence)}.`);
+      const message = `The model cited acceptance-criterion evidence outside the changed diff for ${criterion.id}: ${formatEvidenceLocations(unsupportedEvidence)}.`;
+      citationErrors.push(message);
+      blockers.reviewInfrastructure.push(message);
     }
   }
 
@@ -202,7 +205,9 @@ export function determineDecision({
       (evidence) => !isChangedEvidence(evidence, changedLines)
     );
     if (unsupportedEvidence.length > 0) {
-      blockers.reviewInfrastructure.push(`The model cited prior-finding evidence outside the changed diff for ${finding.id}: ${formatEvidenceLocations(unsupportedEvidence)}.`);
+      const message = `The model cited prior-finding evidence outside the changed diff for ${finding.id}: ${formatEvidenceLocations(unsupportedEvidence)}.`;
+      citationErrors.push(message);
+      blockers.reviewInfrastructure.push(message);
     }
   }
 
@@ -235,8 +240,25 @@ export function determineDecision({
         ? "REQUEST_CHANGES"
         : "APPROVE",
     blockers,
+    citationErrors,
     deterministicBlockers: Object.values(blockers).flat(),
   };
+}
+
+export function shouldRetryCitationReview(policy) {
+  if (!policy || !Array.isArray(policy.citationErrors) || policy.citationErrors.length === 0) {
+    return false;
+  }
+
+  const citationErrors = new Set(policy.citationErrors);
+  const unrelatedInfrastructure = policy.blockers.reviewInfrastructure.filter(
+    (blocker) => !citationErrors.has(blocker)
+  );
+  return unrelatedInfrastructure.length === 0
+    && policy.blockers.policy.length === 0
+    && policy.blockers.acceptanceCriteria.length === 0
+    && policy.blockers.priorFindings.length === 0
+    && policy.blockers.code.length === 0;
 }
 
 export function formatReviewBody({
