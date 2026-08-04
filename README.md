@@ -130,7 +130,7 @@ Deploy with:
 npm run deploy
 ```
 
-The Worker injects `OPENROUTER_API_KEY` server-side and forwards authenticated OpenRouter-compatible chat completion requests. Clients must send `Authorization: Bearer <OPENROUTER_PROXY_AUTH_TOKEN>`. This prevents shipping the OpenRouter key in the iOS app and blocks unauthenticated callers, but a static app token is still extractable from a public app. Before public distribution, replace or augment it with Apple App Attest and add Cloudflare rate limits or user-level quotas.
+The Worker injects `OPENROUTER_API_KEY` server-side and forwards authenticated OpenRouter-compatible chat completion requests. Clients must send `Authorization: Bearer <OPENROUTER_PROXY_AUTH_TOKEN>`. It enforces byte-bounded JSON parsing, a request schema and model allowlist, strict opt-in browser CORS, Cloudflare per-client/IP rate limits, safe upstream errors, and `Cache-Control: no-store`. This prevents shipping the OpenRouter key in the iOS app and blocks unauthenticated callers, but a static app token is still extractable from a public app. Before public distribution, replace or augment it with Apple App Attest or user-level authentication.
 
 ## Supported inputs
 

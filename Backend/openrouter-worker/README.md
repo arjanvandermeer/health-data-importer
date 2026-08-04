@@ -34,13 +34,30 @@ Optional non-secret settings live in `wrangler.jsonc`:
 ```jsonc
 {
   "vars": {
-    "OPENROUTER_MODEL": "google/gemini-2.5-flash-lite"
+    "OPENROUTER_MODEL": "google/gemini-2.5-flash-lite",
+    "ALLOWED_MODELS": "google/gemini-2.5-flash-lite"
   }
 }
 ```
 
-`OPENROUTER_MODEL` is a fallback. When the client explicitly sends a model, the
-requested model takes precedence so CLI model comparisons behave as expected.
+`OPENROUTER_MODEL` is the fallback. Every fallback or client-selected model must
+also appear in the comma-separated `ALLOWED_MODELS` list. Add models deliberately
+rather than permitting arbitrary OpenRouter routing.
+
+Browser access is disabled by default. To allow one web origin, set an exact
+`ALLOWED_ORIGIN`, such as `https://health-importer.example`. Wildcards are rejected.
+Native iOS and macOS requests do not send `Origin` and receive no CORS headers.
+
+The checked-in Wrangler configuration defines two Cloudflare rate-limit bindings:
+
+- `CLIENT_RATE_LIMITER`: 20 requests per 60 seconds for an optional `X-Client-ID`.
+- `IP_RATE_LIMITER`: 100 requests per 60 seconds using Cloudflare's connecting IP.
+
+`X-Client-ID`, when supplied, must be an opaque 8-128 character identifier using
+letters, digits, `.`, `_`, `:`, or `-`. Do not put a patient name, email address,
+or other personal data in this header. Cloudflare rate-limit counters are local to
+a Cloudflare location and eventually consistent, so they are an abuse control,
+not an exact billing or accounting mechanism.
 
 ## Run Locally
 
@@ -74,8 +91,9 @@ After deploy, update the iOS app endpoint constant to:
 https://health-data-importer-openrouter.<your-subdomain>.workers.dev/v1/chat/completions
 ```
 
-This proxy protects the OpenRouter key from being bundled in the app. It is not yet abuse-proof for public distribution; add App Attest, rate limits, or user accounts before publishing broadly.
-The bearer token is the first authentication layer for private/test use. Do not
-ship it as the only protection in a public app; use Apple App Attest before
-public distribution so the Worker can verify requests originate from legitimate
-instances of the iOS app.
+This proxy protects the OpenRouter key from being bundled in the app. The Worker
+enforces request size, schema, model allowlist, CORS, and per-client/IP
+rate limits. It normalizes upstream failures and marks every response `no-store`.
+The bearer token remains only the first authentication layer for private/test use.
+Do not ship it as the sole protection in a public app; use Apple App Attest before
+public distribution so the Worker can verify legitimate iOS app instances.
