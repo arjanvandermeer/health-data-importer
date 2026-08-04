@@ -8,7 +8,17 @@ A standalone Swift command-line app for importing a local PDF, HTML, or Office d
 swift run health-data-importer path/to/document.pdf
 ```
 
-The tool infers the document's primary report, visit, specimen, or measurement date, prints JSON for that date only, and stores the successfully imported original in iCloud Drive.
+The tool infers the document's primary report, visit, specimen, or measurement date, prints JSON for that date only, and stores the successfully imported original in iCloud Drive. Stdout contains only the extraction JSON; archive notices and errors are written to stderr, so redirecting stdout produces a valid JSON file.
+
+Control output and archiving explicitly when needed:
+
+```bash
+swift run health-data-importer --no-archive path/to/document.pdf > extraction.json
+swift run health-data-importer --archive-dir ./ImportedFiles path/to/document.pdf
+swift run health-data-importer --output extraction.json path/to/document.pdf
+```
+
+`--no-archive` disables original-file retention. `--archive-dir` stores the original in a specific directory instead of the default iCloud location. `--output` atomically writes JSON to the selected file and leaves stdout empty. `--no-archive` and `--archive-dir` cannot be combined.
 
 Override the model if needed:
 
@@ -30,7 +40,7 @@ swift run health-data-importer files retrieve <id> [destination]
 swift run health-data-importer files delete <id>
 ```
 
-The optional destination can be a file path or a directory; when omitted, retrieval uses the current directory. For local development or machines without the app's iCloud container, set `HEALTH_DATA_IMPORTER_ARCHIVE_DIR` to use an explicit archive directory.
+The optional destination can be a file path or a directory; when omitted, retrieval uses the current directory. For local development or machines without the app's iCloud container, use `--archive-dir` for a single import or set `HEALTH_DATA_IMPORTER_ARCHIVE_DIR` to change the default archive directory.
 
 The output includes the LLM extraction, an identity validation report, and a deterministic observation validation report. The observation report says whether each observation is accepted, unsupported, or rejected, which Apple Health key it maps to when one exists, and why.
 
