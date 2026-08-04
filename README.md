@@ -199,6 +199,13 @@ hygiene, warnings-as-errors, and an unsigned iOS simulator build. See
 [`QUALITY.md`](QUALITY.md) for metrics, CI, mutation testing, live-model canaries,
 and release procedures.
 
+The versioned, non-personal offline quality corpus lives in
+[`TestCorpus/`](TestCorpus/README.md). It covers every bundled HealthKit metric
+and reports acceptance precision/recall, false acceptance/rejection,
+unsupported classification, and exact source traceability during the normal
+Swift test run. Corpus expectation changes require a written explanation and
+changelog entry.
+
 ## Automated pull request review
 
 The repository includes a GitHub-native reviewer that runs the quality gate and
