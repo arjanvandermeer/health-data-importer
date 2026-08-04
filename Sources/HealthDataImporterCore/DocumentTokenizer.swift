@@ -319,7 +319,7 @@ final class DocumentTokenizer {
         return selected
     }
 
-    private static let nameWord = #"[A-Z][A-Za-z'’-]+"#
+    private static let nameWord = #"\p{Lu}[\p{L}\p{M}'’-]+"#
     private static let horizontalSpace = #"[ \t]+"#
     private static let likelyName = #"(?:(?:Dr|Mr|Mrs|Ms|Miss|Prof)\.?"#
         + horizontalSpace
@@ -328,17 +328,17 @@ final class DocumentTokenizer {
         + #"(?:"#
         + horizontalSpace
         + nameWord
-        + #"){1,3}(?![A-Za-z])"#
+        + #"){1,3}(?!\p{L})"#
     private static let labeledNamePattern = #"\b(?i:(patient(?:[ \t]+name)?|name|doctor|clinician|provider|physician|consultant|practitioner))[ \t]*:[ \t]*("#
         + likelyName
         + #")"#
-    private static let honorificNamePattern = #"(?<![A-Za-z])(?:Dr|Mr|Mrs|Ms|Miss|Prof)\.?"#
+    private static let honorificNamePattern = #"(?<!\p{L})(?:Dr|Mr|Mrs|Ms|Miss|Prof)\.?"#
         + horizontalSpace
         + nameWord
         + #"(?:"#
         + horizontalSpace
         + nameWord
-        + #"){0,3}(?![A-Za-z])"#
+        + #"){0,3}(?!\p{L})"#
     private static let emailPattern = #"(?i)(?<![A-Za-z0-9._%+\-])[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}(?![A-Za-z0-9._%+\-])"#
     private static let urlPattern = #"(?i)\bhttps?://[^\s<>"']+"#
     private static let numericCompoundPattern = #"(?i)(?<![A-Z])[A-Zµμ](?=[^\s]*\d)(?=[^\s]*[/^])[A-Z0-9µμ%./^+\-]+(?![A-Z0-9µμ%./^+\-])"#

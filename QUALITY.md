@@ -29,11 +29,18 @@ that the iOS check was skipped.
 | Compiler warnings | 0 |
 | Credential findings | 0 |
 | Worker tests | 100% passing |
+| Golden corpus acceptance precision / recall | 100% / 100% |
+| Golden corpus false acceptance / rejection | 0 / 0 |
+| Golden corpus unsupported classification / traceability | 100% / 100% |
 | iOS simulator build | Passing |
 | Mutation score | 40% |
 
 Thresholds represent the measured baseline and may only move upward unless an
 explicitly approved architectural change makes a metric inapplicable.
+
+The non-personal `TestCorpus/v1` suite runs offline as part of `swift test` and
+therefore the quality gate and CI. Any expectation change requires a written
+manifest explanation and a `TestCorpus/CHANGELOG.md` entry.
 
 ## Behavior specifications
 

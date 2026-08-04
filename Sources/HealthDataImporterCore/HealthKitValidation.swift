@@ -323,7 +323,7 @@ enum HealthKitValidator {
     }
 
     private static func numericPrefix(from value: String) -> Double? {
-        let pattern = #"[-+]?\d+(?:[.,]\d+)?"#
+        let pattern = #"[-+]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?"#
         guard let range = value.range(of: pattern, options: .regularExpression) else {
             return nil
         }
