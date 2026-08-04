@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "documentID": "locale-scientific-unicode-duplicates",
+  "revision": 1,
+  "changeID": "v2-locale-scientific-unicode-duplicates-r1",
+  "observations": [
+    {"name":"Height","value":"1,75","unit":"m","sourceEvidence":"Height: 1,75 m","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.height","canonicalValue":175,"canonicalUnit":"cm"},
+    {"name":"Body mass","value":"7.0e1","unit":"kg","sourceEvidence":"Body mass: 7.0e1 kg","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bodyMass","canonicalValue":70,"canonicalUnit":"kg"},
+    {"name":"BMI","value":"22,9","unit":"kg/m²","sourceEvidence":"BMI: 22,9 kg/m²","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bodyMassIndex","canonicalValue":22.9,"canonicalUnit":"count"},
+    {"name":"Heart rate","value":"7.2E+1","unit":"bpm","sourceEvidence":"Heart rate: 7.2E+1 bpm","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.heartRate","canonicalValue":72,"canonicalUnit":"count/min"},
+    {"name":"Heart rate","value":"7.2E+1","unit":"bpm","sourceEvidence":"Heart rate: 7.2E+1 bpm","sourceOccurrence":2,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.heartRate","canonicalValue":72,"canonicalUnit":"count/min"},
+    {"name":"Oxygen saturation","value":"97","unit":"%","sourceEvidence":"0CR scan - 0xygen saturation: 97 %","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.oxygenSaturation","canonicalValue":97,"canonicalUnit":"%"}
+  ]
+}

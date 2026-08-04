@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "documentID": "all-supported-metrics-table",
+  "sourceSHA256": "adb7d94e9d389d3cd266afd80d11298d8c56a00a75382ab1524fa843c5ce5620",
+  "producer": {
+    "kind": "recorded-offline-candidate",
+    "name": "curated-synthetic-extraction",
+    "version": "1"
+  },
+  "response": {
+    "sourceSummary": {"inferredPrimaryDate":"2026-07-05"},
+    "observations": [
+      {"name":"Height","value":"175","unit":"cm","date":"2026-07-05","sourceText":"Height | 175 cm"},
+      {"name":"Body weight","value":"70","unit":"kg","date":"2026-07-05","sourceText":"Body weight | 70 kg"},
+      {"name":"BMI","value":"22.9","unit":"count","date":"2026-07-05","sourceText":"BMI | 22.9 count"},
+      {"name":"Body fat percentage","value":"21","unit":"%","date":"2026-07-05","sourceText":"Body fat percentage | 21 %"},
+      {"name":"Waist circumference","value":"82","unit":"cm","date":"2026-07-05","sourceText":"Waist circumference | 82 cm"},
+      {"name":"Heart rate","value":"72","unit":"bpm","date":"2026-07-05","sourceText":"Heart rate | 72 bpm"},
+      {"name":"Resting heart rate","value":"58","unit":"bpm","date":"2026-07-05","sourceText":"Resting heart rate | 58 bpm"},
+      {"name":"Heart rate variability SDNN","value":"42","unit":"ms","date":"2026-07-05","sourceText":"Heart rate variability SDNN | 42 ms"},
+      {"name":"Systolic blood pressure","value":"122","unit":"mmHg","date":"2026-07-05","sourceText":"Systolic blood pressure | 122 mmHg"},
+      {"name":"Diastolic blood pressure","value":"78","unit":"mmHg","date":"2026-07-05","sourceText":"Diastolic blood pressure | 78 mmHg"},
+      {"name":"Respiratory rate","value":"16","unit":"breaths/min","date":"2026-07-05","sourceText":"Respiratory rate | 16 breaths/min"},
+      {"name":"Oxygen saturation","value":"98","unit":"%","date":"2026-07-05","sourceText":"Oxygen saturation | 98 %"},
+      {"name":"Body temperature","value":"36.8","unit":"degC","date":"2026-07-05","sourceText":"Body temperature | 36.8 degC"},
+      {"name":"Step count","value":"8432","unit":"count","date":"2026-07-05","sourceText":"Step count | 8432 count"},
+      {"name":"Blood glucose","value":"5.4","unit":"mmol/L","date":"2026-07-05","sourceText":"Blood glucose | 5.4 mmol/L"},
+      {"name":"Dietary energy","value":"2100","unit":"kcal","date":"2026-07-05","sourceText":"Dietary energy | 2100 kcal"},
+      {"name":"Dietary water","value":"2.1","unit":"L","date":"2026-07-05","sourceText":"Dietary water | 2.1 L"}
+    ]
+  }
+}

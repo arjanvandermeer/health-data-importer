@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "documentID": "decision-boundaries",
+  "sourceSHA256": "07b5a9426d2042908b754c79fea3facddcd7108b381c6b13301ccd9ae95e85c4",
+  "producer": {
+    "kind": "recorded-offline-candidate",
+    "name": "curated-synthetic-extraction",
+    "version": "1"
+  },
+  "response": {
+    "sourceSummary": {"inferredPrimaryDate":"2026-07-07"},
+    "observations": [
+      {"name":"Heart rate","value":"20","unit":"bpm","date":"2026-07-07","sourceText":"Heart rate: 20 bpm"},
+      {"name":"Body temperature","value":"46","unit":"degC","date":"2026-07-07","sourceText":"Body temperature: 46 degC"},
+      {"name":"Serum unicorn factor","value":"4.2","unit":"sparkle/L","date":"2026-07-07","sourceText":"Serum unicorn factor: 4.2 sparkle/L"}
+    ]
+  }
+}

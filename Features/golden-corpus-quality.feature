@@ -8,10 +8,19 @@ Feature: Offline golden corpus quality
     And every expected value and unit has an exact source evidence quote
 
   Scenario: Quality metrics are reported
-    When the offline corpus is validated
+    Given source documents, expected truth, and candidate responses are separate artifacts
+    When independently recorded candidate responses are validated
     Then acceptance precision and recall are 100 percent
     And false acceptance and false rejection counts are zero
+    And missing, unexpected, duplicate, and mismatched observations are zero
     And unsupported classifications and source traceability are 100 percent
+
+  Scenario: Expectation changes are governed
+    When an expected truth fixture changes
+    Then its revision and change identifier increase
+    And a new explanation ledger record names the fixture hash
+    And prior explanation ledger records remain unchanged
+    And the corpus changelog includes the new change identifier
 
   Scenario: Adversarial corpus text is blocked
     Given a corpus document containing a model instruction override

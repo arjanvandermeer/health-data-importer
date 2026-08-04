@@ -1,12 +1,22 @@
 # Golden health-document corpus
 
-`v1/manifest.json` is a synthetic, non-personal, versioned corpus. Every
-observation records its exact value, unit, source evidence, expected validation
-decision, HealthKit key, and canonical value. The Swift test suite executes the
-corpus offline and reports acceptance precision/recall, false acceptances,
-false rejections, unsupported-classification accuracy, and traceability.
+`v1/manifest.json` is the original synthetic baseline. `v2/manifest.json`
+separates each source document, expected truth fixture, and recorded candidate
+response so the evaluator never creates model input from its answer key. The
+Swift test suite performs occurrence-aware matching and reports precision,
+recall, missing, unexpected, duplicate, and mismatched observations, false
+acceptances/rejections, unsupported-classification accuracy, and exact source
+traceability.
 
-Expectation changes are reviewable behavior changes. Update the manifest's
-`expectationChangeExplanation` and add an entry to `CHANGELOG.md` whenever an
-expected observation, decision, canonical value, or evidence quote changes.
-Do not replace real personal health data into this directory.
+Expectation changes are reviewable behavior changes. For every changed
+`v2/expectations/*.expected.json` file, increment that document's
+`expectationRevision`, assign a new `expectationChangeID`, append a matching
+record to `expectation-changes.json`, update all SHA-256 values, and add the
+change ID to `CHANGELOG.md`. `scripts/check-corpus-governance.mjs` compares the
+branch to its CI base and fails when any part of that evidence is missing.
+
+Candidate files are recorded, deterministic offline extraction outputs. They
+are deliberately independent of expectation files, declare the SHA-256 of the
+source they were extracted from, and may be replaced only with
+provenance-preserving synthetic outputs. Never place personal health data in
+this directory.

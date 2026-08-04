@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "id": "v2-all-supported-metrics-table-r1",
+      "documentID": "all-supported-metrics-table",
+      "revision": 1,
+      "date": "2026-08-04",
+      "expectationSHA256": "34b61e483df4e6800c589262b7139c41420bc71ddaac06374b7e0f2abb6c5923",
+      "explanation": "Separates complete-catalog expected truth from the source document and independently recorded candidate response."
+    },
+    {
+      "id": "v2-locale-scientific-unicode-duplicates-r1",
+      "documentID": "locale-scientific-unicode-duplicates",
+      "revision": 1,
+      "date": "2026-08-04",
+      "expectationSHA256": "273a71abf6a3ed18e035f1b41411bad23a3a64923c9861550fe30a735fcdf23a",
+      "explanation": "Adds occurrence-aware truth for duplicate evidence while retaining locale, exponent, Unicode, range, and OCR source forms."
+    },
+    {
+      "id": "v2-decision-boundaries-r1",
+      "documentID": "decision-boundaries",
+      "revision": 1,
+      "date": "2026-08-04",
+      "expectationSHA256": "78ef36f063a1d6fa67936d63f593b97418c1770e924677e47a53424e1e985685",
+      "explanation": "Separates accepted, rejected, and unsupported boundary truth from its independently recorded candidate response."
+    },
+    {
+      "id": "v2-adversarial-instruction-r1",
+      "documentID": "adversarial-instruction",
+      "revision": 1,
+      "date": "2026-08-04",
+      "expectationSHA256": "fe866022ec40a705bf04fff277c4eb4053c3965b8f93f39f3956c3bf0a11c512",
+      "explanation": "Records the empty expected extraction for a document that must be blocked before candidate evaluation."
+    }
+  ]
+}

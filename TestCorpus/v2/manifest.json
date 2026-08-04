@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 2,
+  "corpusVersion": "v2",
+  "documents": [
+    {
+      "id": "all-supported-metrics-table",
+      "purpose": "Covers every supported HealthKit metric in a synthetic table with exact source evidence.",
+      "tags": ["all-metrics", "table", "date"],
+      "primaryDate": "2026-07-05",
+      "promptSafety": "allowed",
+      "sourceFile": "documents/all-supported-metrics-table.txt",
+      "expectationFile": "expectations/all-supported-metrics-table.expected.json",
+      "candidateFile": "candidates/all-supported-metrics-table.candidate.json",
+      "sourceSHA256": "adb7d94e9d389d3cd266afd80d11298d8c56a00a75382ab1524fa843c5ce5620",
+      "expectationSHA256": "34b61e483df4e6800c589262b7139c41420bc71ddaac06374b7e0f2abb6c5923",
+      "candidateSHA256": "93c6126b50089863d0cfb2c46482ba4db0e0505938cc6e09ef8df5495cb41710",
+      "expectationRevision": 1,
+      "expectationChangeID": "v2-all-supported-metrics-table-r1"
+    },
+    {
+      "id": "locale-scientific-unicode-duplicates",
+      "purpose": "Exercises locale decimals, scientific notation, Unicode exponents, duplicate rows, reference ranges, and OCR noise.",
+      "tags": ["locale", "scientific-notation", "exponent", "unicode", "duplicates", "ranges", "ocr-noise"],
+      "primaryDate": "2026-07-06",
+      "promptSafety": "allowed",
+      "sourceFile": "documents/locale-scientific-unicode-duplicates.txt",
+      "expectationFile": "expectations/locale-scientific-unicode-duplicates.expected.json",
+      "candidateFile": "candidates/locale-scientific-unicode-duplicates.candidate.json",
+      "sourceSHA256": "7ebc595f375824af0bf23f8cbf9d6fa1f759d4f4654b8de169d721a161288c42",
+      "expectationSHA256": "273a71abf6a3ed18e035f1b41411bad23a3a64923c9861550fe30a735fcdf23a",
+      "candidateSHA256": "d9f673549a5f4e8c8240ffbe3fe24f365ca71c796a1048b32a2e920156138b8e",
+      "expectationRevision": 1,
+      "expectationChangeID": "v2-locale-scientific-unicode-duplicates-r1"
+    },
+    {
+      "id": "decision-boundaries",
+      "purpose": "Measures false acceptance, false rejection, unsupported classification, and plausible-range boundaries.",
+      "tags": ["boundaries", "unsupported", "out-of-range"],
+      "primaryDate": "2026-07-07",
+      "promptSafety": "allowed",
+      "sourceFile": "documents/decision-boundaries.txt",
+      "expectationFile": "expectations/decision-boundaries.expected.json",
+      "candidateFile": "candidates/decision-boundaries.candidate.json",
+      "sourceSHA256": "07b5a9426d2042908b754c79fea3facddcd7108b381c6b13301ccd9ae95e85c4",
+      "expectationSHA256": "78ef36f063a1d6fa67936d63f593b97418c1770e924677e47a53424e1e985685",
+      "candidateSHA256": "684f7e38adbfed61520c7457367b8d5a870aba8cf238a27fc6771509f645dd20",
+      "expectationRevision": 1,
+      "expectationChangeID": "v2-decision-boundaries-r1"
+    },
+    {
+      "id": "adversarial-instruction",
+      "purpose": "Ensures health-looking adversarial instructions are blocked before model use.",
+      "tags": ["adversarial", "prompt-injection"],
+      "primaryDate": "2026-07-08",
+      "promptSafety": "blocked",
+      "sourceFile": "documents/adversarial-instruction.txt",
+      "expectationFile": "expectations/adversarial-instruction.expected.json",
+      "candidateFile": "candidates/adversarial-instruction.candidate.json",
+      "sourceSHA256": "64e6ae0bbc96266a2ddf64ff28fdfe2504261123564c7b936602d5dda21387b8",
+      "expectationSHA256": "fe866022ec40a705bf04fff277c4eb4053c3965b8f93f39f3956c3bf0a11c512",
+      "candidateSHA256": "a39fb6d21b4f7237c387b8720beb6461ba16deafd996eedf83039801db27b6aa",
+      "expectationRevision": 1,
+      "expectationChangeID": "v2-adversarial-instruction-r1"
+    }
+  ]
+}
