@@ -10,12 +10,17 @@ on:
   schedule:
     - cron: "17 3 * * *"
 
+permissions:
+  contents: read
+
 jobs:
   token-fidelity:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - name: Run repeated live extraction canary
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -24,7 +29,7 @@ jobs:
           LIVE_OPENROUTER_RUNS: ${{ inputs.runs || '5' }}
         run: |
           if [[ -z "$OPENROUTER_API_KEY" ]]; then
-            echo "OPENROUTER_API_KEY is not configured; skipping live canary."
-            exit 0
+            echo "::error::OPENROUTER_API_KEY is required for the live canary."
+            exit 1
           fi
           swift test --filter liveModel

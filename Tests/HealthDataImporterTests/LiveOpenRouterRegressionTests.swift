@@ -9,17 +9,13 @@ import Testing
     #expect(!sourceSupportsObservationName("Blood glucose", sourceText: "Total cholesterol 5.4 mmol/L"))
 }
 
-@Test func liveModelNormalSampleRegression() async throws {
-    guard liveModelRegressionTestsEnabled else {
-        return
-    }
-
+@Test(.enabled(if: liveModelRegressionTestsEnabled, "Live model regression is disabled unless LIVE_MODEL_REGRESSION_TESTS=1."))
+func liveModelNormalSampleRegression() async throws {
     let configuration = EnvLoader.loadLLMConfiguration()
     guard configuration.provider != .openRouter
         || !configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else {
-        Issue.record("Set OPENROUTER_API_KEY before running live OpenRouter regression tests.")
-        return
+        throw LiveRegressionConfigurationError.missingOpenRouterAPIKey
     }
 
     let runs = max(1, Int(ProcessInfo.processInfo.environment["LIVE_OPENROUTER_RUNS"] ?? "1") ?? 1)
@@ -42,17 +38,13 @@ import Testing
     }
 }
 
-@Test func liveModelOutOfRangeSampleRegression() async throws {
-    guard liveModelRegressionTestsEnabled else {
-        return
-    }
-
+@Test(.enabled(if: liveModelRegressionTestsEnabled, "Live model regression is disabled unless LIVE_MODEL_REGRESSION_TESTS=1."))
+func liveModelOutOfRangeSampleRegression() async throws {
     let configuration = EnvLoader.loadLLMConfiguration()
     guard configuration.provider != .openRouter
         || !configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else {
-        Issue.record("Set OPENROUTER_API_KEY or a local .env before running live OpenRouter regression tests.")
-        return
+        throw LiveRegressionConfigurationError.missingOpenRouterAPIKey
     }
 
     let expectation = try TestFixtures.sampleExpectation("dummy_health_report_out_of_range.expected.json")
@@ -72,6 +64,14 @@ import Testing
 private var liveModelRegressionTestsEnabled: Bool {
     ProcessInfo.processInfo.environment["LIVE_MODEL_REGRESSION_TESTS"] == "1"
         || ProcessInfo.processInfo.environment["LIVE_OPENROUTER_REGRESSION_TESTS"] == "1"
+}
+
+private enum LiveRegressionConfigurationError: LocalizedError {
+    case missingOpenRouterAPIKey
+
+    var errorDescription: String? {
+        "OPENROUTER_API_KEY is required when live OpenRouter regression tests are enabled."
+    }
 }
 
 private func assertLiveExtraction(

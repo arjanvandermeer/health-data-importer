@@ -1,35 +1,21 @@
-name: Mutation testing
+name: Mutation testing unavailable
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "41 4 * * 1"
+
+permissions:
+  contents: read
 
 jobs:
-  swift-mutation:
+  runner-not-pinned:
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
-      - name: Install Swift Mutation Testing
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Report unavailable mutation check
         run: |
-          brew tap ericodx/homebrew-tools
-          brew trust --formula ericodx/tools/swift-mutation-testing
-          brew install swift-mutation-testing
-      - name: Cache mutation results
-        uses: actions/cache@v4
-        with:
-          path: .swift-mutation-testing-cache
-          key: mutation-${{ hashFiles('Sources/**/*.swift', 'Tests/**/*.swift') }}
-          restore-keys: mutation-
-      - name: Run mutation suite
-        run: swift-mutation-testing "${{ github.workspace }}" --quiet
-      - name: Enforce mutation score
-        run: node scripts/check-mutation-score.mjs mutation-report.json
-      - name: Upload mutation report
-        uses: actions/upload-artifact@v4
-        with:
-          name: mutation-report
-          path: |
-            mutation-report.json
-            mutation-report.html
+          echo "::error::Mutation testing is unavailable: no reviewed, immutable runner artifact is pinned."
+          echo "The previous Homebrew tap/trust/install path is intentionally disabled. See QUALITY.md."
+          exit 1

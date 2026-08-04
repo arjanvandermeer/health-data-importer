@@ -1,40 +1,51 @@
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const reportPath = process.argv[2] ?? "mutation-report.json";
-const minimum = Number(process.env.MUTATION_SCORE_MINIMUM ?? "40");
-const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
-const mutants = Object.values(report.files ?? {}).flatMap((file) => file.mutants ?? []);
-const counts = {
-  Killed: 0,
-  Survived: 0,
-  Timeout: 0,
-  NoCoverage: 0,
-  CompileError: 0,
-};
-
-for (const mutant of mutants) {
-  // swift-mutation-testing reports a test-process failure as "Crash"; that is
-  // the mechanism by which a mutant is killed.
-  const status = mutant.status === "Crash" ? "Killed" : mutant.status;
-  counts[status] = (counts[status] ?? 0) + 1;
+export function evaluateMutations(report, minimum = 40) {
+  const mutants = Object.entries(report.files ?? {}).flatMap(([file, value]) =>
+    (value.mutants ?? []).map(mutant => ({ file, ...mutant })),
+  );
+  const counts = { Killed: 0, Survived: 0, Timeout: 0, NoCoverage: 0, CompileError: 0, InfrastructureCrash: 0 };
+  const survivors = [];
+  for (const mutant of mutants) {
+    const status = ["Killed", "TestFailure", "AssertionFailure"].includes(mutant.status)
+      ? "Killed"
+      : mutant.status === "Crash" ? "InfrastructureCrash" : mutant.status;
+    counts[status] = (counts[status] ?? 0) + 1;
+    if (status === "Survived") survivors.push(mutant);
+  }
+  const denominator = counts.Killed + counts.Survived + counts.Timeout + counts.NoCoverage;
+  if (denominator === 0) throw new Error("Mutation report contains no scored mutants.");
+  const score = counts.Killed / denominator * 100;
+  const failures = [];
+  if (counts.InfrastructureCrash > 0) failures.push(`${counts.InfrastructureCrash} infrastructure crash(es) cannot be counted as killed mutants`);
+  if (score < minimum) failures.push(`mutation score ${score.toFixed(2)}% is below ${minimum}%`);
+  return { counts, score, survivors, failures };
 }
 
-const denominator =
-  counts.Killed + counts.Survived + counts.Timeout + counts.NoCoverage;
-if (denominator === 0) {
-  console.error("Mutation report contains no scored mutants.");
-  process.exit(1);
+export function survivorMarkdown(result) {
+  const rows = result.survivors.map(mutant => {
+    const location = mutant.location?.start?.line ?? mutant.line ?? "?";
+    const mutation = mutant.mutatorName ?? mutant.mutator ?? mutant.replacement ?? "unknown mutation";
+    return `| \`${mutant.file}\` | ${location} | ${String(mutation).replaceAll("|", "\\|")} |`;
+  });
+  return ["# Surviving mutants", "", "Each row is an actionable missing assertion or coverage gap.", "",
+    "| File | Line | Mutation |", "| --- | ---: | --- |", ...(rows.length ? rows : ["| — | — | None |"]), ""].join("\n");
 }
 
-const score = (counts.Killed / denominator) * 100;
-console.log(
-  `Mutation score: ${score.toFixed(2)}% ` +
-    `(killed ${counts.Killed}, survived ${counts.Survived}, ` +
-    `timeouts ${counts.Timeout}, no coverage ${counts.NoCoverage})`,
-);
-console.log(`Required mutation score: ${minimum}%`);
+function main() {
+  const reportPath = process.argv[2] ?? "mutation-report.json";
+  const outputPath = process.argv[3] ?? "mutation-survivors.md";
+  const minimum = Number(process.env.MUTATION_SCORE_MINIMUM ?? "40");
+  const result = evaluateMutations(JSON.parse(fs.readFileSync(reportPath, "utf8")), minimum);
+  fs.writeFileSync(outputPath, survivorMarkdown(result));
+  console.log(`Mutation score: ${result.score.toFixed(2)}% (killed ${result.counts.Killed}, survived ${result.counts.Survived}, timeouts ${result.counts.Timeout}, no coverage ${result.counts.NoCoverage}, infrastructure crashes ${result.counts.InfrastructureCrash})`);
+  console.log(`Actionable survivors: ${result.survivors.length}; report: ${outputPath}`);
+  for (const failure of result.failures) console.error(`Mutation failure: ${failure}`);
+  if (result.failures.length > 0) process.exitCode = 1;
+}
 
-if (score < minimum) {
-  console.error(`Mutation score ${score.toFixed(2)}% is below ${minimum}%.`);
-  process.exit(1);
+if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+  try { main(); } catch (error) { console.error(error.message); process.exitCode = 2; }
 }

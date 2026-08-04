@@ -13,6 +13,9 @@ swift test --enable-code-coverage
 coverage_path="$(swift test --show-codecov-path)"
 node "$gate_root/scripts/check-coverage.mjs" "$coverage_path"
 
+echo "==> Quality metric script tests"
+node --test "$gate_root"/scripts/*.test.mjs
+
 echo "==> Cloudflare Worker tests"
 npm --prefix Backend/openrouter-worker test
 
@@ -35,6 +38,8 @@ if [[ "${QUALITY_SKIP_IOS:-0}" != "1" ]]; then
     -derivedDataPath "$derived_data" \
     CODE_SIGNING_ALLOWED=NO \
     build
+else
+  echo "SKIPPED: iOS simulator build (QUALITY_SKIP_IOS=1)."
 fi
 
 echo "Quality gate passed."

@@ -66,6 +66,7 @@ jobs:
     outputs:
       number: ${{ steps.pr.outputs.number }}
       head_sha: ${{ steps.pr.outputs.head_sha }}
+      base_sha: ${{ steps.pr.outputs.base_sha }}
     steps:
       - id: pr
         name: Resolve the exact pull request head
@@ -79,9 +80,12 @@ jobs:
           number="${EVENT_PR_NUMBER:-$INPUT_PR_NUMBER}"
           [[ "$number" =~ ^[0-9]+$ ]]
           head_sha="$(gh api "repos/$REPOSITORY/pulls/$number" --jq '.head.sha')"
+          base_sha="$(gh api "repos/$REPOSITORY/pulls/$number" --jq '.base.sha')"
           [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]]
           echo "number=$number" >> "$GITHUB_OUTPUT"
           echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
 
   validate:
     name: PR review preflight
@@ -103,6 +107,7 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.head_sha }}
           path: candidate
+          fetch-depth: 0
           persist-credentials: false
       - name: Configure Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -115,6 +120,7 @@ jobs:
       - name: Run repository quality contract against the PR SHA
         env:
           QUALITY_PROJECT_ROOT: ${{ github.workspace }}/candidate
+          COVERAGE_DIFF_BASE: ${{ needs.prepare.outputs.base_sha }}
         run: ./trusted/scripts/quality-gate.sh
 
   review:
