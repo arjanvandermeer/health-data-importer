@@ -20,12 +20,13 @@ that the iOS check was skipped.
 
 | Metric | Required |
 | --- | ---: |
-| Overall Swift line coverage | 65% |
-| `HealthDataImporterEngine.swift` line coverage | 85% |
-| `DocumentTokenizer.swift` line coverage | 90% |
-| `HealthKitValidation.swift` line coverage | 75% |
-| `PromptInjectionValidator.swift` line coverage | 90% |
-| `ImportedFileStore.swift` line coverage | 70% |
+| Overall Swift line / function / region coverage | 75% / 70% / 60% |
+| Changed executable Swift line coverage | 90% |
+| `HealthDataImporterEngine.swift` line / function / region | 85% / 70% / 80% |
+| `DocumentTokenizer.swift` line / function / region | 90% / 90% / 90% |
+| `HealthKitValidation.swift` line / function / region | 75% / 80% / 65% |
+| `PromptInjectionValidator.swift` line / function / region | 90% / 90% / 80% |
+| `ImportedFileStore.swift` line / function / region | 80% / 80% / 70% |
 | Compiler warnings | 0 |
 | Credential findings | 0 |
 | Worker tests | 100% passing |
@@ -57,16 +58,37 @@ The central extraction invariant is:
 `.github/workflows/live-model-canary.yml` runs repeated real extractions nightly
 and on demand. Configure the repository secret `OPENROUTER_API_KEY` to enable it.
 The canary requires exact preservation of `122/78` and its source snippet over
-every configured run.
+every configured run. The normal offline suite reports live tests as disabled
+with a reason. The live workflow fails when its required secret is absent; it
+must never turn missing configuration into a successful skip.
 
 ## Mutation testing
 
-`.github/workflows/mutation.yml` runs the Swift 6.2-compatible
-`swift-mutation-testing` runner weekly and on demand. A bounded baseline using
-the relational-operator mutator scored 45.5% (50 killed, 60 survived), so the
-initial required score is 40%. The workflow uploads JSON and HTML reports.
-Surviving mutants are actionable test gaps; the threshold should be ratcheted
-up as those gaps are closed.
+Mutation execution is currently unavailable. The former workflow installed and
+trusted a moving third-party Homebrew tap, so installation and the schedule are
+disabled until an exact reviewed artifact and digest are pinned and the runner
+is isolated. Dispatching `.github/workflows/mutation.yml` deliberately fails
+with this reason instead of producing a false green check.
+
+`scripts/check-mutation-score.mjs` remains the report contract for a future
+pinned runner. It keeps assertion/test failures separate from infrastructure
+crashes and timeouts, fails on infrastructure crashes, enforces the 40% score,
+and writes `mutation-survivors.md` with actionable file/line entries. When a
+pinned runner is restored, JSON, HTML, and survivor Markdown must be uploaded by
+an action pinned to a full commit SHA.
+
+## Skipped and unavailable checks
+
+- Live-model tests are explicitly reported as disabled during normal offline
+  runs. They are non-deterministic and only execute when `LIVE_MODEL_REGRESSION_TESTS=1`.
+- Mutation execution is unavailable for the security reason above.
+- `QUALITY_SKIP_IOS=1` prints an explicit skip and is allowed only when Xcode is
+  unavailable; handoffs must repeat that skip.
+- Signed-device iCloud validation remains a manual release check because the
+  simulator cannot validate the production iCloud container and signing path.
+
+All GitHub Actions are pinned to full commit SHAs, checkout credentials are not
+persisted, and workflows declare least-privilege permissions.
 
 ## Pull-request and release procedure
 
