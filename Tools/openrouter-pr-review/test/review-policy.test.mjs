@@ -22,6 +22,7 @@ import {
   reviewMarker,
   reviewedDecisionForSHA,
   reviewedOutcomeForSHA,
+  shouldRetryCitationReview,
   truncateText,
 } from "../src/review-policy.mjs";
 
@@ -172,6 +173,44 @@ test("acceptance evidence outside changed lines defers instead of falsely reject
   assert.deepEqual(result.blockers.acceptanceCriteria, []);
 });
 
+test("citation correction is attempted only when citation errors are the sole blocker", () => {
+  const criterion = { id: "issue-49-criterion-1", text: "Responses are never cached." };
+  const review = normalizeModelReview(validReview({
+    criterionAssessments: [{
+      id: criterion.id,
+      status: "SATISFIED",
+      rationale: "Implemented and tested.",
+      implementationEvidence: [evidence("worker.js", 40)],
+      testEvidence: [evidence("worker.test.js", 20)],
+    }],
+  }));
+  const baseInput = {
+    modelReview: review,
+    requiredChecks: successfulChecks(),
+    issueNumbers: [49],
+    diffTruncated: false,
+    acceptanceCriteria: [criterion],
+    changedLines: new Set([
+      changedLineKey("worker.js", 39),
+      changedLineKey("worker.test.js", 20),
+    ]),
+  };
+  const citationOnly = determineDecision(baseInput);
+  assert.equal(shouldRetryCitationReview(citationOnly), true);
+
+  const withFailedCheck = determineDecision({
+    ...baseInput,
+    requiredChecks: [{ name: "quality", status: "completed", conclusion: "failure" }],
+  });
+  assert.equal(shouldRetryCitationReview(withFailedCheck), false);
+  assert.equal(shouldRetryCitationReview(determineDecision({
+    modelReview: validReview(),
+    requiredChecks: successfulChecks(),
+    issueNumbers: [49],
+    diffTruncated: false,
+  })), false);
+});
+
 test("acceptance criteria require explicit implementation and regression-test evidence", () => {
   const criterion = { id: "issue-43-criterion-1", text: "Carry prior findings forward." };
   const missingAssessment = determineDecision({
@@ -312,6 +351,21 @@ test("review context is bounded before it is sent to the provider", () => {
   assert.match(context.priorReviews[0].body, /CONTEXT TRUNCATED/);
 });
 
+test("dismissed and infrastructure-only automated reviews are excluded from model context", () => {
+  const blockedBody = `REVIEW BLOCKED\n\n${reviewMarker(headSHA, "REVIEW_BLOCKED")}`;
+  const context = boundedReviewContext({
+    reviews: [
+      { id: 1, state: "DISMISSED", body: "stale citation" },
+      { id: 2, state: "COMMENTED", body: blockedBody },
+      { id: 3, state: "CHANGES_REQUESTED", body: "active finding" },
+    ],
+    pullRequestComments: [],
+    linkedIssueComments: [],
+  });
+
+  assert.deepEqual(context.priorReviews.map((review) => review.id), [3]);
+});
+
 test("truncation is explicit and cannot result in approval", () => {
   const result = truncateText("123456", 4);
   assert.equal(result.truncated, true);
@@ -374,7 +428,8 @@ test("OpenRouter request uses strict structured output and authoritative changed
   });
 
   const changedLineRanges = [{ path: "src/file.js", ranges: ["4-7", "10"] }];
-  const result = await client.review({ diff: "untrusted", changedLineRanges });
+  const citationCorrection = { errors: ["src/file.js:3 is unchanged"] };
+  const result = await client.review({ diff: "untrusted", changedLineRanges, citationCorrection });
 
   assert.equal(requestBody.model, "openrouter/auto");
   assert.equal(requestBody.response_format.type, "json_schema");
@@ -382,8 +437,11 @@ test("OpenRouter request uses strict structured output and authoritative changed
   assert.ok(requestBody.response_format.json_schema.schema.required.includes("criterionAssessments"));
   assert.ok(requestBody.response_format.json_schema.schema.required.includes("priorFindingAssessments"));
   assert.equal(requestBody.provider.require_parameters, true);
-  assert.deepEqual(JSON.parse(requestBody.messages[1].content).changedLineRanges, changedLineRanges);
+  const modelInput = JSON.parse(requestBody.messages[1].content);
+  assert.deepEqual(modelInput.changedLineRanges, changedLineRanges);
+  assert.deepEqual(modelInput.citationCorrection, citationCorrection);
   assert.match(requestBody.messages[0].content, /authoritative new-file line numbers/);
+  assert.match(requestBody.messages[0].content, /complete fresh review/);
   assert.equal(result.model, "provider/review-model");
   assert.equal(result.review.decision, "APPROVE");
 });
@@ -471,6 +529,8 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
     "utf8"
   );
   assert.match(runner, /changedLineRanges: diff\.changedLineRanges/);
+  assert.match(runner, /shouldRetryCitationReview\(policy\)/);
+  assert.match(runner, /citationCorrection:/);
 });
 
 test("quality gate supports a trusted script validating a separate candidate checkout", async () => {

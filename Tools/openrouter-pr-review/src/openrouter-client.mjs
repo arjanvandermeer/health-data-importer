@@ -216,6 +216,8 @@ Review architecture, correctness, edge cases, concurrency, security, authorizati
 
 The changedLineRanges field is workflow-generated location metadata. Every path and line used in findings, implementationEvidence, testEvidence, or prior-finding evidence MUST appear in changedLineRanges. Use those ranges as the authoritative new-file line numbers; do not estimate line numbers by counting the diff.
 
+When citationCorrection is present, it is workflow-generated feedback that the previous review cited lines outside changedLineRanges. Return a complete fresh review, preserve any substantive findings, and replace every listed invalid citation with precise evidence from changedLineRanges. Do not repeat the rejected locations.
+
 Return exactly one criterionAssessments entry for every acceptanceCriteria item in the user input, preserving its id. Mark it SATISFIED only when the supplied diff contains both precise implementation evidence and precise regression-test evidence. Return exactly one priorFindingAssessments entry for every priorFindings item, preserving its id. Mark it RESOLVED only with precise evidence in the current diff. Do not omit, rename, or invent assessment ids.
 
 Set blocking=true for anything that can cause incorrect behavior, security or privacy exposure, data loss, broken contracts, failed acceptance criteria, missing durable regression coverage, stale required documentation, or unsafe deployment. Choose APPROVE only when no blocking findings exist, every acceptance criterion is satisfied with implementation and test evidence, and every prior finding is resolved with evidence. You are advising a deterministic policy layer; you cannot override CI, issue-link, stale-SHA, diff-completeness, acceptance-criteria, or prior-finding gates.`;

@@ -102,8 +102,15 @@ function appendStructuredCommentFindings({ findings, comments, idPrefix, source,
 }
 
 export function boundedReviewContext({ reviews, pullRequestComments, linkedIssueComments }) {
+  const relevantReviews = reviews.filter((review) => {
+    if (String(review.state ?? "").toUpperCase() === "DISMISSED") {
+      return false;
+    }
+    return !/<!-- openrouter-pr-review head:[0-9a-f]{40} decision:REVIEW_BLOCKED -->\s*$/i.test(review.body ?? "");
+  });
+
   return {
-    priorReviews: reviews.slice(-20).map((review) => ({
+    priorReviews: relevantReviews.slice(-20).map((review) => ({
       id: review.id,
       author: review.user?.login ?? "unknown",
       state: review.state,
