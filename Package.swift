@@ -26,13 +26,21 @@ let package = Package(
                 .process("Resources")
             ]
         ),
+        .target(
+            name: "HealthDataImporterCLIKit",
+            dependencies: ["HealthDataImporterCore"]
+        ),
         .executableTarget(
             name: "HealthDataImporter",
-            dependencies: ["HealthDataImporterCore"]
+            dependencies: ["HealthDataImporterCLIKit"]
         ),
         .testTarget(
             name: "HealthDataImporterTests",
             dependencies: ["HealthDataImporterCore"]
+        ),
+        .testTarget(
+            name: "HealthDataImporterCLIKitTests",
+            dependencies: ["HealthDataImporterCLIKit", "HealthDataImporterCore"]
         ),
     ]
 )
