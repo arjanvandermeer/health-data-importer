@@ -15,15 +15,31 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
                 model: model,
                 instructions: PromptResolver.systemPrompt(for: configuration)
             )
-            var extraction: AppleFoundationHealthExtraction
+            let pipelineOutput: AppleFoundationObservationCandidatePipelineOutput<AppleFoundationHealthExtraction>
             do {
-                let response = try await session.respond(
-                    to: AppleFoundationPromptBuilder.userPrompt(for: document),
-                    generating: AppleFoundationMetadataExtraction.self,
-                    includeSchemaInPrompt: true,
-                    options: GenerationOptions(sampling: .greedy, temperature: 0)
-                )
-                extraction = response.content.healthExtraction
+                pipelineOutput = try await AppleFoundationObservationCandidatePipeline.run(
+                    documentText: document.text
+                ) { candidates in
+                    let response = try await session.respond(
+                        to: AppleFoundationPromptBuilder.userPrompt(
+                            for: document,
+                            candidates: candidates
+                        ),
+                        generating: AppleFoundationMetadataExtraction.self,
+                        includeSchemaInPrompt: true,
+                        options: GenerationOptions(sampling: .greedy, temperature: 0)
+                    )
+                    return (
+                        metadata: response.content.healthExtraction,
+                        classifications: response.content.observationClassifications.map {
+                            AppleFoundationObservationClassification(
+                                candidateID: $0.candidateID,
+                                name: $0.name,
+                                appleHealthCategory: $0.appleHealthCategory
+                            )
+                        }
+                    )
+                }
             } catch let error as LanguageModelSession.GenerationError {
                 throw LLMClientError.appleFoundationGenerationFailed(
                     error.errorDescription ?? error.localizedDescription
@@ -32,31 +48,17 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
                 throw LLMClientError.appleFoundationGenerationFailed(error.localizedDescription)
             }
 
-            extraction = AppleFoundationExtractionPostprocessor.sanitize(
-                extraction,
-                document: document
-            )
-
-            do {
-                let supplemental = try await supplementalObservationExtraction(
-                    from: document,
-                    configuration: configuration,
-                    model: model
-                )
-                extraction.observations.append(contentsOf: supplemental.observations)
-                extraction.warnings.append(contentsOf: supplemental.warnings)
-            } catch {
-                extraction.warnings.append(
-                    "Apple Foundation supplemental observation pass failed: \(error.localizedDescription)"
-                )
-            }
-
+            var extraction = pipelineOutput.metadata
+            extraction.observations = pipelineOutput.reconciliation.observations
             let sanitized = AppleFoundationExtractionPostprocessor.sanitize(
                 extraction,
                 document: document
             )
 
-            return try AppleFoundationJSONEncoder.encode(sanitized)
+            return try AppleFoundationJSONEncoder.encode(
+                sanitized,
+                diagnostics: pipelineOutput.reconciliation.diagnostics
+            )
         }
 
         throw LLMClientError.appleFoundationModelsUnavailable(
@@ -69,122 +71,7 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
 #endif
     }
 
-#if canImport(FoundationModels)
-    @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-    private func supplementalObservationExtraction(
-        from document: ImportedDocument,
-        configuration: LLMConfiguration,
-        model: SystemLanguageModel
-    ) async throws -> AppleFoundationObservationBackfill {
-        let evidenceBlocks = AppleFoundationObservationEvidenceExtractor.evidenceBlocks(for: document.text)
-        guard !evidenceBlocks.isEmpty else {
-            return AppleFoundationObservationBackfill(observations: [], warnings: [])
-        }
-
-        var combined = AppleFoundationObservationBackfill(observations: [], warnings: [])
-        for (index, evidenceBlock) in evidenceBlocks.enumerated() {
-            do {
-                var observations = try await generateObservationBatch(
-                    prompt: AppleFoundationPromptBuilder.observationBackfillPrompt(evidenceBlock: evidenceBlock),
-                    evidenceBlock: evidenceBlock,
-                    configuration: configuration,
-                    model: model
-                )
-                if observations.isEmpty {
-                    observations = try await generateObservationBatch(
-                        prompt: AppleFoundationPromptBuilder.observationRetryPrompt(evidenceBlock: evidenceBlock),
-                        evidenceBlock: evidenceBlock,
-                        configuration: configuration,
-                        model: model
-                    )
-                }
-                if observations.isEmpty {
-                    observations = AppleFoundationSemanticTokenObservationResolver.observations(
-                        in: evidenceBlock
-                    )
-                }
-                combined.observations.append(contentsOf: observations)
-            } catch {
-                combined.warnings.append(
-                    "Apple Foundation observation batch \(index + 1) failed: \(error.localizedDescription)"
-                )
-            }
-        }
-
-        return combined
-    }
-
-    @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-    private func generateObservationBatch(
-        prompt: String,
-        evidenceBlock: String,
-        configuration: LLMConfiguration,
-        model: SystemLanguageModel
-    ) async throws -> [AppleFoundationObservation] {
-        let session = LanguageModelSession(
-            model: model,
-            instructions: PromptResolver.systemPrompt(for: configuration)
-        )
-        let response = try await session.respond(
-            to: prompt,
-            generating: AppleFoundationObservationBackfill.self,
-            includeSchemaInPrompt: true,
-            options: GenerationOptions(sampling: .greedy, temperature: 0)
-        )
-
-        return AppleFoundationExtractionPostprocessor.sanitizeObservations(
-            response.content.observations,
-            documentText: evidenceBlock
-        )
-    }
-#endif
 }
-
-#if canImport(FoundationModels)
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-enum AppleFoundationSemanticTokenObservationResolver {
-    static func observations(in evidenceBlock: String) -> [AppleFoundationObservation] {
-        let sourceText = evidenceBlock.replacingOccurrences(
-            of: #"^\d+\.\s*"#,
-            with: "",
-            options: .regularExpression
-        )
-        guard let registry = try? DigitBearingTermRegistry.loadBundled() else {
-            return []
-        }
-
-        return registry.semanticMatches(in: sourceText).compactMap { semanticMatch in
-            guard semanticMatch.entry.observationName != nil else {
-                return nil
-            }
-            let escapedToken = NSRegularExpression.escapedPattern(for: semanticMatch.token)
-            let pattern = #"(?i)\#(escapedToken)\s+(TOKEN_[A-Z]{4}|[-+]?\d+(?:[.,]\d+)?)\s+(TOKEN_[A-Z]{4}|%|[A-Za-zµμ]+(?:/[A-Za-z0-9µμ.^]+)*)"#
-            guard let regex = try? NSRegularExpression(pattern: pattern),
-                  let match = regex.firstMatch(
-                      in: sourceText,
-                      range: NSRange(sourceText.startIndex..., in: sourceText)
-                  ),
-                  let valueRange = Range(match.range(at: 1), in: sourceText),
-                  let unitRange = Range(match.range(at: 2), in: sourceText) else {
-                return nil
-            }
-
-            return AppleFoundationObservation(
-                appleHealthCategory: semanticMatch.entry.category ?? "other",
-                name: semanticMatch.token,
-                value: String(sourceText[valueRange]),
-                unit: String(sourceText[unitRange]),
-                referenceRange: nil,
-                status: nil,
-                date: nil,
-                time: nil,
-                endDateOrTime: nil,
-                sourceText: sourceText
-            )
-        }
-    }
-}
-#endif
 
 #if canImport(FoundationModels)
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
@@ -225,7 +112,22 @@ enum AppleFoundationAvailability {
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 enum AppleFoundationPromptBuilder {
     static func userPrompt(for document: ImportedDocument) -> String {
-        """
+        let candidates = (try? AppleFoundationObservationCandidateExtractor.extract(
+            from: document.text
+        )) ?? []
+        return userPrompt(for: document, candidates: candidates)
+    }
+
+    static func userPrompt(
+        for document: ImportedDocument,
+        candidates: [AppleFoundationObservationCandidate]
+    ) -> String {
+        let unresolvedCandidates = candidates.filter { $0.deterministicCategory == "other" }
+        let candidateList = unresolvedCandidates.isEmpty
+            ? "None. Return an empty observationClassifications list."
+            : unresolvedCandidates.map { "\($0.id) | \($0.rawLabel)" }.joined(separator: "\n")
+
+        return """
         INPUT METADATA
         fileName: \(document.fileName)
         documentType: \(document.documentType)
@@ -234,54 +136,28 @@ enum AppleFoundationPromptBuilder {
         wasTruncated: \(document.wasTruncated)
 
         TASK
-        Generate the structured metadata and clinical-list extraction value for this document.
+        Generate structured document metadata and clinical-list fields for this document.
         Scan the entire document line by line.
         Extract source summary, patient, clinician, organization, encounter, medications,
         conditions, allergies, immunizations, procedures, appointments, and warnings.
-        Return observations as an empty list. Dedicated evidence batches extract observations.
+        Swift code has already extracted every numeric observation candidate. Do not extract,
+        validate, correct, or reproduce any observation value, unit, or source text.
+        For each listed candidate, either return one observationClassifications item or omit it.
+        Copy candidateID and name exactly from the list. Set appleHealthCategory to exactly one of:
+        bodyMeasurement, vital, activity, nutrition, lab, or other.
+        Never invent a candidate ID and never return the same candidate ID more than once.
         Use only facts present in DOCUMENT TEXT and INPUT METADATA.
         Preserve token placeholders exactly in all extracted fields.
         Leave unknown scalar fields nil and unknown list fields empty.
+
+        OBSERVATION CANDIDATES REQUIRING CLASSIFICATION
+        \(candidateList)
 
         DOCUMENT TEXT
         ---
 
         \(document.text)
         ---
-        """
-    }
-
-    static func observationBackfillPrompt(evidenceBlock: String) -> String {
-        let semanticTokenInstructions = (try? DigitBearingTermRegistry.loadBundled())?
-            .promptInstructions(for: evidenceBlock) ?? ""
-        return """
-        TASK
-        Generate only observations from SOURCE OBSERVATION LINES.
-        Extract every clinical or laboratory measurement value present in those exact lines.
-        Split lines with multiple measurements into multiple observations.
-        Do not emit allowed names that are not present in a source line.
-        Use nil for unknown observation dates; the main extraction contains the primary date.
-        \(semanticTokenInstructions)
-
-        SOURCE OBSERVATION LINES
-        \(evidenceBlock)
-        """
-    }
-
-    static func observationRetryPrompt(evidenceBlock: String) -> String {
-        let semanticTokenInstruction = (try? DigitBearingTermRegistry.loadBundled())?
-            .promptInstructions(for: evidenceBlock) ?? ""
-
-        return """
-        TASK
-        The SOURCE LINE contains a named quantitative clinical or laboratory measurement.
-        Emit every measurement in that line as an observation. Do not return an empty observation list.
-        Copy the measurement name, tokenized value, unit, and exact sourceText from the line.
-        Do not validate or interpret the result. Use nil for unknown dates.
-        \(semanticTokenInstruction)
-
-        SOURCE LINE
-        \(evidenceBlock)
         """
     }
 }
@@ -803,46 +679,6 @@ enum AppleFoundationSourceEvidenceResolver {
 }
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-enum AppleFoundationObservationEvidenceExtractor {
-    private static let maxLines = 40
-    private static let maxCharacters = 6_000
-    private static let maxLinesPerBlock = 1
-
-    static func evidenceBlocks(for documentText: String) -> [String] {
-        let lines = documentText
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && AppleFoundationSourceEvidenceResolver.containsObservationEvidence($0) }
-
-        guard !lines.isEmpty else {
-            return []
-        }
-
-        var selectedLines: [String] = []
-        var characterCount = 0
-
-        for line in lines.prefix(maxLines) {
-            let numbered = "\(selectedLines.count + 1). \(line)"
-            if characterCount + numbered.count > maxCharacters {
-                break
-            }
-
-            selectedLines.append(numbered)
-            characterCount += numbered.count
-        }
-
-        return stride(from: 0, to: selectedLines.count, by: maxLinesPerBlock).map { start in
-            let end = min(start + maxLinesPerBlock, selectedLines.count)
-            return selectedLines[start..<end].joined(separator: "\n")
-        }
-    }
-
-    static func hasEvidence(in documentText: String) -> Bool {
-        !evidenceBlocks(for: documentText).isEmpty
-    }
-}
-
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 enum AppleFoundationObservationCategoryResolver {
     static func category(for observationName: String) -> String? {
         switch AppleFoundationExtractionPostprocessor.normalizeText(observationName) {
@@ -923,9 +759,22 @@ enum AppleFoundationPatientEvidenceResolver {
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 enum AppleFoundationJSONEncoder {
-    static func encode(_ extraction: AppleFoundationHealthExtraction) throws -> String {
+    static func encode(
+        _ extraction: AppleFoundationHealthExtraction,
+        diagnostics: AppleFoundationProviderDiagnostics? = nil
+    ) throws -> String {
+        var jsonObject = extraction.jsonObject
+        if let diagnostics {
+            jsonObject["providerMetadata"] = [
+                "provider": "apple-foundation",
+                "modelCallCount": diagnostics.modelCallCount,
+                "candidateCount": diagnostics.candidateCount,
+                "modelClassifiedCount": diagnostics.modelClassifiedCount,
+                "deterministicFallbackCount": diagnostics.deterministicFallbackCount
+            ]
+        }
         let data = try JSONSerialization.data(
-            withJSONObject: extraction.jsonObject,
+            withJSONObject: jsonObject,
             options: [.sortedKeys, .withoutEscapingSlashes]
         )
 
@@ -955,6 +804,8 @@ struct AppleFoundationMetadataExtraction: Sendable {
     var appointments: [String]
     @Guide(.maximumCount(20))
     var warnings: [String]
+    @Guide(.maximumCount(40))
+    var observationClassifications: [AppleFoundationGeneratedObservationClassification]
 }
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
@@ -1006,11 +857,10 @@ struct AppleFoundationHealthExtraction: Sendable {
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 @Generable
-struct AppleFoundationObservationBackfill: Sendable {
-    @Guide(.maximumCount(4))
-    var observations: [AppleFoundationObservation]
-    @Guide(.maximumCount(10))
-    var warnings: [String]
+struct AppleFoundationGeneratedObservationClassification: Sendable {
+    var candidateID: String
+    var name: String
+    var appleHealthCategory: String
 }
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)

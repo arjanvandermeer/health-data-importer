@@ -82,7 +82,7 @@ For Apple Foundation Models:
 LLM_PROVIDER=apple-foundation
 ```
 
-This keeps document extraction, prompt-injection validation, tokenization, detokenization, date rewriting, identity checks, and HealthKit validation local. The provider only replaces the model-generation step. The Apple provider uses FoundationModels guided Swift generation (`@Generable`/`@Guide`) instead of OpenRouter's HTTP JSON schema, then runs an Apple-only source-traceability pass before handing results to the shared validator. If Apple Foundation Models are unavailable, the app fails with a clear provider-unavailable error instead of falling back silently.
+This keeps document extraction, prompt-injection validation, tokenization, detokenization, date rewriting, identity checks, and HealthKit validation local. The provider only replaces the model-generation step. Before calling the Apple model, Swift deterministically extracts ordered, source-backed observation candidates and classifies known metrics through the bundled HealthKit catalog and digit-bearing term registry. One FoundationModels guided-generation request extracts document metadata and may classify only unresolved candidate IDs; malformed, duplicate, missing, or invented classifications cannot remove or alter locally extracted values, units, or source text. The result includes non-PII provider diagnostics with the model-call, candidate, model-classified, and deterministic-fallback counts before it reaches the shared validator. If Apple Foundation Models are unavailable, the app fails with a clear provider-unavailable error instead of falling back silently.
 
 ### Prompt Overrides
 
