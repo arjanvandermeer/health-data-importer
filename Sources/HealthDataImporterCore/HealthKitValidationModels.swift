@@ -1,0 +1,112 @@
+import Foundation
+
+struct ValidationOutput: Encodable {
+    let extraction: JSONValue
+    let identityValidation: IdentityValidationReport
+    let validation: HealthKitValidationReport
+}
+
+struct HealthKitValidationReport: Encodable {
+    let summary: ValidationSummary
+    let observations: [ObservationValidation]
+}
+
+struct ValidationSummary: Encodable {
+    let totalObservations: Int
+    let accepted: Int
+    let unsupported: Int
+    let rejected: Int
+}
+
+struct ObservationValidation: Encodable {
+    let index: Int
+    let name: String?
+    let value: String?
+    let unit: String?
+    let date: String?
+    let appleHealthCategory: String?
+    let decision: ValidationDecision
+    let appleHealthKey: String?
+    let canonicalValue: Double?
+    let canonicalUnit: String?
+    let reasons: [String]
+}
+
+enum ValidationDecision: String, Encodable {
+    case accept
+    case reject
+    case unsupported
+}
+
+enum JSONValue: Encodable {
+    case array([JSONValue])
+    case bool(Bool)
+    case null
+    case number(Double)
+    case object([String: JSONValue])
+    case string(String)
+
+    init(any value: Any) throws {
+        switch value {
+        case let value as [Any]:
+            self = .array(try value.map(JSONValue.init(any:)))
+        case let value as [String: Any]:
+            self = .object(try value.mapValues(JSONValue.init(any:)))
+        case let value as String:
+            self = .string(value)
+        case let value as Bool:
+            self = .bool(value)
+        case let value as NSNumber:
+            self = .number(value.doubleValue)
+        case _ as NSNull:
+            self = .null
+        default:
+            throw ValidationError.unsupportedJSONValue
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var singleValue = encoder.singleValueContainer()
+
+        switch self {
+        case .array(let values):
+            try singleValue.encode(values)
+        case .bool(let value):
+            try singleValue.encode(value)
+        case .null:
+            try singleValue.encodeNil()
+        case .number(let value):
+            try singleValue.encode(value)
+        case .object(let values):
+            try singleValue.encode(values)
+        case .string(let value):
+            try singleValue.encode(value)
+        }
+    }
+}
+
+enum ValidationError: LocalizedError {
+    case expectedObject
+    case invalidLLMJSON(String, String)
+    case invalidMappingResource(String, String)
+    case invalidUTF8
+    case missingMappingResource
+    case unsupportedJSONValue
+
+    var errorDescription: String? {
+        switch self {
+        case .expectedObject:
+            return "The LLM response was valid JSON but not a JSON object."
+        case .invalidLLMJSON(let preview, let detail):
+            return "The model did not return valid JSON, so the result could not be validated. Parser detail: \(detail). Model output preview: \(preview)"
+        case .invalidMappingResource(let fileName, let detail):
+            return "The bundled validation mapping file \(fileName) is not in the expected format. Detail: \(detail)"
+        case .invalidUTF8:
+            return "The LLM response could not be encoded as UTF-8."
+        case .missingMappingResource:
+            return "Missing bundled HealthKit mapping resource: healthkit-metrics.json."
+        case .unsupportedJSONValue:
+            return "The LLM response contained an unsupported JSON value."
+        }
+    }
+}
