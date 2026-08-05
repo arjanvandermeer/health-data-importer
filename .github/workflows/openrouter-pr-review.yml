@@ -144,7 +144,7 @@ jobs:
       - name: Review the exact pull request head
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_GITHUBPR_APIKEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_GITHUBPR_APIKEY_NOFILTERING }}
           OPENROUTER_REVIEW_ENDPOINT: ${{ vars.OPENROUTER_REVIEW_ENDPOINT || 'https://openrouter.ai/api/v1/chat/completions' }}
           OPENROUTER_REVIEW_MODEL: ${{ vars.OPENROUTER_REVIEW_MODEL || 'openrouter/auto' }}
           MAX_DIFF_CHARACTERS: ${{ vars.OPENROUTER_REVIEW_MAX_DIFF_CHARACTERS || '180000' }}

@@ -520,7 +520,11 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
   assert.match(validate, /persist-credentials: false/);
   assert.doesNotMatch(validate, /OPENROUTER|pull-requests: write|issues: write/);
   assert.match(review, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
-  assert.match(review, /OPENROUTER_API_KEY/);
+  assert.match(
+    review,
+    /OPENROUTER_API_KEY: \$\{\{ secrets\.OPENROUTER_GITHUBPR_APIKEY_NOFILTERING \}\}/
+  );
+  assert.doesNotMatch(review, /secrets\.OPENROUTER_GITHUBPR_APIKEY \}\}/);
   assert.doesNotMatch(review, /ref: \$\{\{ needs\.prepare\.outputs\.head_sha \}\}/);
   assert.doesNotMatch(workflow, /merge pull request|gh pr merge|git push/i);
 
