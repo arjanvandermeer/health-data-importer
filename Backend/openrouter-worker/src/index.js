@@ -17,6 +17,13 @@ const ALLOWED_REQUEST_FIELDS = new Set([
   "response_format",
   "provider",
 ]);
+const ALLOWED_UPSTREAM_RESPONSE_HEADERS = [
+  "retry-after",
+  "x-ratelimit-limit",
+  "x-ratelimit-remaining",
+  "x-ratelimit-reset",
+  "x-request-id",
+];
 
 export default {
   async fetch(request, env) {
@@ -93,9 +100,28 @@ async function forwardToOpenRouter(body, request, env) {
     throw new HTTPError(502, "Model provider request failed.");
   }
 
-  return response(upstream.body, upstream.status, request, env, {
-    "Content-Type": "application/json",
-  });
+  const contentType = upstream.headers.get("content-type");
+  if (contentType?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
+    console.error(JSON.stringify({
+      message: "openrouter_invalid_response",
+      upstreamStatus: upstream.status,
+      contentTypePresent: contentType !== null,
+    }));
+    throw new HTTPError(502, "Model provider returned an invalid response.");
+  }
+
+  return response(upstream.body, upstream.status, request, env, upstreamResponseHeaders(upstream, contentType));
+}
+
+function upstreamResponseHeaders(upstream, contentType) {
+  const headers = { "Content-Type": contentType };
+  for (const name of ALLOWED_UPSTREAM_RESPONSE_HEADERS) {
+    const value = upstream.headers.get(name);
+    if (value !== null) {
+      headers[name] = value;
+    }
+  }
+  return headers;
 }
 
 async function readJSONBody(request) {

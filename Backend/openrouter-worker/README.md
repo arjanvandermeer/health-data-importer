@@ -65,6 +65,16 @@ not an exact billing or accounting mechanism.
 npm run dev
 ```
 
+Run the Worker tests and enforced production-source coverage thresholds with:
+
+```bash
+npm test
+```
+
+The test command covers `src/**/*.js` and requires 100% line coverage, 100%
+function coverage, and 95% branch coverage. Test and tool files are not counted
+toward those production thresholds.
+
 The SwiftUI app currently points at:
 
 ```text
@@ -93,7 +103,10 @@ https://health-data-importer-openrouter.<your-subdomain>.workers.dev/v1/chat/com
 
 This proxy protects the OpenRouter key from being bundled in the app. The Worker
 enforces request size, schema, model allowlist, CORS, and per-client/IP
-rate limits. It normalizes upstream failures and marks every response `no-store`.
+rate limits. It accepts successful upstream responses only when they declare JSON,
+preserves their status and a narrow allowlist of request/rate-limit headers, and
+strips upstream cookies, cache policy, server details, and CORS headers. Upstream
+failures are normalized and every response is marked `no-store`.
 The bearer token remains only the first authentication layer for private/test use.
 Do not ship it as the sole protection in a public app; use Apple App Attest before
 public distribution so the Worker can verify legitimate iOS app instances.
