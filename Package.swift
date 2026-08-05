@@ -14,6 +14,10 @@ let package = Package(
             name: "HealthDataImporterCore",
             targets: ["HealthDataImporterCore"]
         ),
+        .library(
+            name: "HealthDataImporterAppSupport",
+            targets: ["HealthDataImporterAppSupport"]
+        ),
         .executable(
             name: "health-data-importer",
             targets: ["HealthDataImporter"]
@@ -30,6 +34,10 @@ let package = Package(
             name: "HealthDataImporterCLIKit",
             dependencies: ["HealthDataImporterCore"]
         ),
+        .target(
+            name: "HealthDataImporterAppSupport",
+            dependencies: ["HealthDataImporterCore"]
+        ),
         .executableTarget(
             name: "HealthDataImporter",
             dependencies: ["HealthDataImporterCLIKit"]
@@ -41,6 +49,10 @@ let package = Package(
         .testTarget(
             name: "HealthDataImporterCLIKitTests",
             dependencies: ["HealthDataImporterCLIKit", "HealthDataImporterCore"]
+        ),
+        .testTarget(
+            name: "HealthDataImporterAppSupportTests",
+            dependencies: ["HealthDataImporterAppSupport", "HealthDataImporterCore"]
         ),
     ]
 )

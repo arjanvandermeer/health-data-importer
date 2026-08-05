@@ -10,8 +10,12 @@ extension HealthDataImportPipeline {
         return HealthDataImportPipeline(
             readDocument: { try DocumentReader.importDocument(from: $0) },
             inferDocumentDate: { DocumentDateInferrer.inferPrimaryDate(from: $0)?.date },
-            extractModelResult: { document, configuration in
-                try await LLMClient().extractAppleHealthData(from: document, configuration: configuration)
+            extractModelResult: { document, configuration, progress in
+                try await LLMClient().extractAppleHealthData(
+                    from: document,
+                    configuration: configuration,
+                    progress: progress
+                )
             },
             validateIdentity: { await identityValidator.validate(rawLLMResponse: $0) },
             validateResult: { result, identity in
