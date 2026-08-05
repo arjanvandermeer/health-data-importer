@@ -241,6 +241,21 @@ import Testing
     #expect(tokenizer.detokenize(tokenized) == text)
 }
 
+@Test func tokenizesDigitFirstTermsAsWholeOpaqueIdentifiers() throws {
+    let tokenizer = try DocumentTokenizer()
+    let text = "Identifiers 7A and 12Lead"
+
+    let result = try tokenizer.tokenizeWithAudit(text)
+
+    #expect(result.redactedText.range(of: #"[0-9]"#, options: .regularExpression) == nil)
+    #expect(tokenizer.tokenMap.values.contains("7A"))
+    #expect(tokenizer.tokenMap.values.contains("12Lead"))
+    #expect(!tokenizer.tokenMap.values.contains("7"))
+    #expect(!tokenizer.tokenMap.values.contains("12"))
+    #expect(result.audit.countsByKind[.identifier] == 2)
+    #expect(tokenizer.detokenize(result.redactedText) == text)
+}
+
 @Test func repeatedSemanticTermsPreserveExactCaseAndPunctuation() throws {
     let tokenizer = try DocumentTokenizer()
     let text = "SpO2, spo2; (SPO2)."
@@ -441,7 +456,7 @@ import Testing
 }
 
 @Test func tokenizationReturnsTypedAuditEntriesWithoutSourceValues() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let result = try tokenizer.tokenizeDocument(
         fileName: "Alex report 2026.pdf",
         text: """
@@ -466,8 +481,8 @@ import Testing
     #expect(tokenizer.detokenize(result.tokenizedText).contains("Phone: +1 (555) 123-4567"))
 }
 
-@Test func documentCollisionFailsBeforeAnyTokenAllocation() {
-    let tokenizer = DocumentTokenizer()
+@Test func documentCollisionFailsBeforeAnyTokenAllocation() throws {
+    let tokenizer = try DocumentTokenizer()
 
     #expect(throws: DocumentTokenizerError.self) {
         _ = try tokenizer.tokenizeDocument(
@@ -480,7 +495,7 @@ import Testing
 }
 
 @Test func typedSpansCoverSuperscriptsUnicodeDigitsAndAdjacentNumberWords() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let input = "BMI kg/m² value ١٢; dose fivehundred mg"
 
     let result = try tokenizer.tokenizeWithAudit(input)
@@ -497,7 +512,7 @@ import Testing
     let samples = ["0", "42", "-12.5", "+7,4", "١٢٣", "９８", "²", "⁴⁵"]
 
     for sample in samples {
-        let tokenizer = DocumentTokenizer()
+        let tokenizer = try DocumentTokenizer()
         let input = "Value \(sample) mg"
         let result = try tokenizer.tokenizeWithAudit(input)
 

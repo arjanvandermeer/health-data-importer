@@ -202,17 +202,14 @@ enum OpenRouterExtractionPostprocessor {
         guard let registry = try? DigitBearingTermRegistry.loadBundled() else {
             return
         }
-        let documentMatches = registry.semanticMatches(in: documentText)
 
         for index in observations.indices {
             guard let name = observations[index]["name"] as? String else {
                 continue
             }
             let sourceText = observations[index]["sourceText"] as? String ?? ""
-            let sourceMatch = registry.firstSemanticObservation(in: sourceText)
-            let nameEntry = registry.entry(matchingModelName: name)
-            guard let semanticMatch = sourceMatch
-                ?? documentMatches.first(where: { $0.entry == nameEntry }) else {
+            guard let semanticMatch = registry.semanticObservation(in: sourceText, matchingModelName: name)
+                ?? registry.semanticObservation(in: documentText, matchingModelName: name) else {
                 continue
             }
 

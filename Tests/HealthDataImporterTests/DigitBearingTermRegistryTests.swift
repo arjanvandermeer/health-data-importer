@@ -29,6 +29,31 @@ import Testing
     #expect(instructions.contains("square metre unit suffix"))
 }
 
+@Test func registryDisambiguatesSharedEvidenceByObservationName() throws {
+    let registry = try DigitBearingTermRegistry.loadBundled()
+    let text = "TOKEN_OXYGEN_SATURATION TOKEN_AAAA %; TOKEN_VITAMIN_B_TWELVE TOKEN_AAAB pg/mL"
+
+    #expect(
+        registry.semanticObservation(in: text, matchingModelName: "Cobalamin")?.token
+            == "TOKEN_VITAMIN_B_TWELVE"
+    )
+    #expect(
+        registry.semanticObservation(in: text, matchingModelName: "TOKEN_OXYGEN_SATURATION")?.token
+            == "TOKEN_OXYGEN_SATURATION"
+    )
+    #expect(registry.semanticObservation(in: text, matchingModelName: "Unknown measurement") == nil)
+}
+
+@Test func registryFindsUnitSuffixOnlyAfterNumericPrefixes() throws {
+    let registry = try DigitBearingTermRegistry.loadBundled()
+
+    #expect(registry.trailingUnitAlias(in: "73m2") == "m2")
+    #expect(registry.trailingUnitAlias(in: "73M2") == "M2")
+    #expect(registry.trailingUnitAlias(in: "A7X") == nil)
+    #expect(registry.trailingUnitAlias(in: "Am2") == nil)
+    #expect(registry.trailingUnitAlias(in: "m2") == nil)
+}
+
 @Test func registryRejectsInvalidOrAmbiguousConfiguration() throws {
     let valid = registryEntry(alias: "CO2", token: "TOKEN_CARBON_DIOXIDE")
 

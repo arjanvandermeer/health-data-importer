@@ -128,7 +128,7 @@ final class DocumentTokenizer {
     private func tokenizeValidatedText(_ text: String) throws -> String {
         let sensitiveRanges = collectSensitiveRanges(in: text)
         let numericCompoundRanges = collectMatchRanges(in: text, pattern: Self.numericCompoundPattern)
-        let digitBearingTermRanges = collectMatchRanges(in: text, pattern: Self.digitBearingTermPattern)
+        let digitBearingTermRanges = collectDigitBearingTermRanges(in: text)
         let nameRanges = collectCaptureGroupRanges(in: text, pattern: Self.labeledNamePattern, group: 2)
             + collectMatchRanges(in: text, pattern: Self.honorificNamePattern)
         let selectedSensitiveRanges = nonOverlappingRanges(from: sensitiveRanges.map(\.range))
@@ -358,6 +358,26 @@ final class DocumentTokenizer {
             + collectConcatenatedNumberWordRanges(in: text)
     }
 
+    private func collectDigitBearingTermRanges(in text: String) -> [Range<String.Index>] {
+        collectMatchRanges(in: text, pattern: Self.digitBearingTermPattern).compactMap { range in
+            let value = String(text[range])
+            if digitBearingTermRegistry.entry(matching: value) != nil {
+                return range
+            }
+
+            if let unitAlias = digitBearingTermRegistry.trailingUnitAlias(in: value) {
+                let lowerBound = text.index(range.upperBound, offsetBy: -unitAlias.count)
+                return lowerBound..<range.upperBound
+            }
+
+            guard range.lowerBound > text.startIndex else {
+                return range
+            }
+            let precedingCharacter = text[text.index(before: range.lowerBound)]
+            return precedingCharacter == "." || precedingCharacter == "," ? nil : range
+        }
+    }
+
     private func collectConcatenatedNumberWordRanges(in text: String) -> [Range<String.Index>] {
         guard let regex = try? NSRegularExpression(pattern: Self.letterRunPattern) else {
             return []
@@ -509,7 +529,7 @@ final class DocumentTokenizer {
     private static let emailPattern = #"(?i)(?<![A-Za-z0-9._%+\-])[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}(?![A-Za-z0-9._%+\-])"#
     private static let urlPattern = #"(?i)\bhttps?://[^\s<>"']+"#
     private static let numericCompoundPattern = #"(?i)(?<![A-Z])[A-Zµμ](?=[^\s]*\d)(?=[^\s]*[/^])[A-Z0-9µμ%./^+\-]+(?![A-Z0-9µμ%./^+\-])"#
-    private static let digitBearingTermPattern = #"(?i)(?<![A-Z0-9])[A-Z](?=[A-Z0-9]*\d)[A-Z0-9]*(?![A-Z0-9])"#
+    private static let digitBearingTermPattern = #"(?i)(?<![\p{L}\p{Nd}])(?=[\p{L}\p{Nd}]*\p{L})(?=[\p{L}\p{Nd}]*\p{Nd})[\p{L}\p{Nd}]+(?![\p{L}\p{Nd}])"#
     private static let numberPattern = #"(?:(?<![A-Za-z0-9])[-+](?:\d+[.,]\d+|[.,]\d+|\d+)|(?:\d+[.,]\d+|[.,]\d+|\d+))"#
     private static let superscriptNumberPattern = #"[⁰¹²³⁴⁵⁶⁷⁸⁹]+"#
     private static let phonePattern = #"(?<![\p{L}\p{Nd}])\+?\p{Nd}(?:[\p{Nd} ()-]{5,}\p{Nd})(?![\p{L}\p{Nd}])"#

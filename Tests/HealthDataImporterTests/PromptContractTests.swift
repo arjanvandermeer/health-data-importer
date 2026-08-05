@@ -223,6 +223,35 @@ import Testing
     #expect(observations[1]["appleHealthCategory"] as? String == "lab")
 }
 
+@Test func openRouterPostprocessorDisambiguatesSemanticNamesOnSharedSourceLine() throws {
+    let sourceText = "TOKEN_OXYGEN_SATURATION TOKEN_AAAA %; TOKEN_VITAMIN_B_TWELVE TOKEN_AAAB pg/mL"
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: sourceText,
+        originalCharacterCount: sourceText.count,
+        visibleCharacterCount: sourceText.count,
+        wasTruncated: false
+    )
+    let content = """
+    {"observations":[
+      {"appleHealthCategory":"other","name":"Oxygen saturation","value":"TOKEN_AAAA","unit":"%","sourceText":"\(sourceText)"},
+      {"appleHealthCategory":"other","name":"Cobalamin","value":"TOKEN_AAAB","unit":"pg/mL","sourceText":"\(sourceText)"}
+    ]}
+    """
+
+    let sanitized = OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+    let data = try #require(sanitized.data(using: .utf8))
+    let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let observations = try #require(root["observations"] as? [[String: Any]])
+
+    #expect(observations[0]["name"] as? String == "TOKEN_OXYGEN_SATURATION")
+    #expect(observations[0]["appleHealthCategory"] as? String == "vital")
+    #expect(observations[1]["name"] as? String == "TOKEN_VITAMIN_B_TWELVE")
+    #expect(observations[1]["appleHealthCategory"] as? String == "lab")
+}
+
 @Test func openRouterPostprocessorSeparatesUnitAppendedToValue() throws {
     let sourceText = "eGFR TOKEN_AAAA mL/min/TOKEN_AAABmTOKEN_AAAC > TOKEN_AAAD"
     let document = ImportedDocument(
@@ -746,6 +775,31 @@ import Testing
     #expect(fallback.first?.value == "TOKEN_AAAA")
     #expect(fallback.first?.unit == "mmol/mol")
     #expect(fallback.first?.sourceText == source)
+}
+
+@Test func appleFoundationDisambiguatesSemanticNameOnSharedSourceLine() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let source = "TOKEN_OXYGEN_SATURATION TOKEN_AAAA %; TOKEN_VITAMIN_B_TWELVE TOKEN_AAAB pg/mL"
+    let observation = AppleFoundationObservation(
+        appleHealthCategory: "other",
+        name: "Cobalamin",
+        value: "TOKEN_AAAB",
+        unit: "pg/mL",
+        referenceRange: nil,
+        status: nil,
+        date: nil,
+        time: nil,
+        endDateOrTime: nil,
+        sourceText: source
+    )
+
+    let repaired = AppleFoundationSourceEvidenceResolver.repair(observation, documentText: source)
+
+    #expect(repaired.name == "TOKEN_VITAMIN_B_TWELVE")
+    #expect(repaired.appleHealthCategory == "lab")
 }
 
 @Test func appleFoundationSemanticFallbackUsesRegistryForOtherClinicalTerms() throws {

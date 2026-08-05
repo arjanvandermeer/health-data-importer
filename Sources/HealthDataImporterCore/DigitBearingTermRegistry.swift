@@ -112,6 +112,39 @@ struct DigitBearingTermRegistry: Sendable {
         semanticMatches(in: text).first { $0.entry.observationName != nil }
     }
 
+    func semanticObservation(in text: String, matchingModelName name: String) -> SemanticMatch? {
+        let observationMatches = semanticMatches(in: text).filter { $0.entry.observationName != nil }
+        let nameEntry = entry(matchingModelName: name)
+            ?? semanticMatches(in: name).first?.entry
+
+        if let nameEntry {
+            return observationMatches.first { $0.entry == nameEntry }
+        }
+
+        return observationMatches.count == 1 ? observationMatches[0] : nil
+    }
+
+    func trailingUnitAlias(in value: String) -> String? {
+        let aliases = entries
+            .filter { $0.observationName == nil }
+            .flatMap(\.aliases)
+            .sorted { $0.count > $1.count }
+
+        for alias in aliases where value.count > alias.count {
+            let suffixStart = value.index(value.endIndex, offsetBy: -alias.count)
+            let prefix = value[..<suffixStart]
+            let suffix = value[suffixStart...]
+            guard prefix.allSatisfy(\.isNumber),
+                  suffix.compare(alias, options: .caseInsensitive) == .orderedSame else {
+                continue
+            }
+
+            return String(suffix)
+        }
+
+        return nil
+    }
+
     func entry(matchingModelName name: String) -> Entry? {
         let normalizedName = Self.normalize(name)
         return entries.first { entry in

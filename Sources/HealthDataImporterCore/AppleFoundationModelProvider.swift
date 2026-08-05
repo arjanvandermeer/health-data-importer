@@ -466,7 +466,7 @@ enum AppleFoundationSourceEvidenceResolver {
             ?? laboratoryCategory(for: evidence, in: documentText)
             ?? repaired.appleHealthCategory
         if let semanticMatch = (try? DigitBearingTermRegistry.loadBundled())?
-            .firstSemanticObservation(in: evidence) {
+            .semanticObservation(in: evidence, matchingModelName: repaired.name) {
             repaired.name = semanticMatch.token
             repaired.appleHealthCategory = semanticMatch.entry.category ?? repaired.appleHealthCategory
         }
