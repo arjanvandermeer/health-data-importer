@@ -3,7 +3,7 @@ import Testing
 @testable import HealthDataImporterCore
 
 @Test func tokenizesNamesAndNumericValues() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = """
     Patient name: Alex Sample
     Doctor: Dr Jane Clinician
@@ -24,7 +24,7 @@ import Testing
 }
 
 @Test func tokenizesWholeFilenameBeforeDocumentText() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let tokenizedFileName = try tokenizer.tokenizeFileName("Alex Sample cardiology report 2026.pdf")
     let tokenizedText = try tokenizer.tokenizeAdditionalText("Height: 178 cm")
 
@@ -36,7 +36,7 @@ import Testing
 }
 
 @Test func rejectsSourceTextThatAlreadyContainsReservedTokens() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
 
     do {
         _ = try tokenizer.tokenize("Existing TOKEN_AAAA marker")
@@ -54,7 +54,7 @@ import Testing
 }
 
 @Test func rejectsFileNameThatAlreadyContainsReservedTokens() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
 
     do {
         _ = try tokenizer.tokenizeFileName("report-TOKEN_FILENAME.pdf")
@@ -65,7 +65,7 @@ import Testing
 }
 
 @Test func phoneNumbersUseGeneralNumericTokenization() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = "Phone: +1 (555) 123-4567"
 
     let tokenized = try tokenizer.tokenize(text)
@@ -75,7 +75,7 @@ import Testing
 }
 
 @Test func tokenizesEmailAddressesBeforeNumericValues() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = """
     Email: alex.sample+cardio2026@example-health.org
     Backup email: care.team@example.org
@@ -96,7 +96,7 @@ import Testing
 }
 
 @Test func tokenizesUrlsAsSensitiveValues() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = "Portal: https://example-health.org/patient/AlexSample?visit=2026"
 
     let tokenized = try tokenizer.tokenize(text)
@@ -107,7 +107,7 @@ import Testing
 }
 
 @Test func detokenizesModelResponse() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     _ = try tokenizer.tokenize("""
     Patient name: Alex Sample
     Blood Pressure: 122/78 mmHg
@@ -127,7 +127,7 @@ import Testing
 }
 
 @Test func assignsTokensInDocumentOrderAcrossNamesAndNumbers() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = """
     Report number: 4455
     Patient name: Alex Sample
@@ -148,7 +148,7 @@ import Testing
 }
 
 @Test func doesNotTreatMedicalLabelsAsNamesOrCrossLineNameMatches() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = """
     Patient name: Alex Sample
     Blood Pressure: 122/78 mmHg
@@ -169,7 +169,7 @@ import Testing
 }
 
 @Test func tokenizesSignedDecimalAndCommaDecimalValues() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = """
     Temperature: +37.2 C
     Change: -1.5 kg
@@ -187,7 +187,7 @@ import Testing
 }
 
 @Test func tokenizesCompleteDecimalsAdjacentToUnits() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = """
     eGFR: 92 mL/min/1.73m2
     BMI: 24.6 kg/m2
@@ -206,7 +206,7 @@ import Testing
 }
 
 @Test func tokenizesDigitsEmbeddedInLabelsAndUnits() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = "HbA1c 34 mmol/mol; Area 1.9 m2; BMI 24.6 kg/m2; WBC 6.1 x10^9/L"
 
     let tokenized = try tokenizer.tokenize(text)
@@ -222,6 +222,69 @@ import Testing
     #expect(tokenizer.detokenize(tokenized) == text)
 }
 
+@Test func tokenizesKnownAndUnknownDigitBearingTermsWithoutVisibleDigits() throws {
+    let tokenizer = try DocumentTokenizer()
+    let text = "HbA1c SpO2 CO2 B12 T3 T4 m2 A7X"
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized.range(of: #"[0-9]"#, options: .regularExpression) == nil)
+    #expect(tokenized.contains("TOKEN_HEMOGLOBIN_A_ONE_C"))
+    #expect(tokenized.contains("TOKEN_OXYGEN_SATURATION"))
+    #expect(tokenized.contains("TOKEN_CARBON_DIOXIDE"))
+    #expect(tokenized.contains("TOKEN_VITAMIN_B_TWELVE"))
+    #expect(tokenized.contains("TOKEN_THYROID_T_THREE"))
+    #expect(tokenized.contains("TOKEN_THYROID_T_FOUR"))
+    #expect(tokenized.contains("TOKEN_SQUARE_METER"))
+    #expect(tokenizer.tokenMap.values.contains("A7X"))
+    #expect(!tokenized.contains("A7X"))
+    #expect(tokenizer.detokenize(tokenized) == text)
+}
+
+@Test func tokenizesDigitFirstTermsAsWholeOpaqueIdentifiers() throws {
+    let tokenizer = try DocumentTokenizer()
+    let text = "Identifiers 7A and 12Lead"
+
+    let result = try tokenizer.tokenizeWithAudit(text)
+
+    #expect(result.redactedText.range(of: #"[0-9]"#, options: .regularExpression) == nil)
+    #expect(tokenizer.tokenMap.values.contains("7A"))
+    #expect(tokenizer.tokenMap.values.contains("12Lead"))
+    #expect(!tokenizer.tokenMap.values.contains("7"))
+    #expect(!tokenizer.tokenMap.values.contains("12"))
+    #expect(result.audit.countsByKind[.identifier] == 2)
+    #expect(tokenizer.detokenize(result.redactedText) == text)
+}
+
+@Test func repeatedSemanticTermsPreserveExactCaseAndPunctuation() throws {
+    let tokenizer = try DocumentTokenizer()
+    let text = "SpO2, spo2; (SPO2)."
+
+    let tokenized = try tokenizer.tokenize(text)
+
+    #expect(tokenized == "TOKEN_OXYGEN_SATURATION, TOKEN_OXYGEN_SATURATION_AAAA; (TOKEN_OXYGEN_SATURATION_AAAB).")
+    #expect(tokenizer.detokenize(tokenized) == text)
+    let json: [String: Any] = ["terms": [tokenized]]
+    let restored = try #require(tokenizer.detokenizeJSONValue(json) as? [String: Any])
+    #expect(restored["terms"] as? [String] == [text])
+}
+
+@Test func rejectsEveryBundledSemanticTokenCollision() throws {
+    let registry = try DigitBearingTermRegistry.loadBundled()
+
+    for entry in registry.entries {
+        let tokenizer = try DocumentTokenizer()
+        #expect(throws: DocumentTokenizerError.self) {
+            try tokenizer.tokenize("Existing \(entry.token) value")
+        }
+
+        let suffixedTokenizer = try DocumentTokenizer()
+        #expect(throws: DocumentTokenizerError.self) {
+            try suffixedTokenizer.tokenize("Existing \(entry.token)_AAAA value")
+        }
+    }
+}
+
 @Test func generatedDecimalsAdjacentToUnitsAlwaysRoundTrip() throws {
     let units = ["m2", "kg/m2", "mL/min/1.73m2", "x10^9/L"]
 
@@ -230,7 +293,7 @@ import Testing
             for unit in units {
                 let value = "\(whole).\(fraction)"
                 let text = "Measurement \(value)\(unit)"
-                let tokenizer = DocumentTokenizer()
+                let tokenizer = try DocumentTokenizer()
                 let tokenized = try tokenizer.tokenize(text)
 
                 #expect(tokenizer.tokenMap.values.contains(value))
@@ -241,7 +304,7 @@ import Testing
 }
 
 @Test func tokenizesSpelledOutNumberWords() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = """
     Blood pressure: twenty two over thirty three
     Dose: two million units
@@ -255,7 +318,7 @@ import Testing
 }
 
 @Test func tokenizesConcatenatedNumberWords() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = "Amount: fivehundred units and twentyone steps"
 
     let tokenized = try tokenizer.tokenize(text)
@@ -269,7 +332,7 @@ import Testing
 }
 
 @Test func preservesSeparatorsInNumericRanges() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = """
     Activity: Runs or brisk walks 3 times per week, 20-30 minutes per session
     Range with spaces: 120 - 130 bpm
@@ -286,7 +349,7 @@ import Testing
 }
 
 @Test func repeatedValuesGetSeparateTokens() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let text = """
     First reading: 98 %
     Second reading: 98 %
@@ -302,7 +365,7 @@ import Testing
 }
 
 @Test func tokenizeResetsTokenMapBetweenDocuments() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     _ = try tokenizer.tokenize("Patient name: Alex Sample\nHeight: 178 cm")
 
     let tokenized = try tokenizer.tokenize("Weight: 72 kg")
@@ -314,7 +377,7 @@ import Testing
 }
 
 @Test func detokenizesLongerTokenNamesBeforeShorterPrefixes() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     _ = try tokenizer.tokenize("""
     Value 1
     Value 2
@@ -334,7 +397,7 @@ import Testing
 }
 
 @Test func unknownTokensRemainUnchangedDuringDetokenization() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     _ = try tokenizer.tokenize("Height: 178 cm")
 
     let detokenized = tokenizer.detokenize("TOKEN_AAAA TOKEN_AADV TOKEN_EMAIL_ADDRESS_EXTRA TOKENABC")
@@ -343,7 +406,7 @@ import Testing
 }
 
 @Test func detokenizesNestedJSONValuesOnly() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     _ = try tokenizer.tokenize("""
     Patient name: Alex Sample
     Height: 178 cm
@@ -377,7 +440,7 @@ import Testing
 }
 
 @Test func throwsBeforeCreatingTokenBeyondMaximum() throws {
-    let tokenizer = DocumentTokenizer(maxTokenCount: 2)
+    let tokenizer = try DocumentTokenizer(maxTokenCount: 2)
     let text = (1...3)
         .map(String.init)
         .joined(separator: " ")
@@ -393,7 +456,7 @@ import Testing
 }
 
 @Test func tokenizationReturnsTypedAuditEntriesWithoutSourceValues() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let result = try tokenizer.tokenizeDocument(
         fileName: "Alex report 2026.pdf",
         text: """
@@ -418,8 +481,8 @@ import Testing
     #expect(tokenizer.detokenize(result.tokenizedText).contains("Phone: +1 (555) 123-4567"))
 }
 
-@Test func documentCollisionFailsBeforeAnyTokenAllocation() {
-    let tokenizer = DocumentTokenizer()
+@Test func documentCollisionFailsBeforeAnyTokenAllocation() throws {
+    let tokenizer = try DocumentTokenizer()
 
     #expect(throws: DocumentTokenizerError.self) {
         _ = try tokenizer.tokenizeDocument(
@@ -432,7 +495,7 @@ import Testing
 }
 
 @Test func typedSpansCoverSuperscriptsUnicodeDigitsAndAdjacentNumberWords() throws {
-    let tokenizer = DocumentTokenizer()
+    let tokenizer = try DocumentTokenizer()
     let input = "BMI kg/m² value ١٢; dose fivehundred mg"
 
     let result = try tokenizer.tokenizeWithAudit(input)
@@ -449,7 +512,7 @@ import Testing
     let samples = ["0", "42", "-12.5", "+7,4", "١٢٣", "９８", "²", "⁴⁵"]
 
     for sample in samples {
-        let tokenizer = DocumentTokenizer()
+        let tokenizer = try DocumentTokenizer()
         let input = "Value \(sample) mg"
         let result = try tokenizer.tokenizeWithAudit(input)
 

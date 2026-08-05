@@ -178,6 +178,7 @@ Before passing extracted text to a model provider, the importer tokenizes common
 - Email addresses are replaced with `TOKEN_EMAIL_ADDRESS`, then `TOKEN_EMAIL_ADDRESS_AAAA`, and so on.
 - URLs are replaced with `TOKEN_URL`, then `TOKEN_URL_AAAA`, and so on.
 - Detected personal names, numeric values (including Unicode decimal digits and superscript digits), phone-number components, and common English number words are replaced with alphabetic tokens such as `TOKEN_AAAA`, `TOKEN_AAAB`, and `TOKEN_AAAC`.
+- Letter-and-digit terms are tokenized as one unit. Known clinical terms use semantic, digit-free tokens defined in `digit-bearing-clinical-terms.json` (for example, `HbA1c` becomes `TOKEN_HEMOGLOBIN_A_ONE_C`); unknown terms use opaque alphabetic tokens. Both forms are restored exactly after extraction.
 
 Tokenization also produces an in-memory audit report. Each entry records the redaction kind (filename, email, URL, phone, numeric value, number word, name, or identifier), generated token, and source location/length. Audit entries deliberately do not retain the source value; reversible values remain only in the separate in-memory token map. Address is a reserved audit kind for future detection, but addresses are not currently redacted.
 
@@ -187,7 +188,7 @@ The importer also stops before sending if the original file name or extracted do
 
 Tokenization is limited and does not guarantee privacy. It does not broadly rewrite prose, addresses, organization names, locations, rare identifiers, unusual spellings, or context that could identify a person. Treat it as a best-effort reduction step, not as anonymization.
 
-As a second line of defense for remote OpenRouter traffic, configure OpenRouter privacy or data rules to redact any remaining numeric value. For example, `(?<![A-Za-z_])\d+(?:[.,]\d+)?(?![A-Za-z_])` avoids the app's alphabetic tokens and skips ASCII digits attached to unit letters. The local tokenizer handles known superscript digits, but neither layer is a complete privacy boundary.
+As a second line of defense for remote OpenRouter traffic, configure OpenRouter privacy or data rules to redact any remaining numeric value. Known letter-and-digit terms and units such as `HbA1c`, `SpO2`, and `m2` are tokenized before upload. For example, `(?<![A-Za-z_])\d+(?:[.,]\d+)?(?![A-Za-z_])` avoids the app's alphabetic tokens and skips ASCII digits attached to unit letters. The local tokenizer handles known superscript digits, but unusual Unicode forms and unsupported prose may still get through; neither layer is a complete privacy boundary.
 
 ## Prompt-injection guardrail
 

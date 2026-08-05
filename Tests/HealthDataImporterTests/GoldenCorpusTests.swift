@@ -156,19 +156,19 @@ struct GoldenCorpusTests {
             "case-\(index)-\(generator.next())-Δ-\(generator.next() % 10_000).\(generator.next() % 1_000)"
         }
         for input in fixedInputs + generated {
-            let tokenizer = DocumentTokenizer()
+            let tokenizer = try DocumentTokenizer()
             let tokenized = try tokenizer.tokenize(input)
             #expect(tokenizer.detokenize(tokenized) == input)
         }
 
-        let limited = DocumentTokenizer(maxTokenCount: 4)
+        let limited = try DocumentTokenizer(maxTokenCount: 4)
         let withinLimit = "values 10 20 30 40"
         #expect(limited.detokenize(try limited.tokenize(withinLimit)) == withinLimit)
         #expect(throws: DocumentTokenizerError.self) {
             try limited.tokenize("values 10 20 30 40 50")
         }
 
-        let nestedTokenizer = DocumentTokenizer()
+        let nestedTokenizer = try DocumentTokenizer()
         _ = try nestedTokenizer.tokenize("Patient name: Zoë Ångström; result 72 bpm")
         let nameToken = try #require(
             nestedTokenizer.tokenMap.first { $0.value == "Zoë Ångström" }?.key

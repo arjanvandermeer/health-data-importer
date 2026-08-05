@@ -46,13 +46,23 @@ final class DocumentTokenizer {
     private static let defaultMaxTokenCount = 26 * 26 * 26 * 26
 
     private let maxTokenCount: Int
+    private let digitBearingTermRegistry: DigitBearingTermRegistry
     private var replacements: [String: String] = [:]
     private var nextIndex = 0
     private var reservedTokenCounts: [String: Int] = [:]
     private var auditEntries: [DocumentRedactionAuditEntry] = []
 
-    init(maxTokenCount: Int = DocumentTokenizer.defaultMaxTokenCount) {
+    init(maxTokenCount: Int = DocumentTokenizer.defaultMaxTokenCount) throws {
         self.maxTokenCount = min(maxTokenCount, Self.defaultMaxTokenCount)
+        self.digitBearingTermRegistry = try .loadBundled()
+    }
+
+    init(
+        maxTokenCount: Int = DocumentTokenizer.defaultMaxTokenCount,
+        digitBearingTermRegistry: DigitBearingTermRegistry
+    ) {
+        self.maxTokenCount = min(maxTokenCount, Self.defaultMaxTokenCount)
+        self.digitBearingTermRegistry = digitBearingTermRegistry
     }
 
     func tokenize(_ text: String) throws -> String {
@@ -118,7 +128,7 @@ final class DocumentTokenizer {
     private func tokenizeValidatedText(_ text: String) throws -> String {
         let sensitiveRanges = collectSensitiveRanges(in: text)
         let numericCompoundRanges = collectMatchRanges(in: text, pattern: Self.numericCompoundPattern)
-            + collectMatchRanges(in: text, pattern: Self.knownNumericAtomPattern)
+        let digitBearingTermRanges = collectDigitBearingTermRanges(in: text)
         let nameRanges = collectCaptureGroupRanges(in: text, pattern: Self.labeledNamePattern, group: 2)
             + collectMatchRanges(in: text, pattern: Self.honorificNamePattern)
         let selectedSensitiveRanges = nonOverlappingRanges(from: sensitiveRanges.map(\.range))
@@ -126,10 +136,16 @@ final class DocumentTokenizer {
             .filter { compoundRange in
                 !selectedSensitiveRanges.contains { $0.overlaps(compoundRange) }
             }
+        let selectedDigitBearingTermRanges = nonOverlappingRanges(from: digitBearingTermRanges)
+            .filter { termRange in
+                !selectedSensitiveRanges.contains { $0.overlaps(termRange) }
+                    && !selectedNumericCompoundRanges.contains { $0.overlaps(termRange) }
+            }
         let selectedNameRanges = nonOverlappingRanges(from: nameRanges)
             .filter { nameRange in
                 !selectedSensitiveRanges.contains { $0.overlaps(nameRange) }
                     && !selectedNumericCompoundRanges.contains { $0.overlaps(nameRange) }
+                    && !selectedDigitBearingTermRanges.contains { $0.overlaps(nameRange) }
             }
         let numberRanges = (
             collectMatchRanges(in: text, pattern: Self.numberPattern)
@@ -138,11 +154,14 @@ final class DocumentTokenizer {
             .filter { numberRange in
                 !selectedSensitiveRanges.contains { $0.overlaps(numberRange) }
                     && !selectedNumericCompoundRanges.contains { $0.overlaps(numberRange) }
+                    && !selectedDigitBearingTermRanges.contains { $0.overlaps(numberRange) }
                     && !selectedNameRanges.contains { $0.overlaps(numberRange) }
             }
         let numberWordRanges = collectNumberWordRanges(in: text)
             .filter { numberWordRange in
                 !selectedSensitiveRanges.contains { $0.overlaps(numberWordRange) }
+                    && !selectedNumericCompoundRanges.contains { $0.overlaps(numberWordRange) }
+                    && !selectedDigitBearingTermRanges.contains { $0.overlaps(numberWordRange) }
                     && !selectedNameRanges.contains { $0.overlaps(numberWordRange) }
                     && !numberRanges.contains { $0.overlaps(numberWordRange) }
             }
@@ -150,6 +169,7 @@ final class DocumentTokenizer {
         let tokenRanges = nonOverlappingRanges(
             from: selectedSensitiveRanges
                 + selectedNumericCompoundRanges
+                + selectedDigitBearingTermRanges
                 + selectedNameRanges
                 + numberRanges
                 + numberWordRanges
@@ -162,6 +182,14 @@ final class DocumentTokenizer {
                     range: range,
                     kind: sensitiveRange.kind,
                     reservedTokenPrefix: sensitiveRange.tokenPrefix
+                )
+            }
+            if selectedDigitBearingTermRanges.contains(range) {
+                let entry = digitBearingTermRegistry.entry(matching: String(text[range]))
+                return PlannedRedaction(
+                    range: range,
+                    kind: .identifier,
+                    reservedTokenPrefix: entry?.token
                 )
             }
             if selectedNumericCompoundRanges.contains(range) || numberRanges.contains(range) {
@@ -297,8 +325,6 @@ final class DocumentTokenizer {
             SensitiveRange(range: $0, kind: .email, tokenPrefix: "TOKEN_EMAIL_ADDRESS")
         } + collectMatchRanges(in: text, pattern: Self.urlPattern).map {
             SensitiveRange(range: $0, kind: .url, tokenPrefix: "TOKEN_URL")
-        } + collectMatchRanges(in: text, pattern: Self.hba1cPattern).map {
-            SensitiveRange(range: $0, kind: .identifier, tokenPrefix: "TOKEN_HEMOGLOBIN_A_ONE_C")
         }
     }
 
@@ -311,6 +337,9 @@ final class DocumentTokenizer {
     }
 
     private func existingToken(in text: String) -> String? {
+        if let token = digitBearingTermRegistry.existingSemanticToken(in: text) {
+            return token
+        }
         guard let regex = try? NSRegularExpression(pattern: Self.existingTokenPattern) else {
             return nil
         }
@@ -327,6 +356,26 @@ final class DocumentTokenizer {
     private func collectNumberWordRanges(in text: String) -> [Range<String.Index>] {
         collectMatchRanges(in: text, pattern: Self.numberWordPattern)
             + collectConcatenatedNumberWordRanges(in: text)
+    }
+
+    private func collectDigitBearingTermRanges(in text: String) -> [Range<String.Index>] {
+        collectMatchRanges(in: text, pattern: Self.digitBearingTermPattern).compactMap { range in
+            let value = String(text[range])
+            if digitBearingTermRegistry.entry(matching: value) != nil {
+                return range
+            }
+
+            if let unitAlias = digitBearingTermRegistry.trailingUnitAlias(in: value) {
+                let lowerBound = text.index(range.upperBound, offsetBy: -unitAlias.count)
+                return lowerBound..<range.upperBound
+            }
+
+            guard range.lowerBound > text.startIndex else {
+                return range
+            }
+            let precedingCharacter = text[text.index(before: range.lowerBound)]
+            return precedingCharacter == "." || precedingCharacter == "," ? nil : range
+        }
     }
 
     private func collectConcatenatedNumberWordRanges(in text: String) -> [Range<String.Index>] {
@@ -480,8 +529,7 @@ final class DocumentTokenizer {
     private static let emailPattern = #"(?i)(?<![A-Za-z0-9._%+\-])[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}(?![A-Za-z0-9._%+\-])"#
     private static let urlPattern = #"(?i)\bhttps?://[^\s<>"']+"#
     private static let numericCompoundPattern = #"(?i)(?<![A-Z])[A-Zµμ](?=[^\s]*\d)(?=[^\s]*[/^])[A-Z0-9µμ%./^+\-]+(?![A-Z0-9µμ%./^+\-])"#
-    private static let knownNumericAtomPattern = #"(?i)(?<![A-Z0-9])m2(?![A-Z0-9])"#
-    private static let hba1cPattern = #"(?i)(?<![A-Z0-9])HbA1c(?![A-Z0-9])"#
+    private static let digitBearingTermPattern = #"(?i)(?<![\p{L}\p{Nd}])(?=[\p{L}\p{Nd}]*\p{L})(?=[\p{L}\p{Nd}]*\p{Nd})[\p{L}\p{Nd}]+(?![\p{L}\p{Nd}])"#
     private static let numberPattern = #"(?:(?<![A-Za-z0-9])[-+](?:\d+[.,]\d+|[.,]\d+|\d+)|(?:\d+[.,]\d+|[.,]\d+|\d+))"#
     private static let superscriptNumberPattern = #"[⁰¹²³⁴⁵⁶⁷⁸⁹]+"#
     private static let phonePattern = #"(?<![\p{L}\p{Nd}])\+?\p{Nd}(?:[\p{Nd} ()-]{5,}\p{Nd})(?![\p{L}\p{Nd}])"#
@@ -494,7 +542,7 @@ final class DocumentTokenizer {
     private static let numberWordsByLength = numberWords.sorted { $0.count > $1.count }
     private static let numberWordPattern = #"(?i)(?<![A-Za-z])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)(?![A-Za-z])"#
     private static let letterRunPattern = #"(?i)(?<![A-Za-z])[A-Za-z]{6,}(?![A-Za-z])"#
-    private static let existingTokenPattern = #"\bTOKEN_(?:[A-Z]{4}|FILENAME|EMAIL_ADDRESS(?:_[A-Z]{4})?|URL(?:_[A-Z]{4})?|HEMOGLOBIN_A_ONE_C(?:_[A-Z]{4})?)(?![A-Za-z0-9_])"#
+    private static let existingTokenPattern = #"\bTOKEN_(?:[A-Z]{4}|FILENAME|EMAIL_ADDRESS(?:_[A-Z]{4})?|URL(?:_[A-Z]{4})?)(?![A-Za-z0-9_])"#
 }
 
 private struct SensitiveRange {
