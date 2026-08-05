@@ -111,4 +111,218 @@ import FoundationModels
     #expect(observations.first?["referenceRange"] as? String == "TOKEN_AAAL-TOKEN_AAAM")
     #expect(observations.first?["endDateOrTime"] as? String == "TOKEN_AAAP")
 }
+
+@Test func appleFoundationPromptBuilderFormatsOnlyUnresolvedCandidates() {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = componentDocument(
+        text: "Weight TOKEN_AAAA kg\nNovel marker TOKEN_AAAB unit"
+    )
+    let candidates = [
+        AppleFoundationObservationCandidate(
+            id: "CANDIDATE_AAAA",
+            rawLabel: "Weight",
+            value: "TOKEN_AAAA",
+            unit: "kg",
+            sourceText: "Weight TOKEN_AAAA kg",
+            deterministicName: "Weight",
+            deterministicCategory: "bodyMeasurement"
+        ),
+        AppleFoundationObservationCandidate(
+            id: "CANDIDATE_AAAB",
+            rawLabel: "Novel marker",
+            value: "TOKEN_AAAB",
+            unit: "unit",
+            sourceText: "Novel marker TOKEN_AAAB unit",
+            deterministicName: "Novel marker",
+            deterministicCategory: "other"
+        )
+    ]
+
+    let prompt = AppleFoundationPromptBuilder.userPrompt(
+        for: document,
+        candidates: candidates
+    )
+    let classificationSection = prompt
+        .components(separatedBy: "OBSERVATION CANDIDATES REQUIRING CLASSIFICATION\n")
+        .last?
+        .components(separatedBy: "\n\nDOCUMENT TEXT")
+        .first
+
+    #expect(prompt.contains("fileName: TOKEN_FILENAME"))
+    #expect(prompt.contains("evidenceStructure: originalDocument"))
+    #expect(classificationSection == "CANDIDATE_AAAB | Novel marker")
+    #expect(!classificationSection.orEmpty.contains("Weight"))
+}
+
+@Test func appleFoundationPostprocessorPinsMetadataAndDropsUntraceableObservations() {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = componentDocument(text: "Height TOKEN_AAAA cm")
+    let observations = [
+        componentObservation(
+            name: "Height",
+            value: "TOKEN_AAAA",
+            unit: "cm",
+            sourceText: "Height TOKEN_AAAA cm"
+        ),
+        componentObservation(
+            name: "Weight",
+            value: "TOKEN_AAAB",
+            unit: "kg",
+            sourceText: "Weight TOKEN_AAAB kg"
+        )
+    ]
+    let extraction = componentExtraction(observations: observations)
+
+    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(
+        extraction,
+        document: document
+    )
+
+    #expect(sanitized.sourceSummary.fileName == "TOKEN_FILENAME")
+    #expect(sanitized.sourceSummary.documentType == "pdf")
+    #expect(sanitized.observations.map(\.name) == ["Height"])
+    #expect(sanitized.warnings == [
+        "Apple Foundation generated 1 observations without source-traceable values; they were removed before validation."
+    ])
+}
+
+@Test func appleFoundationEvidenceResolversRepairObservationAndPatientFields() {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let documentText = """
+    Patient name TOKEN_PATIENT Report ID TOKEN_AAAA
+    Date of birth TOKEN_AAAB
+    Sex female
+    Height TOKEN_AAAC cm
+    """
+    let observation = componentObservation(
+        name: "Height",
+        value: "TOKEN_AAAC",
+        unit: nil,
+        sourceText: nil
+    )
+    let patient = AppleFoundationPatient(
+        name: nil,
+        age: nil,
+        dateOfBirth: nil,
+        sex: nil,
+        identifiers: [],
+        sourceText: nil
+    )
+
+    let repairedObservation = AppleFoundationSourceEvidenceResolver.repair(
+        observation,
+        documentText: documentText
+    )
+    let repairedPatient = AppleFoundationPatientEvidenceResolver.repair(
+        patient,
+        documentText: documentText
+    )
+
+    #expect(repairedObservation.appleHealthCategory == "bodyMeasurement")
+    #expect(repairedObservation.unit == "cm")
+    #expect(repairedObservation.sourceText == "Height TOKEN_AAAC cm")
+    #expect(repairedPatient.name == "TOKEN_PATIENT")
+    #expect(repairedPatient.dateOfBirth == "TOKEN_AAAB")
+    #expect(repairedPatient.sex == "female")
+}
+
+@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
+private func componentDocument(text: String) -> ImportedDocument {
+    ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/TOKEN_FILENAME"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: text,
+        originalCharacterCount: text.count,
+        visibleCharacterCount: text.count,
+        wasTruncated: false
+    )
+}
+
+@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
+private func componentObservation(
+    name: String,
+    value: String,
+    unit: String?,
+    sourceText: String?
+) -> AppleFoundationObservation {
+    AppleFoundationObservation(
+        appleHealthCategory: "other",
+        name: name,
+        value: value,
+        unit: unit,
+        referenceRange: nil,
+        status: nil,
+        date: nil,
+        time: nil,
+        endDateOrTime: nil,
+        sourceText: sourceText
+    )
+}
+
+@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
+private func componentExtraction(
+    observations: [AppleFoundationObservation]
+) -> AppleFoundationHealthExtraction {
+    AppleFoundationHealthExtraction(
+        sourceSummary: AppleFoundationSourceSummary(
+            fileName: "wrong.pdf",
+            documentType: "wrong",
+            inferredPrimaryDate: nil,
+            primaryDateBasis: "unknown",
+            dateRangeFound: nil,
+            truncated: true
+        ),
+        patient: AppleFoundationPatient(
+            name: nil,
+            age: nil,
+            dateOfBirth: nil,
+            sex: nil,
+            identifiers: [],
+            sourceText: nil
+        ),
+        clinician: AppleFoundationClinician(
+            name: nil,
+            role: nil,
+            specialty: nil,
+            identifier: nil,
+            sourceText: nil
+        ),
+        organization: AppleFoundationOrganization(
+            name: nil,
+            address: nil,
+            phone: nil,
+            sourceText: nil
+        ),
+        encounter: AppleFoundationEncounter(
+            date: nil,
+            type: nil,
+            reason: nil,
+            sourceText: nil
+        ),
+        observations: observations,
+        medications: [],
+        conditions: [],
+        allergies: [],
+        immunizations: [],
+        procedures: [],
+        appointments: [],
+        warnings: []
+    )
+}
+
+private extension Optional where Wrapped == String {
+    var orEmpty: String {
+        self ?? ""
+    }
+}
 #endif
