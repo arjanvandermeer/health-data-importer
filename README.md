@@ -30,7 +30,7 @@ It prints the extraction to stdout. It does not write to Apple Health.
 
 ### Stored original files
 
-Successful imports retain the original file in the app's iCloud Drive container. Each entry records the original file name, extracted document date (when found), and upload date.
+Successful imports retain the original file in the app's iCloud Drive container. Each entry records the original file name, extracted document date (when found), upload date, and a SHA-256 digest of the archived bytes. Direct file lookup verifies the archived file before returning its URL. Retrieval copies into a temporary file, verifies those exact exported bytes, and only then moves the file to its destination; changed or corrupt content is rejected and the temporary copy is removed.
 
 Archiving is best-effort: extraction output is still shown if iCloud is unavailable or storage fails, with a separate warning explaining that the original was not retained. Corrupt or partially synced metadata is reported without hiding valid stored files.
 
@@ -40,7 +40,7 @@ swift run health-data-importer files retrieve <id> [destination]
 swift run health-data-importer files delete <id>
 ```
 
-The optional destination can be a file path or a directory; when omitted, retrieval uses the current directory. For local development or machines without the app's iCloud container, use `--archive-dir` for a single import or set `HEALTH_DATA_IMPORTER_ARCHIVE_DIR` to change the default archive directory.
+The optional destination can be a file path or a directory; when omitted, retrieval uses the current directory. For local development or machines without the app's iCloud container, use `--archive-dir` for a single import or set `HEALTH_DATA_IMPORTER_ARCHIVE_DIR` to change the default archive directory. A single `ImportedFileStore` instance serializes its archive operations. Coordinate access externally when multiple processes or separately constructed store instances target the same archive.
 
 The output includes the LLM extraction, an identity validation report, and a deterministic observation validation report. The observation report says whether each observation is accepted, unsupported, or rejected, which Apple Health key it maps to when one exists, and why.
 
