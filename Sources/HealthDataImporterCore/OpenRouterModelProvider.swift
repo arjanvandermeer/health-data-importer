@@ -1,0 +1,147 @@
+import Foundation
+
+protocol OpenRouterTransport: Sendable {
+    func data(for request: URLRequest) async throws -> (Data, URLResponse)
+}
+
+struct URLSessionOpenRouterTransport: OpenRouterTransport {
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try await URLSession.shared.data(for: request)
+    }
+}
+
+struct OpenRouterRequestBuilder: Sendable {
+    func makeRequest(
+        for document: ImportedDocument,
+        configuration: LLMConfiguration,
+        prompt: ResolvedPrompt
+    ) throws -> URLRequest {
+        var request = URLRequest(url: configuration.endpoint)
+        request.httpMethod = "POST"
+        if let authToken = authorizationToken(for: configuration) {
+            request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        }
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("health-data-importer", forHTTPHeaderField: "X-Title")
+        request.timeoutInterval = 120
+
+        let body = ChatCompletionRequest(
+            model: configuration.model,
+            messages: [
+                .init(role: "system", content: prompt.content),
+                .init(role: "user", content: Prompt.userMessage(for: document))
+            ],
+            temperature: 0,
+            topP: 1,
+            seed: 42,
+            maxTokens: 12_000,
+            responseFormat: .strictHealthExtraction,
+            provider: .init(requireParameters: true)
+        )
+        request.httpBody = try JSONEncoder().encode(body)
+        return request
+    }
+
+    func authorizationToken(for configuration: LLMConfiguration) -> String? {
+        let token = usesDirectOpenRouter(configuration)
+            ? configuration.apiKey
+            : configuration.proxyAuthToken
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func usesDirectOpenRouter(_ configuration: LLMConfiguration) -> Bool {
+        configuration.endpoint.host?.lowercased() == "openrouter.ai"
+    }
+}
+
+struct OpenRouterModelProvider: HealthDataModelProvider {
+    let responseNormalization = ModelResponseNormalization.openRouter
+    private let requestBuilder: OpenRouterRequestBuilder
+    private let transport: any OpenRouterTransport
+
+    init(
+        requestBuilder: OpenRouterRequestBuilder = OpenRouterRequestBuilder(),
+        transport: any OpenRouterTransport = URLSessionOpenRouterTransport()
+    ) {
+        self.requestBuilder = requestBuilder
+        self.transport = transport
+    }
+
+    func extractAppleHealthData(
+        from document: ImportedDocument,
+        configuration: LLMConfiguration,
+        prompt: ResolvedPrompt
+    ) async throws -> String {
+        let request = try requestBuilder.makeRequest(
+            for: document,
+            configuration: configuration,
+            prompt: prompt
+        )
+        let (data, response) = try await transport.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw LLMClientError.invalidResponse
+        }
+
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            if let failure = try? JSONDecoder().decode(OpenRouterFailure.self, from: data) {
+                throw LLMClientError.requestFailed(httpResponse.statusCode, failure.error.message)
+            }
+
+            let responseText = String(data: data, encoding: .utf8) ?? "No response body."
+            throw LLMClientError.requestFailed(httpResponse.statusCode, responseText)
+        }
+
+        let decoded = try JSONDecoder().decode(OpenRouterResponse.self, from: data)
+        if let finishReason = decoded.choices.first?.finishReason,
+           Self.isTokenLimitFinishReason(finishReason) {
+            throw LLMClientError.outputTruncated
+        }
+
+        guard let content = decoded.choices.first?.message.content, !content.isEmpty else {
+            throw LLMClientError.emptyCompletion
+        }
+
+        return content
+    }
+
+    func authorizationToken(for configuration: LLMConfiguration) -> String? {
+        requestBuilder.authorizationToken(for: configuration)
+    }
+
+    private static func isTokenLimitFinishReason(_ value: String) -> Bool {
+        let normalized = value.lowercased()
+            .replacingOccurrences(of: "_", with: "")
+            .replacingOccurrences(of: "-", with: "")
+
+        return normalized == "length"
+            || normalized == "maxtokens"
+            || normalized == "maxoutputtokens"
+    }
+}
+
+private struct OpenRouterResponse: Decodable {
+    let choices: [Choice]
+
+    struct Choice: Decodable {
+        let message: Message
+        let finishReason: String?
+
+        enum CodingKeys: String, CodingKey {
+            case message
+            case finishReason = "finish_reason"
+        }
+    }
+
+    struct Message: Decodable {
+        let content: String?
+    }
+}
+
+private struct OpenRouterFailure: Decodable {
+    let error: Failure
+
+    struct Failure: Decodable {
+        let message: String
+    }
+}
