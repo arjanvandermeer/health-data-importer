@@ -1,5 +1,47 @@
 import Foundation
 
+enum DocumentRedactionKind: String, CaseIterable, Hashable, Sendable {
+    case filename
+    case email
+    case url
+    case phone
+    case numeric
+    case numberWord
+    case name
+    case identifier
+    case address
+}
+
+struct DocumentRedactionAuditEntry: Hashable, Sendable {
+    let kind: DocumentRedactionKind
+    let token: String
+    let utf16Location: Int
+    let utf16Length: Int
+}
+
+struct DocumentRedactionAuditReport: Sendable {
+    let entries: [DocumentRedactionAuditEntry]
+    let countsByKind: [DocumentRedactionKind: Int]
+
+    init(entries: [DocumentRedactionAuditEntry]) {
+        self.entries = entries
+        self.countsByKind = entries.reduce(into: [:]) { counts, entry in
+            counts[entry.kind, default: 0] += 1
+        }
+    }
+}
+
+struct TokenizedTextResult: Sendable {
+    let redactedText: String
+    let audit: DocumentRedactionAuditReport
+}
+
+struct TokenizedDocumentResult: Sendable {
+    let tokenizedFileName: String
+    let tokenizedText: String
+    let audit: DocumentRedactionAuditReport
+}
+
 final class DocumentTokenizer {
     private static let defaultMaxTokenCount = 26 * 26 * 26 * 26
 
@@ -7,26 +49,73 @@ final class DocumentTokenizer {
     private var replacements: [String: String] = [:]
     private var nextIndex = 0
     private var reservedTokenCounts: [String: Int] = [:]
+    private var auditEntries: [DocumentRedactionAuditEntry] = []
 
     init(maxTokenCount: Int = DocumentTokenizer.defaultMaxTokenCount) {
         self.maxTokenCount = min(maxTokenCount, Self.defaultMaxTokenCount)
     }
 
     func tokenize(_ text: String) throws -> String {
+        try tokenizeWithAudit(text).redactedText
+    }
+
+    func tokenizeWithAudit(_ text: String) throws -> TokenizedTextResult {
+        reset()
+        do {
+            try validateNoExistingTokens(in: text)
+            let redactedText = try tokenizeValidatedText(text)
+            return TokenizedTextResult(redactedText: redactedText, audit: auditReport)
+        } catch {
+            reset()
+            throw error
+        }
+    }
+
+    func tokenizeDocument(fileName: String, text: String) throws -> TokenizedDocumentResult {
+        reset()
+        do {
+            try validateNoExistingTokens(in: fileName)
+            try validateNoExistingTokens(in: text)
+
+            let tokenizedFileName = reservedToken(for: fileName, prefix: "TOKEN_FILENAME")
+            appendAuditEntry(
+                kind: .filename,
+                token: tokenizedFileName,
+                utf16Location: 0,
+                utf16Length: fileName.utf16.count
+            )
+            let tokenizedText = try tokenizeValidatedText(text)
+            return TokenizedDocumentResult(
+                tokenizedFileName: tokenizedFileName,
+                tokenizedText: tokenizedText,
+                audit: auditReport
+            )
+        } catch {
+            reset()
+            throw error
+        }
+    }
+
+    private func reset() {
         replacements.removeAll(keepingCapacity: true)
         reservedTokenCounts.removeAll(keepingCapacity: true)
+        auditEntries.removeAll(keepingCapacity: true)
         nextIndex = 0
-        try validateNoExistingTokens(in: text)
-        return try tokenizeAdditionalText(text)
     }
 
     func tokenizeFileName(_ value: String) throws -> String {
         try validateNoExistingTokens(in: value)
-        return reservedToken(for: value, prefix: "TOKEN_FILENAME")
+        let token = reservedToken(for: value, prefix: "TOKEN_FILENAME")
+        appendAuditEntry(kind: .filename, token: token, utf16Location: 0, utf16Length: value.utf16.count)
+        return token
     }
 
     func tokenizeAdditionalText(_ text: String) throws -> String {
         try validateNoExistingTokens(in: text)
+        return try tokenizeValidatedText(text)
+    }
+
+    private func tokenizeValidatedText(_ text: String) throws -> String {
         let sensitiveRanges = collectSensitiveRanges(in: text)
         let numericCompoundRanges = collectMatchRanges(in: text, pattern: Self.numericCompoundPattern)
             + collectMatchRanges(in: text, pattern: Self.knownNumericAtomPattern)
@@ -42,7 +131,10 @@ final class DocumentTokenizer {
                 !selectedSensitiveRanges.contains { $0.overlaps(nameRange) }
                     && !selectedNumericCompoundRanges.contains { $0.overlaps(nameRange) }
             }
-        let numberRanges = collectMatchRanges(in: text, pattern: Self.numberPattern)
+        let numberRanges = (
+            collectMatchRanges(in: text, pattern: Self.numberPattern)
+                + collectMatchRanges(in: text, pattern: Self.superscriptNumberPattern)
+        )
             .filter { numberRange in
                 !selectedSensitiveRanges.contains { $0.overlaps(numberRange) }
                     && !selectedNumericCompoundRanges.contains { $0.overlaps(numberRange) }
@@ -54,6 +146,7 @@ final class DocumentTokenizer {
                     && !selectedNameRanges.contains { $0.overlaps(numberWordRange) }
                     && !numberRanges.contains { $0.overlaps(numberWordRange) }
             }
+        let phoneRanges = collectMatchRanges(in: text, pattern: Self.phonePattern)
         let tokenRanges = nonOverlappingRanges(
             from: selectedSensitiveRanges
                 + selectedNumericCompoundRanges
@@ -63,18 +156,43 @@ final class DocumentTokenizer {
         )
             .sorted { $0.lowerBound < $1.lowerBound }
 
-        var replacementsToApply: [(Range<String.Index>, String)] = []
-        replacementsToApply.reserveCapacity(tokenRanges.count)
-
-        for range in tokenRanges {
-            let tokenValue: String
+        let plannedRedactions = tokenRanges.map { range -> PlannedRedaction in
             if let sensitiveRange = sensitiveRanges.first(where: { $0.range == range }) {
-                tokenValue = reservedToken(for: String(text[range]), prefix: sensitiveRange.tokenPrefix)
+                return PlannedRedaction(
+                    range: range,
+                    kind: sensitiveRange.kind,
+                    reservedTokenPrefix: sensitiveRange.tokenPrefix
+                )
+            }
+            if selectedNumericCompoundRanges.contains(range) || numberRanges.contains(range) {
+                let kind: DocumentRedactionKind = phoneRanges.contains { $0.contains(range) } ? .phone : .numeric
+                return PlannedRedaction(range: range, kind: kind, reservedTokenPrefix: nil)
+            }
+            if selectedNameRanges.contains(range) {
+                return PlannedRedaction(range: range, kind: .name, reservedTokenPrefix: nil)
+            }
+            return PlannedRedaction(range: range, kind: .numberWord, reservedTokenPrefix: nil)
+        }
+
+        var replacementsToApply: [(Range<String.Index>, String)] = []
+        replacementsToApply.reserveCapacity(plannedRedactions.count)
+
+        for redaction in plannedRedactions {
+            let sourceValue = String(text[redaction.range])
+            let tokenValue = if let prefix = redaction.reservedTokenPrefix {
+                reservedToken(for: sourceValue, prefix: prefix)
             } else {
-                tokenValue = try token(for: String(text[range]))
+                try token(for: sourceValue)
             }
 
-            replacementsToApply.append((range, tokenValue))
+            let sourceRange = NSRange(redaction.range, in: text)
+            appendAuditEntry(
+                kind: redaction.kind,
+                token: tokenValue,
+                utf16Location: sourceRange.location,
+                utf16Length: sourceRange.length
+            )
+            replacementsToApply.append((redaction.range, tokenValue))
         }
 
         var output = text
@@ -118,6 +236,26 @@ final class DocumentTokenizer {
         replacements
     }
 
+    var auditReport: DocumentRedactionAuditReport {
+        DocumentRedactionAuditReport(entries: auditEntries)
+    }
+
+    private func appendAuditEntry(
+        kind: DocumentRedactionKind,
+        token: String,
+        utf16Location: Int,
+        utf16Length: Int
+    ) {
+        auditEntries.append(
+            DocumentRedactionAuditEntry(
+                kind: kind,
+                token: token,
+                utf16Location: utf16Location,
+                utf16Length: utf16Length
+            )
+        )
+    }
+
     private func token(for value: String) throws -> String {
         guard nextIndex < maxTokenCount else {
             throw DocumentTokenizerError.tokenLimitExceeded(maximumToken: Self.tokenName(for: maxTokenCount - 1))
@@ -156,11 +294,11 @@ final class DocumentTokenizer {
 
     private func collectSensitiveRanges(in text: String) -> [SensitiveRange] {
         collectMatchRanges(in: text, pattern: Self.emailPattern).map {
-            SensitiveRange(range: $0, tokenPrefix: "TOKEN_EMAIL_ADDRESS")
+            SensitiveRange(range: $0, kind: .email, tokenPrefix: "TOKEN_EMAIL_ADDRESS")
         } + collectMatchRanges(in: text, pattern: Self.urlPattern).map {
-            SensitiveRange(range: $0, tokenPrefix: "TOKEN_URL")
+            SensitiveRange(range: $0, kind: .url, tokenPrefix: "TOKEN_URL")
         } + collectMatchRanges(in: text, pattern: Self.hba1cPattern).map {
-            SensitiveRange(range: $0, tokenPrefix: "TOKEN_HEMOGLOBIN_A_ONE_C")
+            SensitiveRange(range: $0, kind: .identifier, tokenPrefix: "TOKEN_HEMOGLOBIN_A_ONE_C")
         }
     }
 
@@ -345,6 +483,8 @@ final class DocumentTokenizer {
     private static let knownNumericAtomPattern = #"(?i)(?<![A-Z0-9])m2(?![A-Z0-9])"#
     private static let hba1cPattern = #"(?i)(?<![A-Z0-9])HbA1c(?![A-Z0-9])"#
     private static let numberPattern = #"(?:(?<![A-Za-z0-9])[-+](?:\d+[.,]\d+|[.,]\d+|\d+)|(?:\d+[.,]\d+|[.,]\d+|\d+))"#
+    private static let superscriptNumberPattern = #"[⁰¹²³⁴⁵⁶⁷⁸⁹]+"#
+    private static let phonePattern = #"(?<![\p{L}\p{Nd}])\+?\p{Nd}(?:[\p{Nd} ()-]{5,}\p{Nd})(?![\p{L}\p{Nd}])"#
     private static let numberWords = Set([
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
         "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
@@ -359,7 +499,20 @@ final class DocumentTokenizer {
 
 private struct SensitiveRange {
     let range: Range<String.Index>
+    let kind: DocumentRedactionKind
     let tokenPrefix: String
+}
+
+private struct PlannedRedaction {
+    let range: Range<String.Index>
+    let kind: DocumentRedactionKind
+    let reservedTokenPrefix: String?
+}
+
+private extension Range where Bound == String.Index {
+    func contains(_ other: Range<String.Index>) -> Bool {
+        lowerBound <= other.lowerBound && upperBound >= other.upperBound
+    }
 }
 
 enum DocumentTokenizerError: LocalizedError {
