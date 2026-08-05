@@ -33,6 +33,28 @@ struct DocumentReaderTests {
         #expect(document.text.contains("mmHg"))
     }
 
+    @Test func largeHTMLImportPreservesLateClinicalEvidenceAndFullSecurityText() throws {
+        let filler = String(repeating: "Administrative narrative without clinical values. ", count: 2_200)
+        let lateEvidence = "Report date 5 July 2026 Weight 72.5 kg"
+        let url = try temporaryFile(
+            named: "large-observations.html",
+            contents: "<html><body><p>Patient name Alex Sample</p><p>\(filler)</p><p>\(lateEvidence)</p></body></html>"
+        )
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        let document = try DocumentReader.importDocument(from: url)
+
+        #expect(document.wasTruncated)
+        #expect(document.originalCharacterCount > DocumentEvidenceCompressor.defaultCharacterLimit)
+        #expect(document.visibleCharacterCount <= DocumentEvidenceCompressor.defaultCharacterLimit)
+        #expect(document.text.contains("Patient name Alex Sample"))
+        #expect(document.text.contains(lateEvidence))
+        #expect(document.securityScanText.count == document.originalCharacterCount)
+        #expect(document.securityScanText.contains("Administrative narrative without clinical values."))
+        #expect(document.compressionMetadata.reason == .characterLimitExceeded)
+        #expect(!document.compressionMetadata.omittedSections.isEmpty)
+    }
+
     @Test func rejectsUnreadablePDF() throws {
         let url = try temporaryFile(named: "broken.pdf", contents: "This is not a PDF.")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

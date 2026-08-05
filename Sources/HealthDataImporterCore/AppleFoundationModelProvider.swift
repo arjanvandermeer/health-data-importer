@@ -139,8 +139,13 @@ enum AppleFoundationPromptBuilder {
         sentCharacters: \(document.visibleCharacterCount)
         wasTruncated: \(document.wasTruncated)
 
+        COMPRESSION METADATA
+        \(document.compressionMetadata.promptSummary)
+
         TASK
         Generate structured document metadata and clinical-list fields for this document.
+        When evidenceStructure is EVIDENCE_SECTION records, scan every retained section. Treat the
+        wrappers as app-generated provenance, preserve source order, and do not infer omitted text.
         Scan the entire document line by line.
         Extract source summary, patient, clinician, organization, encounter, medications,
         conditions, allergies, immunizations, procedures, appointments, and warnings.

@@ -123,7 +123,7 @@ public enum PromptInjectionValidator {
         document: ImportedDocument,
         policy: PromptInjectionPolicy = .blockSuspiciousContent
     ) throws -> PromptInjectionValidationOutcome {
-        try validate(text: document.text, policy: policy)
+        try validate(text: document.securityScanText, policy: policy)
     }
 
     @discardableResult
