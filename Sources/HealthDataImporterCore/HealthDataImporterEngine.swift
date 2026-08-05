@@ -13,17 +13,35 @@ public enum HealthDataImporterEngine {
     public static func processFile(
         at fileURL: URL,
         configuration: LLMConfiguration,
+        promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent,
         progress: @escaping ImportProgressHandler = { _ in }
     ) async throws -> String {
-        try await processFile(at: fileURL, configuration: configuration, pipeline: .live, progress: progress)
+        try await processFile(
+            at: fileURL,
+            configuration: configuration,
+            pipeline: .live(
+                identityProvider: PlatformActiveUserIdentityProvider(),
+                promptInjectionPolicy: promptInjectionPolicy
+            ),
+            progress: progress
+        )
     }
 
     public static func processImport(
         at fileURL: URL,
         configuration: LLMConfiguration,
+        promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent,
         progress: @escaping ImportProgressHandler = { _ in }
     ) async throws -> ProcessedImport {
-        try await processImport(at: fileURL, configuration: configuration, pipeline: .live, progress: progress)
+        try await processImport(
+            at: fileURL,
+            configuration: configuration,
+            pipeline: .live(
+                identityProvider: PlatformActiveUserIdentityProvider(),
+                promptInjectionPolicy: promptInjectionPolicy
+            ),
+            progress: progress
+        )
     }
 
     static func processFile(
@@ -53,6 +71,7 @@ public enum HealthDataImporterEngine {
 struct HealthDataImportPipeline {
     typealias DocumentLoader = @Sendable (URL) throws -> ImportedDocument
     typealias DateInferrer = @Sendable (String) -> String?
+    typealias InputValidator = @Sendable (ImportedDocument) throws -> PromptInjectionValidationOutcome
     typealias ModelExtractor = @Sendable (ImportedDocument, LLMConfiguration, ImportProgressHandler) async throws -> String
     typealias IdentityValidator = @Sendable (String) async throws -> IdentityValidationReport
     typealias ResultValidator = @Sendable (String, IdentityValidationReport) throws -> ValidationOutput
@@ -60,6 +79,7 @@ struct HealthDataImportPipeline {
 
     let readDocument: DocumentLoader
     let inferDocumentDate: DateInferrer
+    let validateInput: InputValidator
     let extractModelResult: ModelExtractor
     let validateIdentity: IdentityValidator
     let validateResult: ResultValidator
@@ -84,6 +104,8 @@ struct HealthDataImportPipeline {
         let locallyInferredDate = inferDocumentDate(document.text)
         await progress(.validatingInput)
         try Task.checkCancellation()
+        let inputValidation = try validateInput(document)
+        try Task.checkCancellation()
         let result = try await extractModelResult(document, configuration, progress)
         try Task.checkCancellation()
         await progress(.validatingResults)
@@ -95,7 +117,8 @@ struct HealthDataImportPipeline {
 
         return ProcessedImport(
             output: try formatResult(validated),
-            documentDate: extractedDocumentDate(from: result) ?? locallyInferredDate
+            documentDate: extractedDocumentDate(from: result) ?? locallyInferredDate,
+            inputValidation: inputValidation
         )
     }
 
@@ -119,10 +142,16 @@ struct HealthDataImportPipeline {
 public struct ProcessedImport: Sendable {
     public let output: String
     public let documentDate: String?
+    public let inputValidation: PromptInjectionValidationOutcome
 
-    public init(output: String, documentDate: String?) {
+    public init(
+        output: String,
+        documentDate: String?,
+        inputValidation: PromptInjectionValidationOutcome = .allowed
+    ) {
         self.output = output
         self.documentDate = documentDate
+        self.inputValidation = inputValidation
     }
 }
 

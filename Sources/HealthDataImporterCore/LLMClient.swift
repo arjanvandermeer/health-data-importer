@@ -6,8 +6,19 @@ struct LLMClient {
         configuration: LLMConfiguration,
         progress: ImportProgressHandler = { _ in }
     ) async throws -> String {
-        try PromptInjectionValidator.validate(document: document)
+        _ = try PromptInjectionValidator.validate(document: document)
+        return try await extractValidatedAppleHealthData(
+            from: document,
+            configuration: configuration,
+            progress: progress
+        )
+    }
 
+    func extractValidatedAppleHealthData(
+        from document: ImportedDocument,
+        configuration: LLMConfiguration,
+        progress: ImportProgressHandler = { _ in }
+    ) async throws -> String {
         let tokenizer = try DocumentTokenizer()
         let locallyInferredDate = DocumentDateInferrer.inferPrimaryDate(from: document.text)
         let tokenized = try tokenizer.tokenizeDocument(fileName: document.fileName, text: document.text)

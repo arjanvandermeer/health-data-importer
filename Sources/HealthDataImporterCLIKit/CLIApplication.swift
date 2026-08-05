@@ -121,6 +121,10 @@ public struct CLIApplication {
             try writeStandardOutput(output)
         }
 
+        if let inputWarning = processed.inputValidation.warningMessage {
+            try writeLine("Warning: \(inputWarning)", using: writeStandardError)
+        }
+
         guard options.archiveEnabled else { return }
         let archived = archiveImport(processed, options.fileURL, options.archiveDirectoryURL)
         if let stored = archived.storedFile {

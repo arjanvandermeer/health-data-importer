@@ -17,12 +17,16 @@ public extension HealthDataImporterEngine {
         at fileURL: URL,
         configuration: LLMConfiguration,
         identityProvider: any ActiveUserIdentityProviding,
+        promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent,
         progress: @escaping ImportProgressHandler = { _ in }
     ) async throws -> ProcessedImport {
         try await processImport(
             at: fileURL,
             configuration: configuration,
-            pipeline: .live(identityProvider: identityProvider),
+            pipeline: .live(
+                identityProvider: identityProvider,
+                promptInjectionPolicy: promptInjectionPolicy
+            ),
             progress: progress
         )
     }

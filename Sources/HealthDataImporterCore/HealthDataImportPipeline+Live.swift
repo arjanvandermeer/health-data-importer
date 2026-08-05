@@ -5,13 +5,19 @@ extension HealthDataImportPipeline {
         live(identityProvider: PlatformActiveUserIdentityProvider())
     }
 
-    static func live(identityProvider: any ActiveUserIdentityProviding) -> HealthDataImportPipeline {
+    static func live(
+        identityProvider: any ActiveUserIdentityProviding,
+        promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent
+    ) -> HealthDataImportPipeline {
         let identityValidator = PatientIdentityValidator(identityProvider: identityProvider)
         return HealthDataImportPipeline(
             readDocument: { try DocumentReader.importDocument(from: $0) },
             inferDocumentDate: { DocumentDateInferrer.inferPrimaryDate(from: $0)?.date },
+            validateInput: {
+                try PromptInjectionValidator.validate(document: $0, policy: promptInjectionPolicy)
+            },
             extractModelResult: { document, configuration, progress in
-                try await LLMClient().extractAppleHealthData(
+                try await LLMClient().extractValidatedAppleHealthData(
                     from: document,
                     configuration: configuration,
                     progress: progress

@@ -164,6 +164,9 @@ public struct ImportResultPresentation: Hashable, Sendable {
            !archiveWarning.isEmpty {
             warnings.append(archiveWarning)
         }
+        if let inputWarning = processedImport.inputValidation.warningMessage {
+            warnings.append(inputWarning)
+        }
 
         self.documentDate = processedImport.documentDate
         self.metadataSections = Self.metadataSections(from: extraction)
