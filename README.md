@@ -257,13 +257,28 @@ Worker.
 See [`Docs/OPENROUTER_PR_REVIEW.md`](Docs/OPENROUTER_PR_REVIEW.md) for repository
 settings, secrets, model routing, trust boundaries, and privacy limitations.
 
-There is also an opt-in live OpenRouter regression test for the full sample-PDF pipeline. It does not call the model unless explicitly enabled:
+The provider parity corpus under `TestCorpus/provider-parity/` runs offline in
+the normal quality gate using governed OpenRouter and Apple Foundation
+recordings over the same sample documents. Its report names metadata drift and
+observations that were added, missed, changed, rejected, unsupported, or no
+longer exactly source-traceable.
+
+Live parity is opt-in and can run either provider or both over that same sample
+set. It does not call a model unless explicitly enabled:
 
 ```bash
-LIVE_OPENROUTER_REGRESSION_TESTS=1 swift test --filter liveOpenRouterSamplePDFRegression
+LIVE_MODEL_REGRESSION_TESTS=1 \
+LIVE_MODEL_PROVIDERS=openrouter,apple-foundation \
+LIVE_MODEL_RUNS=1 \
+swift test --filter liveModelProviderParityRegression
 ```
 
-That test requires `OPENROUTER_API_KEY` in the environment or a local `.env` file. It is intended for manual regression checks, not every commit or deployment.
+Direct OpenRouter runs require `OPENROUTER_API_KEY`; a configured Worker proxy
+can supply the upstream credential instead. Apple Foundation runs require a
+supported Apple Silicon device, operating system, and available system model.
+Explicitly selected providers fail when unavailable rather than becoming a
+successful skip. The legacy `LIVE_OPENROUTER_REGRESSION_TESTS=1` switch still
+runs the full OpenRouter sample expectations.
 
 ## Identity validation
 

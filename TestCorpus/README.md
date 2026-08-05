@@ -20,3 +20,9 @@ are deliberately independent of expectation files, declare the SHA-256 of the
 source they were extracted from, and may be replaced only with
 provenance-preserving synthetic outputs. Never place personal health data in
 this directory.
+
+`provider-parity/v1/manifest.json` is a separate shared-document suite for
+comparing OpenRouter and Apple Foundation. Its offline recordings and golden
+difference report run in every quality gate; the same manifest drives opt-in
+live provider runs. See `provider-parity/README.md` for its independent
+revision, change-record, hash, and changelog rules.

@@ -1,0 +1,143 @@
+{
+  "changeID": "parity-v1-initial",
+  "goldenRevision": 1,
+  "reports": [
+    {
+      "documentID": "normal-report",
+      "pairwiseDifferences": [
+        {
+          "changed": [
+            {
+              "fields": [
+                {
+                  "actual": "bodyMeasurement",
+                  "expected": "vital",
+                  "field": "appleHealthCategory"
+                }
+              ],
+              "name": "Weight"
+            }
+          ],
+          "firstProvider": "apple-foundation",
+          "onlyInFirst": [
+            "Temperature | 36.7 C"
+          ],
+          "onlyInSecond": [
+            "Blood pressure | 122/78 mmHg"
+          ],
+          "secondProvider": "openrouter"
+        }
+      ],
+      "providers": [
+        {
+          "added": [
+            "Temperature | 36.7 C"
+          ],
+          "changed": [
+            {
+              "fields": [
+                {
+                  "actual": "vital",
+                  "expected": "bodyMeasurement",
+                  "field": "appleHealthCategory"
+                }
+              ],
+              "name": "Weight"
+            }
+          ],
+          "metadataChanges": [],
+          "missed": [
+            "Blood pressure | 122/78 mmHg"
+          ],
+          "model": "recorded-apple-foundation",
+          "provider": "apple-foundation",
+          "rejected": [],
+          "traceabilityFailures": [],
+          "unsupported": [
+            "HbA1c"
+          ]
+        },
+        {
+          "added": [],
+          "changed": [],
+          "metadataChanges": [],
+          "missed": [],
+          "model": "recorded-openrouter",
+          "provider": "openrouter",
+          "rejected": [],
+          "traceabilityFailures": [],
+          "unsupported": [
+            "HbA1c"
+          ]
+        }
+      ]
+    },
+    {
+      "documentID": "out-of-range-report",
+      "pairwiseDifferences": [
+        {
+          "changed": [],
+          "firstProvider": "apple-foundation",
+          "onlyInFirst": [],
+          "onlyInSecond": [],
+          "secondProvider": "openrouter"
+        }
+      ],
+      "providers": [
+        {
+          "added": [],
+          "changed": [],
+          "metadataChanges": [],
+          "missed": [],
+          "model": "recorded-apple-foundation",
+          "provider": "apple-foundation",
+          "rejected": [
+            {
+              "name": "Height",
+              "reasons": [
+                "Height value 600 cm is outside plausible range 30...260 cm."
+              ]
+            },
+            {
+              "name": "Weight",
+              "reasons": [
+                "Body Mass value 0.5 kg is outside plausible range 1...350 kg."
+              ]
+            }
+          ],
+          "traceabilityFailures": [],
+          "unsupported": [
+            "HbA1c"
+          ]
+        },
+        {
+          "added": [],
+          "changed": [],
+          "metadataChanges": [],
+          "missed": [],
+          "model": "recorded-openrouter",
+          "provider": "openrouter",
+          "rejected": [
+            {
+              "name": "Height",
+              "reasons": [
+                "Height value 600 cm is outside plausible range 30...260 cm."
+              ]
+            },
+            {
+              "name": "Weight",
+              "reasons": [
+                "Body Mass value 0.5 kg is outside plausible range 1...350 kg."
+              ]
+            }
+          ],
+          "traceabilityFailures": [],
+          "unsupported": [
+            "HbA1c"
+          ]
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1
+}

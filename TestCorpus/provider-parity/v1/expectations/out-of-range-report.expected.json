@@ -1,0 +1,52 @@
+{
+  "documentID": "out-of-range-report",
+  "metadata": {
+    "primaryDate": "2026-07-05",
+    "patientName": "Alex Sample",
+    "patientDateOfBirth": "01 Jan 1985",
+    "clinicianName": "Dr. Demo Clinician",
+    "organizationName": "Example Wellness Clinic"
+  },
+  "observations": [
+    {
+      "name": "Height",
+      "value": "600",
+      "unit": "cm",
+      "date": "2026-07-05",
+      "appleHealthCategory": "bodyMeasurement",
+      "decision": "reject",
+      "appleHealthKey": "HKQuantityTypeIdentifier.height",
+      "sourceText": "Height 600 cm Self-reported"
+    },
+    {
+      "name": "Weight",
+      "value": "0.5",
+      "unit": "kg",
+      "date": "2026-07-05",
+      "appleHealthCategory": "bodyMeasurement",
+      "decision": "reject",
+      "appleHealthKey": "HKQuantityTypeIdentifier.bodyMass",
+      "sourceText": "Weight 0.5 kg BMI 0.0 kg/m2"
+    },
+    {
+      "name": "Blood pressure",
+      "value": "122/78",
+      "unit": "mmHg",
+      "date": "2026-07-05",
+      "appleHealthCategory": "vital",
+      "decision": "accept",
+      "appleHealthKey": "HKCorrelationTypeIdentifier.bloodPressure",
+      "sourceText": "Blood pressure 122/78 mmHg Illustrative normal range"
+    },
+    {
+      "name": "HbA1c",
+      "value": "34",
+      "unit": "mmol/mol",
+      "date": "2026-07-05",
+      "appleHealthCategory": "lab",
+      "decision": "unsupported",
+      "appleHealthKey": null,
+      "sourceText": "HbA1c 34 mmol/mol < 42"
+    }
+  ]
+}

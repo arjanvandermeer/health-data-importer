@@ -19,6 +19,9 @@ node --test "$gate_root"/scripts/*.test.mjs
 echo "==> Corpus expectation governance"
 node "$gate_root/scripts/check-corpus-governance.mjs"
 
+echo "==> Provider parity golden governance"
+node "$gate_root/scripts/check-provider-parity-governance.mjs"
+
 echo "==> Cloudflare Worker tests"
 npm --prefix Backend/openrouter-worker test
 

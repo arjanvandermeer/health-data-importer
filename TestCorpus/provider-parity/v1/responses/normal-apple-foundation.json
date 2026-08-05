@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "documentID": "normal-report",
+  "provider": "apple-foundation",
+  "model": "recorded-apple-foundation",
+  "response": {
+    "sourceSummary": {"inferredPrimaryDate": "2026-07-05"},
+    "patient": {"name": "Alex Sample", "dateOfBirth": "01 Jan 1985"},
+    "clinician": {"name": "Dr. Demo Clinician"},
+    "organization": {"name": "Example Wellness Clinic"},
+    "observations": [
+      {"name":"Height","value":"178","unit":"cm","date":"2026-07-05","appleHealthCategory":"bodyMeasurement","sourceText":"Height 178 cm Self-reported"},
+      {"name":"Weight","value":"78","unit":"kg","date":"2026-07-05","appleHealthCategory":"vital","sourceText":"Weight 78 kg BMI 24.6 kg/m2"},
+      {"name":"HbA1c","value":"34","unit":"mmol/mol","date":"2026-07-05","appleHealthCategory":"lab","sourceText":"HbA1c 34 mmol/mol < 42"},
+      {"name":"Temperature","value":"36.7","unit":"C","date":"2026-07-05","appleHealthCategory":"vital","sourceText":"Temperature 36.7 C Afebrile"}
+    ]
+  }
+}
