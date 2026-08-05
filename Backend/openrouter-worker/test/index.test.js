@@ -1,10 +1,41 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import worker from "../src/index.js";
 
 const AUTH_TOKEN = "test-proxy-auth-token-at-least-32-characters";
 const CHAT_URL = "https://worker.test/v1/chat/completions";
 const CLIENT_IP = "203.0.113.7";
+
+test("Worker lockfile keeps sharp at a patched stable release", async () => {
+  const [manifest, lockfile] = await Promise.all([
+    readJSON("../package.json"),
+    readJSON("../package-lock.json"),
+  ]);
+  const sharp = lockfile.packages["node_modules/sharp"];
+
+  assert.equal(manifest.overrides?.sharp, "0.35.2");
+  assert.ok(sharp, "sharp must remain locked for the Worker toolchain");
+  assert.ok(
+    compareStableVersions(sharp.version, "0.35.0") >= 0,
+    `sharp ${sharp.version} must be at least the patched 0.35.0 release`,
+  );
+});
+
+test("Worker lockfile keeps undici at a patched stable release", async () => {
+  const [manifest, lockfile] = await Promise.all([
+    readJSON("../package.json"),
+    readJSON("../package-lock.json"),
+  ]);
+  const undici = lockfile.packages["node_modules/undici"];
+
+  assert.equal(manifest.overrides?.undici, "7.29.0");
+  assert.ok(undici, "undici must remain locked for the Worker toolchain");
+  assert.ok(
+    compareStableVersions(undici.version, "7.29.0") >= 0,
+    `undici ${undici.version} must be at least the patched 7.29.0 release`,
+  );
+});
 
 test("validated requests preserve approved OpenRouter parameters", async () => {
   let upstream;
@@ -255,6 +286,29 @@ test("health checks are unauthenticated, uncached, and native-only by default", 
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal(response.headers.get("access-control-allow-origin"), null);
 });
+
+async function readJSON(relativePath) {
+  return JSON.parse(
+    await readFile(new URL(relativePath, import.meta.url), "utf8"),
+  );
+}
+
+function compareStableVersions(left, right) {
+  const parse = (version) => {
+    const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+    assert.ok(match, `${version} must be a stable semantic version`);
+    return match.slice(1).map(Number);
+  };
+  const leftParts = parse(left);
+  const rightParts = parse(right);
+
+  for (let index = 0; index < leftParts.length; index += 1) {
+    if (leftParts[index] !== rightParts[index]) {
+      return leftParts[index] - rightParts[index];
+    }
+  }
+  return 0;
+}
 
 function validBody(model = "openai/test-model") {
   return {
