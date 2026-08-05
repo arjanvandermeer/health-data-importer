@@ -524,6 +524,10 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
     review,
     /OPENROUTER_REVIEW_API_KEY: \$\{\{ secrets\.OPENROUTER_GITHUBPR_APIKEY_NOFILTERING \}\}/
   );
+  assert.match(
+    review,
+    /OPENROUTER_REVIEW_MODEL: \$\{\{ vars\.OPENROUTER_REVIEW_MODEL \|\| 'google\/gemini-3\.6-flash' \}\}/
+  );
   assert.doesNotMatch(review, /OPENROUTER_API_KEY:.*OPENROUTER_GITHUBPR_APIKEY_NOFILTERING/);
   assert.doesNotMatch(review, /secrets\.OPENROUTER_GITHUBPR_APIKEY \}\}/);
   assert.doesNotMatch(review, /ref: \$\{\{ needs\.prepare\.outputs\.head_sha \}\}/);
@@ -539,6 +543,14 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
   assert.match(
     runner,
     /environment\.OPENROUTER_REVIEW_API_KEY \|\| environment\.OPENROUTER_API_KEY \|\| null/
+  );
+  assert.match(
+    runner,
+    /const DEFAULT_OPENROUTER_REVIEW_MODEL = "google\/gemini-3\.6-flash";/
+  );
+  assert.match(
+    runner,
+    /environment\.OPENROUTER_REVIEW_MODEL \|\| DEFAULT_OPENROUTER_REVIEW_MODEL/
   );
 });
 

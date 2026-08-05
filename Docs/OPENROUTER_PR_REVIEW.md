@@ -32,12 +32,13 @@ maintainer or separate merge automation remains responsible for merging.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `OPENROUTER_REVIEW_ENDPOINT` | `https://openrouter.ai/api/v1/chat/completions` | OpenRouter-compatible chat-completions endpoint |
-| `OPENROUTER_REVIEW_MODEL` | `openrouter/auto` | Model or OpenRouter router slug |
+| `OPENROUTER_REVIEW_MODEL` | `google/gemini-3.6-flash` | Model or OpenRouter router slug |
 | `OPENROUTER_REVIEW_MAX_DIFF_CHARACTERS` | `180000` | Maximum diff characters sent for review |
 
-`openrouter/auto` lets OpenRouter select a suitable model. To control cost,
-providers, retention, or allowed models, configure those policies in the
-OpenRouter account or replace the variable with a specific model slug.
+The default pins reviews to Gemini 3.6 Flash so review behavior does not change
+when OpenRouter adjusts automatic routing. Set `OPENROUTER_REVIEW_MODEL` to use
+another supported model or router slug. Configure cost, provider, retention,
+and model policies in the OpenRouter account.
 
 Both API keys should be dedicated to GitHub Actions, constrained by OpenRouter
 limits where possible, and rotated if exposed. Never put either key in a
