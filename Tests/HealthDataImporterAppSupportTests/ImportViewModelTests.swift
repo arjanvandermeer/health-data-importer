@@ -1,0 +1,395 @@
+import Foundation
+import Testing
+@testable import HealthDataImporterAppSupport
+import HealthDataImporterCore
+
+@MainActor
+@Test func viewModelCompletesWithStructuredResultAndRefreshesStoredFiles() async {
+    let processCalls = LockedCounter()
+    let archiveCalls = LockedCounter()
+    let scanCalls = LockedCounter()
+    let starts = LockedCounter()
+    let stops = LockedCounter()
+    let storedFile = StoredImportedFile(
+        id: UUID(),
+        fileName: "report.pdf",
+        documentDate: "2026-07-05",
+        uploadedAt: Date(timeIntervalSince1970: 1),
+        storedFileName: "stored-report.pdf"
+    )
+    let dependencies = ImportViewModelDependencies(
+        process: { _, _, progress in
+            processCalls.increment()
+            await progress(.reading)
+            await progress(.validatingInput)
+            await progress(.extracting)
+            await progress(.validatingResults)
+            return makeValidatedImport()
+        },
+        archive: { processed, _ in
+            archiveCalls.increment()
+            return ArchivedImportResult(processedImport: processed, storedFile: storedFile, archiveWarning: nil)
+        },
+        scanStoredFiles: {
+            scanCalls.increment()
+            return ImportedFileListing(files: [storedFile], issues: [])
+        },
+        startSecurityScopedAccess: { _ in
+            starts.increment()
+            return true
+        },
+        stopSecurityScopedAccess: { _ in stops.increment() }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.beginSelection()
+    viewModel.handleFileSelection(.success([URL(fileURLWithPath: "/tmp/report.pdf")]))
+    await viewModel.waitForCurrentImport()
+
+    guard case .completed(let result) = viewModel.state else {
+        Issue.record("Expected completed state, got \(viewModel.state)")
+        return
+    }
+    #expect(result.summary.accepted == 1)
+    #expect(viewModel.storedFiles == [storedFile])
+    #expect(processCalls.value == 1)
+    #expect(archiveCalls.value == 1)
+    #expect(scanCalls.value == 1)
+    #expect(starts.value == 1)
+    #expect(stops.value == 1)
+
+    viewModel.dismissResult()
+    #expect(viewModel.state == .idle)
+    viewModel.cancelImport()
+    #expect(viewModel.state == .idle)
+}
+
+@MainActor
+@Test func viewModelReportsProcessingFailureWithoutArchiving() async {
+    let archiveCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { _, _, progress in
+            await progress(.reading)
+            await progress(.validatingInput)
+            throw AppSupportTestError.processingFailed
+        },
+        archiveCalls: archiveCalls
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.failure?.title == "Import could not be completed")
+    #expect(viewModel.state.failure?.message == "The test processor failed.")
+    #expect(archiveCalls.value == 0)
+}
+
+@MainActor
+@Test func viewModelCancellationCannotArchiveOrOverwriteCancelledState() async {
+    let archiveCalls = LockedCounter()
+    let stops = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { _, _, progress in
+            await progress(.extracting)
+            try? await Task.sleep(for: .seconds(30))
+            return makeValidatedImport()
+        },
+        archiveCalls: archiveCalls,
+        stopCalls: stops
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await waitUntil { if case .extracting = viewModel.state { true } else { false } }
+    viewModel.cancelImport()
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state == .cancelled)
+    #expect(archiveCalls.value == 0)
+    #expect(stops.value == 1)
+}
+
+@MainActor
+@Test func viewModelRejectsUnsupportedTypeBeforeSecurityAccessOrProcessing() async {
+    let processCalls = LockedCounter()
+    let starts = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { _, _, _ in
+            processCalls.increment()
+            return makeValidatedImport()
+        },
+        startCalls: starts
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.docx"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.failure?.title == "Unsupported document")
+    #expect(viewModel.state.failure?.message.contains("Select a PDF or HTML document") == true)
+    #expect(processCalls.value == 0)
+    #expect(starts.value == 0)
+}
+
+@MainActor
+@Test func viewModelExposesConfiguredProviderCapability() {
+    let openRouter = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies())
+    let apple = ImportViewModel(
+        configuration: LLMConfiguration(
+            provider: .appleFoundation,
+            apiKey: "",
+            model: "system",
+            apiKeySource: "none"
+        ),
+        dependencies: makeDependencies()
+    )
+    let directOpenRouter = ImportViewModel(
+        configuration: LLMConfiguration(
+            apiKey: "test-key",
+            model: "test/model",
+            apiKeySource: "test"
+        ),
+        dependencies: makeDependencies()
+    )
+
+    #expect(openRouter.providerCapability.name == "OpenRouter")
+    #expect(openRouter.providerCapability.detail.contains("proxy"))
+    #expect(directOpenRouter.providerCapability.detail == "Remote extraction through OpenRouter")
+    #expect(apple.providerCapability.name == "Apple Foundation Models")
+    #expect(apple.providerCapability.detail == "On-device extraction")
+}
+
+@MainActor
+@Test func cancelledFilePickerReturnsToIdleWithoutAnError() {
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies())
+
+    viewModel.beginSelection()
+    viewModel.handleFileSelection(.failure(CocoaError(.userCancelled)))
+
+    #expect(viewModel.state == .idle)
+}
+
+@MainActor
+@Test func workflowStateExposesEveryUserVisibleTransition() throws {
+    let completed = try ImportResultPresentation(processedImport: makeValidatedImport())
+    let failure = ImportWorkflowFailure(title: "Failed", message: "Try again")
+    let processingStates: [(ImportWorkflowState, String)] = [
+        (.reading(fileName: "report.pdf"), "Reading document"),
+        (.validatingInput(fileName: "report.pdf"), "Checking document safety"),
+        (.extracting(fileName: "report.pdf"), "Extracting health data"),
+        (.validatingResults(fileName: "report.pdf"), "Validating extracted values")
+    ]
+
+    #expect(ImportWorkflowState.selecting.isSelecting)
+    #expect(!ImportWorkflowState.idle.isSelecting)
+    for (state, title) in processingStates {
+        #expect(state.isProcessing)
+        #expect(state.progressTitle == title)
+    }
+    #expect(!ImportWorkflowState.idle.isProcessing)
+    #expect(ImportWorkflowState.idle.progressTitle == nil)
+    #expect(ImportWorkflowState.completed(completed).completedResult == completed)
+    #expect(ImportWorkflowState.idle.completedResult == nil)
+    #expect(ImportWorkflowState.failed(failure).failure == failure)
+    #expect(ImportWorkflowState.idle.failure == nil)
+    #expect(failure.title == "Failed")
+    #expect(failure.message == "Try again")
+}
+
+@MainActor
+@Test func selectionCancellationEmptySelectionAndFailureHaveDistinctStates() {
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies())
+
+    viewModel.cancelSelection()
+    #expect(viewModel.state == .idle)
+
+    viewModel.beginSelection()
+    viewModel.cancelSelection()
+    #expect(viewModel.state == .idle)
+
+    viewModel.beginSelection()
+    viewModel.handleFileSelection(.success([]))
+    #expect(viewModel.state == .idle)
+
+    viewModel.beginSelection()
+    viewModel.handleFileSelection(.failure(CancellationError()))
+    #expect(viewModel.state == .idle)
+
+    viewModel.beginSelection()
+    viewModel.handleFileSelection(.failure(AppSupportTestError.processingFailed))
+    #expect(viewModel.state.failure?.title == "Document selection failed")
+    #expect(viewModel.state.failure?.message == "The test processor failed.")
+    viewModel.dismissResult()
+    #expect(viewModel.state.failure?.title == "Document selection failed")
+}
+
+@MainActor
+@Test func selectionAndSecondImportCannotReplaceAnActiveImport() async {
+    let processCalls = LockedCounter()
+    let dependencies = makeDependencies(process: { _, _, progress in
+        processCalls.increment()
+        await progress(.extracting)
+        try await Task.sleep(for: .seconds(30))
+        return makeValidatedImport()
+    })
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/first.pdf"))
+    await waitUntil { if case .extracting = viewModel.state { true } else { false } }
+    viewModel.beginSelection()
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/second.pdf"))
+
+    #expect(viewModel.state == .extracting(fileName: "first.pdf"))
+    #expect(processCalls.value == 1)
+
+    viewModel.cancelImport()
+    await viewModel.waitForCurrentImport()
+}
+
+@MainActor
+@Test func processorCancellationBecomesCancelledWithoutUserAction() async {
+    let dependencies = makeDependencies(process: { _, _, _ in
+        throw CancellationError()
+    })
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state == .cancelled)
+}
+
+@MainActor
+@Test func deniedSecurityScopeDoesNotRequireAStopCall() async {
+    let starts = LockedCounter()
+    let stops = LockedCounter()
+    let dependencies = ImportViewModelDependencies(
+        process: { _, _, _ in makeValidatedImport() },
+        archive: { processed, _ in
+            ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
+        },
+        scanStoredFiles: { ImportedFileListing(files: [], issues: []) },
+        startSecurityScopedAccess: { _ in
+            starts.increment()
+            return false
+        },
+        stopSecurityScopedAccess: { _ in stops.increment() }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.html"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.completedResult != nil)
+    #expect(starts.value == 1)
+    #expect(stops.value == 0)
+}
+
+@MainActor
+@Test func storedFileRefreshReportsListingIssuesAndHandlesUnavailableStorage() async {
+    let storedFile = StoredImportedFile(
+        id: UUID(),
+        fileName: "report.pdf",
+        documentDate: nil,
+        uploadedAt: .distantPast,
+        storedFileName: "stored-report.pdf"
+    )
+    let issue = ImportedFileStoreIssue(metadataFileName: "broken.json", message: "Unreadable metadata")
+    let listingViewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        dependencies: makeDependencies(scanner: {
+            ImportedFileListing(files: [storedFile], issues: [issue])
+        })
+    )
+    await listingViewModel.refreshStoredFiles()
+    #expect(listingViewModel.storedFiles == [storedFile])
+    #expect(listingViewModel.storageWarning == "Unreadable metadata")
+
+    let unavailableViewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        dependencies: makeDependencies(scanner: {
+            throw ImportedFileStoreError.iCloudUnavailable
+        })
+    )
+    await unavailableViewModel.refreshStoredFiles()
+    #expect(unavailableViewModel.storedFiles.isEmpty)
+    #expect(unavailableViewModel.storageWarning == nil)
+
+    let failedViewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        dependencies: makeDependencies(scanner: {
+            throw AppSupportTestError.processingFailed
+        })
+    )
+    await failedViewModel.refreshStoredFiles()
+    #expect(failedViewModel.storageWarning == "The test processor failed.")
+}
+
+@MainActor
+@Test func unsupportedFileWithoutExtensionIsDescribedWithoutStartingWork() {
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies())
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report"))
+
+    #expect(viewModel.state.failure?.title == "Unsupported document")
+    #expect(viewModel.state.failure?.message.hasPrefix("unknown files") == true)
+}
+
+@MainActor
+@Test func malformedArchivedResultBecomesAWorkflowFailure() async {
+    let archiveCalls = LockedCounter()
+    let dependencies = ImportViewModelDependencies(
+        process: { _, _, _ in ProcessedImport(output: "{}", documentDate: nil) },
+        archive: { processed, _ in
+            archiveCalls.increment()
+            return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
+        },
+        scanStoredFiles: { ImportedFileListing(files: [], issues: []) },
+        startSecurityScopedAccess: { _ in true },
+        stopSecurityScopedAccess: { _ in }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(archiveCalls.value == 1)
+    #expect(viewModel.state.failure?.title == "Import could not be completed")
+    #expect(viewModel.state.failure?.message.contains("display") == true)
+}
+
+private func makeDependencies(
+    process: @escaping ImportViewModelDependencies.Processor = { _, _, _ in makeValidatedImport() },
+    archiveCalls: LockedCounter = LockedCounter(),
+    startCalls: LockedCounter = LockedCounter(),
+    stopCalls: LockedCounter = LockedCounter(),
+    scanner: @escaping ImportViewModelDependencies.StoredFileScanner = {
+        ImportedFileListing(files: [], issues: [])
+    }
+) -> ImportViewModelDependencies {
+    ImportViewModelDependencies(
+        process: process,
+        archive: { processed, _ in
+            archiveCalls.increment()
+            return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
+        },
+        scanStoredFiles: scanner,
+        startSecurityScopedAccess: { _ in
+            startCalls.increment()
+            return true
+        },
+        stopSecurityScopedAccess: { _ in stopCalls.increment() }
+    )
+}
+
+@MainActor
+private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
+    for _ in 0..<1_000 {
+        if condition() {
+            return
+        }
+        await Task.yield()
+    }
+    Issue.record("Timed out waiting for view-model state.")
+}

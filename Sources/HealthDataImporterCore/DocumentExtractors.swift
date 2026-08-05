@@ -74,6 +74,25 @@ struct DocumentExtractionRegistry: Sendable {
             text: try extractor.extractText(from: url)
         )
     }
+
+    func supportedExtensions(on platform: DocumentPlatform) -> Set<String> {
+        extractors.reduce(into: Set<String>()) { extensions, extractor in
+            guard extractor.supportedPlatforms.contains(platform) else {
+                return
+            }
+            extensions.formUnion(extractor.supportedExtensions)
+        }
+    }
+}
+
+public enum DocumentImportCapabilities {
+    public static var iOSFileExtensions: Set<String> {
+        DocumentExtractionRegistry.standard.supportedExtensions(on: .iOS)
+    }
+
+    public static func supportsOnIOS(fileURL: URL) -> Bool {
+        iOSFileExtensions.contains(fileURL.pathExtension.lowercased())
+    }
 }
 
 struct PDFDocumentExtractor: DocumentExtracting {

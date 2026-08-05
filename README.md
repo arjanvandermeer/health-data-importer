@@ -109,12 +109,23 @@ Use the `HealthDataImporterIOS` scheme. The Xcode app target depends on the
 repository's local `HealthDataImporterCore` package product; it does not mirror
 core source files or resources in the project. SwiftPM delivers the metric
 catalog and prompts through the core resource bundle, so adding a core file or
-package resource requires no Xcode project edit. Its first screen has a
-document picker button and, when archived imports exist, an Imported Files
-button. After a file is selected, it uses the shared importer engine, stores
-the successful original in iCloud, and shows the resulting JSON on the next
-screen. The Imported Files screen shows the file name, extracted document
-date, upload date, and controls to open/share or delete the original.
+package resource requires no Xcode project edit. The app also consumes the
+`HealthDataImporterAppSupport` package product, which owns the import state
+machine and structured result parsing outside SwiftUI. Its first screen shows
+the configured provider, a document picker button, and, when archived imports
+exist, an Imported Files button. The picker offers only PDF and HTML because
+those are the formats currently extractable on iOS. During processing the app
+shows the active reading, safety-checking, extraction, or result-validation
+stage and provides a Cancel button. Cancellation prevents the result from
+being displayed or archived even if a provider returns late.
+
+After a successful import, the result screen groups patient, clinician,
+organization, encounter, and source metadata, then separates accepted,
+rejected, and unsupported observations. Each observation keeps its value,
+unit, date, Apple Health key, validation reasons, and exact source text. Raw
+JSON remains available in a disclosure as a secondary diagnostic view. The
+Imported Files screen shows the file name, extracted document date, upload
+date, and controls to open/share or delete the original.
 
 For local simulator runs, an app-target build phase reads the ignored root
 `.env` and then `AppEnv.local`, with `AppEnv.local` taking precedence. It writes

@@ -52,3 +52,33 @@ import Testing
     #expect(appEnvironmentScript.contains("OPENROUTER_PROXY_AUTH_TOKEN"))
     #expect(!appEnvironmentScript.contains("OPENROUTER_API_KEY"))
 }
+
+@Test func iosImportWorkflowUsesCancellableAppSupportInsteadOfViewOwnedState() throws {
+    let repositoryRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let project = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS.xcodeproj/project.pbxproj"),
+        encoding: .utf8
+    )
+    let appSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let packageManifest = try String(
+        contentsOf: repositoryRoot.appendingPathComponent("Package.swift"),
+        encoding: .utf8
+    )
+
+    #expect(packageManifest.contains("HealthDataImporterAppSupport"))
+    #expect(project.contains("HealthDataImporterAppSupport in Frameworks"))
+    #expect(appSource.contains("import HealthDataImporterAppSupport"))
+    #expect(appSource.contains("ImportViewModel"))
+    #expect(appSource.contains("viewModel.cancelImport()"))
+    #expect(!appSource.contains("@State private var isProcessing"))
+    #expect(!appSource.contains("filenameExtension: \"doc\""))
+    #expect(!appSource.contains("Text(resultText)"))
+}

@@ -1,7 +1,11 @@
 import Foundation
 
 struct LLMClient {
-    func extractAppleHealthData(from document: ImportedDocument, configuration: LLMConfiguration) async throws -> String {
+    func extractAppleHealthData(
+        from document: ImportedDocument,
+        configuration: LLMConfiguration,
+        progress: ImportProgressHandler = { _ in }
+    ) async throws -> String {
         try PromptInjectionValidator.validate(document: document)
 
         let tokenizer = DocumentTokenizer()
@@ -10,6 +14,8 @@ struct LLMClient {
         let tokenizedText = try tokenizer.tokenizeAdditionalText(document.text)
         let tokenizedDocument = document.replacing(fileName: tokenizedFileName, text: tokenizedText)
 
+        await progress(.extracting)
+        try Task.checkCancellation()
         let content = try await provider(for: configuration).extractAppleHealthData(
             from: tokenizedDocument,
             configuration: configuration

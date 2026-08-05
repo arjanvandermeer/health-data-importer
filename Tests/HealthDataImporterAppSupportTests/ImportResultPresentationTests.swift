@@ -1,0 +1,167 @@
+import Foundation
+import Testing
+@testable import HealthDataImporterAppSupport
+import HealthDataImporterCore
+
+@Test func structuredResultGroupsDecisionsMetadataWarningsAndSourceEvidence() throws {
+    let result = try ImportResultPresentation(
+        processedImport: makeValidatedImport(),
+        archiveWarning: "The original could not be archived."
+    )
+
+    #expect(result.documentDate == "2026-07-05")
+    #expect(result.summary == .init(total: 3, accepted: 1, rejected: 1, unsupported: 1))
+    #expect(result.metadataSections.first { $0.title == "Patient" }?.fields.first?.value == "Alex Sample")
+    #expect(
+        result.metadataSections.first { $0.title == "Patient" }?
+            .fields.first { $0.label == "Identifiers" }?.value == "Report ID: DHR-2026-0001"
+    )
+    #expect(result.metadataSections.first { $0.title == "Clinician" }?.fields.first?.value == "Dr. Demo Clinician")
+    #expect(result.observations(for: .accepted).map(\.name) == ["Height"])
+    #expect(result.observations(for: .rejected).map(\.name) == ["Temperature"])
+    #expect(result.observations(for: .unsupported).map(\.name) == ["Novel score"])
+    #expect(result.observations[0].appleHealthKey == "HKQuantityTypeIdentifier.height")
+    #expect(result.observations[0].sourceText == "Height 178 cm Self-reported")
+    #expect(result.warnings.contains("The source document was truncated before extraction."))
+    #expect(result.warnings.contains("No active-user date of birth source is available."))
+    #expect(result.warnings.contains("The original could not be archived."))
+}
+
+@Test func structuredResultRejectsObservationIndexWithoutMatchingSourceEvidence() {
+    let output = makeValidatedImport().output.replacingOccurrences(of: "\"index\": 2", with: "\"index\": 99")
+
+    #expect(throws: ImportResultPresentationError.self) {
+        try ImportResultPresentation(processedImport: ProcessedImport(output: output, documentDate: nil))
+    }
+}
+
+@Test func presentationValueObjectsExposeStableDisplayValuesAndLabels() {
+    let field = ImportMetadataField(label: "Name", value: "Alex")
+    let section = ImportMetadataSection(title: "Patient", fields: [field])
+    let summary = ImportValidationSummary(total: 1, accepted: 1, rejected: 0, unsupported: 0)
+    let observation = ImportObservationPresentation(
+        index: 4,
+        name: "Height",
+        value: " 178 ",
+        unit: " cm ",
+        date: nil,
+        category: nil,
+        appleHealthKey: nil,
+        canonicalValue: nil,
+        canonicalUnit: nil,
+        sourceText: nil,
+        decision: .accepted,
+        reasons: []
+    )
+    let emptyObservation = ImportObservationPresentation(
+        index: 5,
+        name: "Empty",
+        value: " ",
+        unit: nil,
+        date: nil,
+        category: nil,
+        appleHealthKey: nil,
+        canonicalValue: nil,
+        canonicalUnit: nil,
+        sourceText: nil,
+        decision: .unsupported,
+        reasons: []
+    )
+
+    #expect(field.id == "Name")
+    #expect(section.id == "Patient")
+    #expect(section.fields == [field])
+    #expect(summary.accepted == 1)
+    #expect(observation.id == 4)
+    #expect(observation.displayValue == "178 cm")
+    #expect(emptyObservation.displayValue == nil)
+    #expect(ImportObservationDecision.accepted.title == "Accepted")
+    #expect(ImportObservationDecision.rejected.title == "Rejected")
+    #expect(ImportObservationDecision.unsupported.title == "Unsupported")
+}
+
+@Test func structuredResultUsesValidatedFallbacksAndOmitsEmptyMetadata() throws {
+    let processed = ProcessedImport(
+        output: """
+        {
+          "extraction": {
+            "sourceSummary": {"truncated": "false"},
+            "patient": {
+              "name": "  ",
+              "identifiers": [
+                {"value": "ABC"},
+                {"type": "Ignored without a value"}
+              ]
+            },
+            "clinician": "not-an-object",
+            "observations": [
+              {"sourceText": null}
+            ]
+          },
+          "identityValidation": {"decision": "accept", "reasons": ["not shown"]},
+          "validation": {
+            "summary": {},
+            "observations": [
+              {
+                "index": "0",
+                "name": null,
+                "value": null,
+                "unit": null,
+                "decision": "accept",
+                "reasons": [1, null]
+              }
+            ]
+          }
+        }
+        """,
+        documentDate: nil
+    )
+
+    let result = try ImportResultPresentation(processedImport: processed, archiveWarning: "   ")
+
+    #expect(result.documentDate == nil)
+    #expect(result.identityDecision == "accept")
+    #expect(result.summary == .init(total: 1, accepted: 1, rejected: 0, unsupported: 0))
+    #expect(result.observations[0].name == "Unnamed observation")
+    #expect(result.observations[0].reasons == ["1"])
+    #expect(result.metadataSections == [
+        ImportMetadataSection(
+            title: "Patient",
+            fields: [ImportMetadataField(label: "Identifiers", value: "ABC")]
+        )
+    ])
+    #expect(result.warnings.isEmpty)
+}
+
+@Test func structuredResultRejectsUnknownObservationDecision() {
+    let output = makeValidatedImport().output.replacingOccurrences(
+        of: "\"decision\": \"accept\"",
+        with: "\"decision\": \"maybe\""
+    )
+
+    #expect(throws: ImportResultPresentationError.self) {
+        try ImportResultPresentation(processedImport: ProcessedImport(output: output, documentDate: nil))
+    }
+}
+
+@Test func presentationErrorsHaveActionableDescriptions() {
+    #expect(ImportResultPresentationError.invalidObservationDecision.errorDescription?.contains("decision") == true)
+    #expect(ImportResultPresentationError.invalidObservationIndex.errorDescription?.contains("source") == true)
+    #expect(ImportResultPresentationError.invalidValidatedOutput.errorDescription?.contains("display") == true)
+}
+
+@Test func structuredResultRejectsOutputWithoutValidatedSections() {
+    let processed = ProcessedImport(output: "{\"patient\":{}}", documentDate: nil)
+
+    #expect(throws: ImportResultPresentationError.self) {
+        try ImportResultPresentation(processedImport: processed)
+    }
+}
+
+@Test func iosCapabilitiesExposeOnlyActuallyExtractableFormats() {
+    #expect(DocumentImportCapabilities.supportsOnIOS(fileURL: URL(fileURLWithPath: "/tmp/report.pdf")))
+    #expect(DocumentImportCapabilities.supportsOnIOS(fileURL: URL(fileURLWithPath: "/tmp/report.html")))
+    #expect(DocumentImportCapabilities.supportsOnIOS(fileURL: URL(fileURLWithPath: "/tmp/report.htm")))
+    #expect(!DocumentImportCapabilities.supportsOnIOS(fileURL: URL(fileURLWithPath: "/tmp/report.docx")))
+    #expect(!DocumentImportCapabilities.supportsOnIOS(fileURL: URL(fileURLWithPath: "/tmp/report.rtf")))
+}

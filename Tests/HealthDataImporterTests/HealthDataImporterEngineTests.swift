@@ -67,6 +67,55 @@ import Testing
     #expect(directPipelineOutput == output)
 }
 
+@Test func importPipelineReportsTruthfulProgressInStageOrder() async throws {
+    let recorder = ImportStageRecorder()
+    let pipeline = makePipeline()
+
+    _ = try await pipeline.processImport(
+        at: URL(fileURLWithPath: "/tmp/report.pdf"),
+        configuration: testConfiguration,
+        progress: { stage in
+            await recorder.append(stage)
+        }
+    )
+
+    let stages = await recorder.stages
+    #expect(stages == [
+        .reading,
+        .validatingInput,
+        .extracting,
+        .validatingResults
+    ])
+}
+
+@Test func publicEngineEntryPointsRejectUnsupportedFilesBeforeCallingAProvider() async {
+    let unsupportedURL = URL(fileURLWithPath: "/tmp/report.txt")
+    let recorder = ImportStageRecorder()
+
+    await #expect(throws: ImportError.self) {
+        _ = try await HealthDataImporterEngine.processFile(
+            at: unsupportedURL,
+            configuration: testConfiguration
+        )
+    }
+    await #expect(throws: ImportError.self) {
+        _ = try await HealthDataImporterEngine.processImport(
+            at: unsupportedURL,
+            configuration: testConfiguration,
+            progress: { stage in await recorder.append(stage) }
+        )
+    }
+    await #expect(throws: ImportError.self) {
+        _ = try await HealthDataImporterEngine.processImport(
+            at: unsupportedURL,
+            configuration: testConfiguration,
+            identityProvider: UnavailableIdentityProvider()
+        )
+    }
+
+    #expect(await recorder.stages == [.reading])
+}
+
 @Test(arguments: PipelineFailureStage.allCases)
 func importPipelinePropagatesEveryStageFailure(_ stage: PipelineFailureStage) async {
     let pipeline = makeFailingPipeline(at: stage)
@@ -122,7 +171,10 @@ private func makePipeline(
             )
         },
         inferDocumentDate: inferDocumentDate ?? { _ in locallyInferredDate },
-        extractModelResult: { _, _ in modelResult },
+        extractModelResult: { _, _, progress in
+            await progress(.extracting)
+            return modelResult
+        },
         validateIdentity: { _ in identity },
         validateResult: { result, identity in
             try HealthKitValidator.validate(rawLLMResponse: result, identityValidation: identity)
@@ -151,7 +203,8 @@ private func makeFailingPipeline(at failureStage: PipelineFailureStage) -> Healt
             )
         },
         inferDocumentDate: { _ in "2026-06-01" },
-        extractModelResult: { _, _ in
+        extractModelResult: { _, _, progress in
+            await progress(.extracting)
             if failureStage == .model {
                 throw PipelineFailure(stage: .model)
             }
@@ -176,6 +229,27 @@ private func makeFailingPipeline(at failureStage: PipelineFailureStage) -> Healt
             return try OutputFormatter.prettyPrinted(result)
         }
     )
+}
+
+private actor ImportStageRecorder {
+    private(set) var stages: [ImportProcessingStage] = []
+
+    func append(_ stage: ImportProcessingStage) {
+        stages.append(stage)
+    }
+}
+
+private struct UnavailableIdentityProvider: ActiveUserIdentityProviding {
+    func activeUserIdentity() async -> ActiveUserIdentity {
+        ActiveUserIdentity(
+            localAccountFullName: nil,
+            contactsMeCardName: nil,
+            contactsMeCardDateOfBirth: nil,
+            contactsStatus: "test",
+            healthKitDateOfBirth: nil,
+            healthKitStatus: "test"
+        )
+    }
 }
 
 private let testIdentityReport = IdentityValidationReport(

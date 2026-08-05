@@ -10,6 +10,7 @@
 		100000000000000000000001 /* HealthDataImporterIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000001 /* HealthDataImporterIOSApp.swift */; };
 		100000000000000000000002 /* ImportHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* ImportHomeView.swift */; };
 		100000000000000000000019 /* HealthDataImporterCore in Frameworks */ = {isa = PBXBuildFile; productRef = B00000000000000000000001 /* HealthDataImporterCore */; };
+		10000000000000000000001A /* HealthDataImporterAppSupport in Frameworks */ = {isa = PBXBuildFile; productRef = B00000000000000000000002 /* HealthDataImporterAppSupport */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,6 +26,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				100000000000000000000019 /* HealthDataImporterCore in Frameworks */,
+				10000000000000000000001A /* HealthDataImporterAppSupport in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -76,6 +78,7 @@
 			name = HealthDataImporterIOS;
 			packageProductDependencies = (
 				B00000000000000000000001 /* HealthDataImporterCore */,
+				B00000000000000000000002 /* HealthDataImporterAppSupport */,
 			);
 			productName = HealthDataImporterIOS;
 			productReference = 200000000000000000000011 /* HealthDataImporterIOS.app */;
@@ -175,6 +178,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A00000000000000000000001 /* XCLocalSwiftPackageReference ".." */;
 			productName = HealthDataImporterCore;
+		};
+		B00000000000000000000002 /* HealthDataImporterAppSupport */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A00000000000000000000001 /* XCLocalSwiftPackageReference ".." */;
+			productName = HealthDataImporterAppSupport;
 		};
 /* End XCSwiftPackageProductDependency section */
 

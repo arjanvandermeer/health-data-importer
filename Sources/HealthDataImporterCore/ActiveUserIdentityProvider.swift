@@ -16,12 +16,14 @@ public extension HealthDataImporterEngine {
     static func processImport(
         at fileURL: URL,
         configuration: LLMConfiguration,
-        identityProvider: any ActiveUserIdentityProviding
+        identityProvider: any ActiveUserIdentityProviding,
+        progress: @escaping ImportProgressHandler = { _ in }
     ) async throws -> ProcessedImport {
         try await processImport(
             at: fileURL,
             configuration: configuration,
-            pipeline: .live(identityProvider: identityProvider)
+            pipeline: .live(identityProvider: identityProvider),
+            progress: progress
         )
     }
 }
