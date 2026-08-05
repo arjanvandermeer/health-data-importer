@@ -72,7 +72,11 @@ struct HealthDataImportPipeline {
     typealias DocumentLoader = @Sendable (URL) throws -> ImportedDocument
     typealias DateInferrer = @Sendable (String) -> String?
     typealias InputValidator = @Sendable (ImportedDocument) throws -> PromptInjectionValidationOutcome
-    typealias ModelExtractor = @Sendable (ImportedDocument, LLMConfiguration, ImportProgressHandler) async throws -> String
+    typealias ModelExtractor = @Sendable (
+        ImportedDocument,
+        LLMConfiguration,
+        ImportProgressHandler
+    ) async throws -> ModelExtractionResult
     typealias IdentityValidator = @Sendable (String) async throws -> IdentityValidationReport
     typealias ResultValidator = @Sendable (String, IdentityValidationReport) throws -> ValidationOutput
     typealias ResultFormatter = @Sendable (ValidationOutput) throws -> String
@@ -106,7 +110,8 @@ struct HealthDataImportPipeline {
         try Task.checkCancellation()
         let inputValidation = try validateInput(document)
         try Task.checkCancellation()
-        let result = try await extractModelResult(document, configuration, progress)
+        let extraction = try await extractModelResult(document, configuration, progress)
+        let result = extraction.content
         try Task.checkCancellation()
         await progress(.validatingResults)
         try Task.checkCancellation()
@@ -118,7 +123,8 @@ struct HealthDataImportPipeline {
         return ProcessedImport(
             output: try formatResult(validated),
             documentDate: extractedDocumentDate(from: result) ?? locallyInferredDate,
-            inputValidation: inputValidation
+            inputValidation: inputValidation,
+            promptSource: extraction.promptSource
         )
     }
 
@@ -139,19 +145,27 @@ struct HealthDataImportPipeline {
     }
 }
 
+struct ModelExtractionResult: Sendable, Equatable {
+    let content: String
+    let promptSource: PromptSource
+}
+
 public struct ProcessedImport: Sendable {
     public let output: String
     public let documentDate: String?
     public let inputValidation: PromptInjectionValidationOutcome
+    public let promptSource: PromptSource?
 
     public init(
         output: String,
         documentDate: String?,
-        inputValidation: PromptInjectionValidationOutcome = .allowed
+        inputValidation: PromptInjectionValidationOutcome = .allowed,
+        promptSource: PromptSource? = nil
     ) {
         self.output = output
         self.documentDate = documentDate
         self.inputValidation = inputValidation
+        self.promptSource = promptSource
     }
 }
 

@@ -22,6 +22,7 @@ import Testing
     #expect(processed.documentDate == "2026-07-05")
     #expect(processed.output.contains("\"totalObservations\" : 0"))
     #expect(processed.output.contains("\"identityValidation\""))
+    #expect(processed.promptSource == .builtInDefault)
 }
 
 @Test func importPipelineFallsBackToLocallyInferredDocumentDate() async throws {
@@ -195,6 +196,7 @@ private func makePipeline(
     documentText: String = "Report date 1 June 2026",
     modelResult: String = "{\"patient\":{},\"observations\":[]}",
     locallyInferredDate: String? = nil,
+    promptSource: PromptSource = .builtInDefault,
     inferDocumentDate: HealthDataImportPipeline.DateInferrer? = nil,
     validateInput: @escaping HealthDataImportPipeline.InputValidator = { _ in .allowed }
 ) -> HealthDataImportPipeline {
@@ -215,7 +217,7 @@ private func makePipeline(
         validateInput: validateInput,
         extractModelResult: { _, _, progress in
             await progress(.extracting)
-            return modelResult
+            return ModelExtractionResult(content: modelResult, promptSource: promptSource)
         },
         validateIdentity: { _ in identity },
         validateResult: { result, identity in
@@ -256,7 +258,7 @@ private func makeFailingPipeline(at failureStage: PipelineFailureStage) -> Healt
             if failureStage == .model {
                 throw PipelineFailure(stage: .model)
             }
-            return modelResult
+            return ModelExtractionResult(content: modelResult, promptSource: .builtInDefault)
         },
         validateIdentity: { _ in
             if failureStage == .identity {

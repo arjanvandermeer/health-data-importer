@@ -1,31 +1,81 @@
 import Foundation
 
-enum PromptResolver {
-    static func systemPrompt(for configuration: LLMConfiguration) -> String {
-        if let explicit = explicitPromptOverride(configuration.promptOverridePath) {
-            return explicit
+public struct ResolvedPrompt: Sendable, Equatable {
+    public let content: String
+    public let source: PromptSource
+
+    public init(content: String, source: PromptSource) {
+        self.content = content
+        self.source = source
+    }
+}
+
+public enum PromptSource: Sendable, Equatable {
+    case explicitFile(String)
+    case bundledResource(String)
+    case builtInDefault
+
+    public var description: String {
+        switch self {
+        case .explicitFile(let path): "explicit file: \(path)"
+        case .bundledResource(let identifier): "bundled resource: \(identifier)"
+        case .builtInDefault: "built-in default"
+        }
+    }
+}
+
+public enum PromptResolverError: LocalizedError, Sendable, Equatable {
+    case explicitOverrideUnreadable(path: String, reason: String)
+    case explicitOverrideEmpty(path: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .explicitOverrideUnreadable(let path, let reason):
+            "Unable to read LLM_PROMPT_PATH at \(path): \(reason)"
+        case .explicitOverrideEmpty(let path):
+            "LLM_PROMPT_PATH at \(path) is empty."
+        }
+    }
+}
+
+public enum PromptResolver {
+    public static func resolve(for configuration: LLMConfiguration) throws -> ResolvedPrompt {
+        if let path = configuration.promptOverridePath {
+            return try explicitPromptOverride(path)
         }
 
         for name in promptResourceNames(for: configuration) {
-            if let prompt = bundledPrompt(named: name) ?? localPrompt(named: name) {
+            if let prompt = bundledPrompt(named: name) {
                 return prompt
             }
         }
 
-        return Prompt.system
+        return ResolvedPrompt(content: Prompt.system, source: .builtInDefault)
     }
 
-    private static func explicitPromptOverride(_ path: String?) -> String? {
-        guard let path, !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return nil
+    private static func explicitPromptOverride(_ path: String) throws -> ResolvedPrompt {
+        let trimmedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPath.isEmpty else {
+            throw PromptResolverError.explicitOverrideEmpty(path: "<configured value>")
         }
 
-        return try? String(contentsOf: URL(fileURLWithPath: path), encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .nonEmpty
+        let url = URL(fileURLWithPath: trimmedPath).standardizedFileURL
+        let contents: String
+        do {
+            contents = try String(contentsOf: url, encoding: .utf8)
+        } catch {
+            throw PromptResolverError.explicitOverrideUnreadable(path: url.path, reason: error.localizedDescription)
+        }
+
+        let prompt = contents.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty else {
+            throw PromptResolverError.explicitOverrideEmpty(path: url.path)
+        }
+
+        return ResolvedPrompt(content: prompt, source: .explicitFile(url.path))
     }
 
-    private static func promptResourceNames(for configuration: LLMConfiguration) -> [String] {
+    static func promptResourceNames(for configuration: LLMConfiguration) -> [String] {
         let provider = configuration.provider.rawValue
         let model = sanitizedModelSlug(configuration.model)
         return [
@@ -43,47 +93,24 @@ enum PromptResolver {
         return collapsed.isEmpty ? "default" : collapsed
     }
 
-    private static func bundledPrompt(named name: String) -> String? {
-        guard let url = ResourceBundle.current.url(forResource: name, withExtension: "txt", subdirectory: "Prompts")
-            ?? ResourceBundle.current.url(forResource: name, withExtension: "txt")
-            ?? recursiveBundledPromptURL(named: name) else {
+    private static func bundledPrompt(named name: String) -> ResolvedPrompt? {
+        let url = ResourceBundle.current.url(
+            forResource: name,
+            withExtension: "txt",
+            subdirectory: "Prompts"
+        ) ?? ResourceBundle.current.url(forResource: name, withExtension: "txt")
+        guard let url, let contents = try? String(contentsOf: url, encoding: .utf8) else {
             return nil
         }
 
-        return try? String(contentsOf: url, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .nonEmpty
-    }
-
-    private static func recursiveBundledPromptURL(named name: String) -> URL? {
-        guard let resourceURL = ResourceBundle.current.resourceURL,
-              let enumerator = FileManager.default.enumerator(
-                at: resourceURL,
-                includingPropertiesForKeys: nil
-              ) else {
+        let prompt = contents.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty else {
             return nil
         }
 
-        for case let url as URL in enumerator where url.lastPathComponent == "\(name).txt" {
-            return url
-        }
-
-        return nil
-    }
-
-    private static func localPrompt(named name: String) -> String? {
-        let url = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("Prompts", isDirectory: true)
-            .appendingPathComponent("\(name).txt")
-
-        return try? String(contentsOf: url, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .nonEmpty
-    }
-}
-
-private extension String {
-    var nonEmpty: String? {
-        isEmpty ? nil : self
+        return ResolvedPrompt(
+            content: prompt,
+            source: .bundledResource("Prompts/\(name).txt")
+        )
     }
 }
