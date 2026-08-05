@@ -30,6 +30,7 @@ that the iOS check was skipped.
 | Compiler warnings | 0 |
 | Credential findings | 0 |
 | Worker tests | 100% passing |
+| Worker production line / function / branch coverage | 100% / 100% / 95% |
 | Golden corpus acceptance precision / recall | 100% / 100% |
 | Golden corpus false acceptance / rejection | 0 / 0 |
 | Golden corpus unsupported classification / traceability | 100% / 100% |
