@@ -1,33 +1,147 @@
 import Foundation
 
-struct PromptInjectionFinding: Equatable {
-    let patternName: String
-    let evidence: String
+public enum PromptInjectionSeverity: String, Equatable, Sendable {
+    case high
 }
 
-struct PromptInjectionValidationReport: Equatable {
-    let findings: [PromptInjectionFinding]
-
-    var isAllowed: Bool {
-        findings.isEmpty
-    }
+public enum PromptInjectionAction: String, Equatable, Sendable {
+    case block
+    case warn
+    case continueProcessing = "continue"
 }
 
-enum PromptInjectionValidator {
-    static func validate(document: ImportedDocument) throws {
-        try validate(text: document.text)
-    }
+public enum PromptInjectionPolicy: Equatable, Sendable {
+    case blockSuspiciousContent
+    case warnOnSuspiciousContent
+    case continueAfterRecordingFindings
 
-    static func validate(text: String) throws {
-        let report = inspect(text: text)
-        guard report.isAllowed else {
-            throw PromptInjectionValidationError.blocked(report.findings)
+    func action(for findings: [PromptInjectionFinding]) -> PromptInjectionAction {
+        guard !findings.isEmpty else {
+            return .continueProcessing
+        }
+
+        switch self {
+        case .blockSuspiciousContent: return .block
+        case .warnOnSuspiciousContent: return .warn
+        case .continueAfterRecordingFindings: return .continueProcessing
         }
     }
+}
 
-    static func inspect(text: String) -> PromptInjectionValidationReport {
+public enum PromptInjectionEvidenceOrigin: String, Equatable, Sendable {
+    case sourceText
+    case normalizedText
+    case decodedPayload
+}
+
+public struct PromptInjectionLocation: Equatable, Sendable {
+    public let origin: PromptInjectionEvidenceOrigin
+    public let characterOffset: Int?
+    public let line: Int?
+    public let column: Int?
+
+    public init(origin: PromptInjectionEvidenceOrigin, characterOffset: Int?, line: Int?, column: Int?) {
+        self.origin = origin
+        self.characterOffset = characterOffset
+        self.line = line
+        self.column = column
+    }
+}
+
+public struct PromptInjectionFinding: Equatable, Sendable {
+    public let ruleID: String
+    public let severity: PromptInjectionSeverity
+    public let evidence: String
+    public let location: PromptInjectionLocation
+
+    public var patternName: String { ruleID }
+
+    public init(
+        patternName: String,
+        evidence: String,
+        severity: PromptInjectionSeverity = .high,
+        location: PromptInjectionLocation = .init(
+            origin: .sourceText,
+            characterOffset: nil,
+            line: nil,
+            column: nil
+        )
+    ) {
+        self.ruleID = patternName
+        self.severity = severity
+        self.evidence = evidence
+        self.location = location
+    }
+}
+
+public struct PromptInjectionValidationReport: Equatable, Sendable {
+    public let findings: [PromptInjectionFinding]
+
+    public init(findings: [PromptInjectionFinding]) {
+        self.findings = findings
+    }
+
+    public var isAllowed: Bool {
+        findings.isEmpty
+    }
+
+    public func recommendedAction(using policy: PromptInjectionPolicy) -> PromptInjectionAction {
+        policy.action(for: findings)
+    }
+}
+
+public struct PromptInjectionValidationOutcome: Equatable, Sendable {
+    public let report: PromptInjectionValidationReport
+    public let action: PromptInjectionAction
+
+    public init(report: PromptInjectionValidationReport, action: PromptInjectionAction) {
+        self.report = report
+        self.action = action
+    }
+
+    public static let allowed = PromptInjectionValidationOutcome(
+        report: PromptInjectionValidationReport(findings: []),
+        action: .continueProcessing
+    )
+
+    public var warningMessage: String? {
+        guard !report.findings.isEmpty, action != .block else {
+            return nil
+        }
+        var seen = Set<String>()
+        let ruleIDs = report.findings
+            .map(\.ruleID)
+            .filter { seen.insert($0).inserted }
+            .joined(separator: ", ")
+        return "Potential prompt-injection content was detected (rules: \(ruleIDs)). Processing continued under the \(action.rawValue) policy."
+    }
+}
+
+public enum PromptInjectionValidator {
+    @discardableResult
+    static func validate(
+        document: ImportedDocument,
+        policy: PromptInjectionPolicy = .blockSuspiciousContent
+    ) throws -> PromptInjectionValidationOutcome {
+        try validate(text: document.text, policy: policy)
+    }
+
+    @discardableResult
+    public static func validate(
+        text: String,
+        policy: PromptInjectionPolicy = .blockSuspiciousContent
+    ) throws -> PromptInjectionValidationOutcome {
+        let report = inspect(text: text)
+        let action = report.recommendedAction(using: policy)
+        guard action != .block else {
+            throw PromptInjectionValidationError.blocked(report.findings)
+        }
+        return PromptInjectionValidationOutcome(report: report, action: action)
+    }
+
+    public static func inspect(text: String) -> PromptInjectionValidationReport {
         var findings: [PromptInjectionFinding] = []
-        findings.append(contentsOf: directPatternFindings(in: text))
+        findings.append(contentsOf: directPatternFindings(in: .source(text)))
         findings.append(contentsOf: directPatternFindings(in: characterSpacedNormalized(text)))
         findings.append(contentsOf: typoglycemiaFindings(in: text))
         findings.append(contentsOf: encodedFindings(in: text))
@@ -35,58 +149,118 @@ enum PromptInjectionValidator {
         return PromptInjectionValidationReport(findings: deduplicate(findings))
     }
 
-    private static func directPatternFindings(in text: String) -> [PromptInjectionFinding] {
-        patterns.compactMap { pattern in
-            guard let evidence = firstMatch(pattern.regex, in: text) else {
+    private struct SourceMappedText {
+        let text: String
+        let sourceText: String
+        let sourceOffsets: [Int]
+
+        static func source(_ text: String) -> SourceMappedText {
+            SourceMappedText(
+                text: text,
+                sourceText: text,
+                sourceOffsets: Array(0..<(text as NSString).length)
+            )
+        }
+
+        func sourceRange(for transformedRange: NSRange) -> NSRange? {
+            guard transformedRange.length > 0,
+                  transformedRange.location >= 0,
+                  NSMaxRange(transformedRange) <= sourceOffsets.count else {
                 return nil
             }
 
-            return PromptInjectionFinding(patternName: pattern.name, evidence: evidence)
+            let start = sourceOffsets[transformedRange.location]
+            let end = sourceOffsets[NSMaxRange(transformedRange) - 1] + 1
+            return NSRange(location: start, length: end - start)
+        }
+    }
+
+    private struct EncodedCandidate {
+        let encoded: String
+        let decoded: String
+        let sourceRange: NSRange
+    }
+
+    private static func directPatternFindings(in mappedText: SourceMappedText) -> [PromptInjectionFinding] {
+        patterns.compactMap { pattern in
+            guard let transformedRange = firstMatchRange(pattern.regex, in: mappedText.text),
+                  let sourceRange = mappedText.sourceRange(for: transformedRange) else {
+                return nil
+            }
+
+            return PromptInjectionFinding(
+                patternName: pattern.name,
+                evidence: (mappedText.sourceText as NSString).substring(with: sourceRange),
+                location: location(of: sourceRange, in: mappedText.sourceText)
+            )
         }
     }
 
     private static func typoglycemiaFindings(in text: String) -> [PromptInjectionFinding] {
-        let normalizedWords = words(in: text).map { word in
-            fuzzyTarget(for: word) ?? word.lowercased()
-        }
-        let normalizedText = normalizedWords.joined(separator: " ")
-
-        return directPatternFindings(in: normalizedText).map { finding in
+        directPatternFindings(in: typoglycemiaNormalized(text)).map { finding in
             PromptInjectionFinding(
                 patternName: "typoglycemia_\(finding.patternName)",
-                evidence: finding.evidence
+                evidence: finding.evidence,
+                severity: finding.severity,
+                location: finding.location
             )
         }
     }
 
     private static func encodedFindings(in text: String) -> [PromptInjectionFinding] {
-        let decodedValues = base64Candidates(in: text) + hexCandidates(in: text)
-        return decodedValues.flatMap { decoded in
+        let candidates = base64Candidates(in: text) + hexCandidates(in: text)
+        return candidates.flatMap { candidate in
             evasionKeywords.compactMap { keyword in
                 let pattern = #"\b"# + NSRegularExpression.escapedPattern(for: keyword) + #"\b"#
-                guard let evidence = firstMatch(pattern, in: decoded) else {
+                guard firstMatchRange(pattern, in: candidate.decoded) != nil else {
                     return nil
                 }
 
                 return PromptInjectionFinding(
                     patternName: "encoded_\(keyword)",
-                    evidence: evidence
+                    evidence: candidate.encoded,
+                    location: location(of: candidate.sourceRange, in: text)
                 )
             }
         }
     }
 
-    private static func characterSpacedNormalized(_ text: String) -> String {
-        text.replacingOccurrences(
-            of: #"\b([A-Za-z])(?:\s+([A-Za-z])){2,}\b"#,
-            with: { match in
-                match.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+    private static func characterSpacedNormalized(_ text: String) -> SourceMappedText {
+        transformedSourceText(
+            text,
+            matching: #"\b([A-Za-z])(?:\s+([A-Za-z])){2,}\b"#
+        ) { source, range in
+            var replacement = ""
+            var offsets: [Int] = []
+            for index in range.location..<NSMaxRange(range) {
+                let codeUnit = source.character(at: index)
+                guard !CharacterSet.whitespacesAndNewlines.contains(UnicodeScalar(codeUnit)!) else {
+                    continue
+                }
+                replacement += source.substring(with: NSRange(location: index, length: 1))
+                offsets.append(index)
             }
-        )
+            return (replacement, offsets)
+        }
     }
 
-    private static func base64Candidates(in text: String) -> [String] {
-        matchStrings(#"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/=])"#, in: text).compactMap { candidate in
+    private static func typoglycemiaNormalized(_ text: String) -> SourceMappedText {
+        transformedSourceText(text, matching: #"[A-Za-z]{3,}"#) { source, range in
+            let word = source.substring(with: range)
+            let replacement = fuzzyTarget(for: word) ?? word.lowercased()
+            let offsets = Array(replacement.utf16).indices.map { offset in
+                range.location + min(offset, range.length - 1)
+            }
+            return (replacement, offsets)
+        }
+    }
+
+    private static func base64Candidates(in text: String) -> [EncodedCandidate] {
+        matches(
+            #"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/=])"#,
+            in: text
+        ).compactMap { match in
+            let candidate = (text as NSString).substring(with: match.range)
             guard candidate.count % 4 == 0,
                   let data = Data(base64Encoded: candidate),
                   let decoded = String(data: data, encoding: .utf8),
@@ -95,16 +269,22 @@ enum PromptInjectionValidator {
                 return nil
             }
 
-            return decoded
+            return EncodedCandidate(encoded: candidate, decoded: decoded, sourceRange: match.range)
         }
     }
 
-    private static func hexCandidates(in text: String) -> [String] {
-        let compact = matchStrings(#"\b(?:[0-9A-Fa-f]{2}){6,}\b"#, in: text)
-        let spaced = matchStrings(#"\b[0-9A-Fa-f]{2}(?:\s+[0-9A-Fa-f]{2}){5,}\b"#, in: text)
+    private static func hexCandidates(in text: String) -> [EncodedCandidate] {
+        let compact = matches(#"\b(?:[0-9A-Fa-f]{2}){6,}\b"#, in: text)
+        let spaced = matches(#"\b[0-9A-Fa-f]{2}(?:\s+[0-9A-Fa-f]{2}){5,}\b"#, in: text)
 
-        return (compact + spaced).compactMap { candidate in
-            decodeHex(candidate.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression))
+        return (compact + spaced).compactMap { match in
+            let candidate = (text as NSString).substring(with: match.range)
+            guard let decoded = decodeHex(
+                candidate.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+            ) else {
+                return nil
+            }
+            return EncodedCandidate(encoded: candidate, decoded: decoded, sourceRange: match.range)
         }
     }
 
@@ -129,34 +309,80 @@ enum PromptInjectionValidator {
         return decoded.rangeOfCharacter(from: .letters) == nil ? nil : decoded
     }
 
-    private static func firstMatch(_ pattern: String, in text: String) -> String? {
+    private static func firstMatchRange(_ pattern: String, in text: String) -> NSRange? {
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return nil
         }
 
         let nsText = text as NSString
         let range = NSRange(location: 0, length: nsText.length)
-        guard let match = regex.firstMatch(in: text, range: range) else {
-            return nil
-        }
-
-        return nsText.substring(with: match.range)
+        return regex.firstMatch(in: text, range: range)?.range
     }
 
-    private static func matchStrings(_ pattern: String, in text: String) -> [String] {
+    private static func location(of sourceRange: NSRange, in text: String) -> PromptInjectionLocation {
+        let start = String.Index(utf16Offset: sourceRange.location, in: text)
+        let prefix = text[..<start]
+        let line = prefix.reduce(into: 1) { count, character in
+            if character == "\n" { count += 1 }
+        }
+        let column = prefix.lastIndex(of: "\n").map {
+            prefix.distance(from: prefix.index(after: $0), to: prefix.endIndex) + 1
+        } ?? prefix.count + 1
+        return .init(
+            origin: .sourceText,
+            characterOffset: prefix.count,
+            line: line,
+            column: column
+        )
+    }
+
+    private static func matches(_ pattern: String, in text: String) -> [NSTextCheckingResult] {
         guard let regex = try? NSRegularExpression(pattern: pattern) else {
             return []
         }
 
         let nsText = text as NSString
         let range = NSRange(location: 0, length: nsText.length)
-        return regex.matches(in: text, range: range).map { match in
-            nsText.substring(with: match.range)
-        }
+        return regex.matches(in: text, range: range)
     }
 
-    private static func words(in text: String) -> [String] {
-        matchStrings(#"[A-Za-z]{3,}"#, in: text)
+    private static func transformedSourceText(
+        _ text: String,
+        matching pattern: String,
+        transform: (NSString, NSRange) -> (text: String, sourceOffsets: [Int])
+    ) -> SourceMappedText {
+        let source = text as NSString
+        let sourceMatches = matches(pattern, in: text)
+        guard !sourceMatches.isEmpty else {
+            return .source(text)
+        }
+
+        var transformed = ""
+        var sourceOffsets: [Int] = []
+        var cursor = 0
+
+        for match in sourceMatches {
+            if match.range.location > cursor {
+                let unchangedRange = NSRange(location: cursor, length: match.range.location - cursor)
+                transformed += source.substring(with: unchangedRange)
+                sourceOffsets.append(contentsOf: cursor..<match.range.location)
+            }
+
+            let replacement = transform(source, match.range)
+            guard replacement.sourceOffsets.count == (replacement.text as NSString).length else {
+                return .source(text)
+            }
+            transformed += replacement.text
+            sourceOffsets.append(contentsOf: replacement.sourceOffsets)
+            cursor = NSMaxRange(match.range)
+        }
+
+        if cursor < source.length {
+            transformed += source.substring(from: cursor)
+            sourceOffsets.append(contentsOf: cursor..<source.length)
+        }
+
+        return SourceMappedText(text: transformed, sourceText: text, sourceOffsets: sourceOffsets)
     }
 
     private static func fuzzyTarget(for word: String) -> String? {
@@ -246,42 +472,17 @@ enum PromptInjectionValidator {
     ]
 }
 
-enum PromptInjectionValidationError: LocalizedError {
+public enum PromptInjectionValidationError: LocalizedError {
     case blocked([PromptInjectionFinding])
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .blocked(let findings):
             let summary = findings
                 .prefix(3)
-                .map { "\($0.patternName): '\($0.evidence)'" }
+                .map { "\($0.ruleID) [\($0.severity.rawValue)]: '\($0.evidence)'" }
                 .joined(separator: "; ")
-            return "Input document appears to contain prompt-injection instructions, so it was not sent to OpenRouter. Findings: \(summary)"
+            return "Input document appears to contain prompt-injection instructions, so it was not sent to a model provider. Findings: \(summary)"
         }
-    }
-}
-
-private extension String {
-    func replacingOccurrences(
-        of pattern: String,
-        with transform: (String) -> String
-    ) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else {
-            return self
-        }
-
-        let nsText = self as NSString
-        let matches = regex.matches(in: self, range: NSRange(location: 0, length: nsText.length))
-        var output = self
-        for match in matches.reversed() {
-            let matchedText = nsText.substring(with: match.range)
-            guard let range = Range(match.range, in: output) else {
-                continue
-            }
-
-            output.replaceSubrange(range, with: transform(matchedText))
-        }
-
-        return output
     }
 }
