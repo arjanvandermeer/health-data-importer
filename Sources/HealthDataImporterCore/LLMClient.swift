@@ -10,9 +10,11 @@ struct LLMClient {
 
         let tokenizer = DocumentTokenizer()
         let locallyInferredDate = DocumentDateInferrer.inferPrimaryDate(from: document.text)
-        let tokenizedFileName = try tokenizer.tokenizeFileName(document.fileName)
-        let tokenizedText = try tokenizer.tokenizeAdditionalText(document.text)
-        let tokenizedDocument = document.replacing(fileName: tokenizedFileName, text: tokenizedText)
+        let tokenized = try tokenizer.tokenizeDocument(fileName: document.fileName, text: document.text)
+        let tokenizedDocument = document.replacing(
+            fileName: tokenized.tokenizedFileName,
+            text: tokenized.tokenizedText
+        )
 
         await progress(.extracting)
         try Task.checkCancellation()

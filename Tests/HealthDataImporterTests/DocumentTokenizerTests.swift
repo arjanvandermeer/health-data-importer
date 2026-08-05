@@ -388,4 +388,72 @@ import Testing
     } catch let error as DocumentTokenizerError {
         #expect(error.localizedDescription.contains("TOKEN_AAAB"))
     }
+    #expect(tokenizer.tokenMap.isEmpty)
+    #expect(tokenizer.auditReport.entries.isEmpty)
+}
+
+@Test func tokenizationReturnsTypedAuditEntriesWithoutSourceValues() throws {
+    let tokenizer = DocumentTokenizer()
+    let result = try tokenizer.tokenizeDocument(
+        fileName: "Alex report 2026.pdf",
+        text: """
+        Patient name: Alex Sample
+        Email: alex42@example.org
+        Portal: https://example.org/patient/42
+        Phone: +1 (555) 123-4567
+        HbA1c 38 mmol/mol
+        Dose five hundred mg
+        """
+    )
+
+    #expect(result.tokenizedFileName == "TOKEN_FILENAME")
+    #expect(!result.tokenizedText.contains("Alex Sample"))
+    #expect(result.audit.entries.first?.kind == .filename)
+    #expect(Set(result.audit.entries.map(\.kind)).isSuperset(of: [
+        .filename, .email, .url, .phone, .identifier, .numeric, .numberWord, .name
+    ]))
+    #expect(result.audit.countsByKind[.phone] == 4)
+    #expect(result.audit.entries.allSatisfy { !$0.token.isEmpty && $0.utf16Length > 0 })
+    #expect(!String(describing: result.audit).contains("Alex Sample"))
+    #expect(tokenizer.detokenize(result.tokenizedText).contains("Phone: +1 (555) 123-4567"))
+}
+
+@Test func documentCollisionFailsBeforeAnyTokenAllocation() {
+    let tokenizer = DocumentTokenizer()
+
+    #expect(throws: DocumentTokenizerError.self) {
+        _ = try tokenizer.tokenizeDocument(
+            fileName: "Alex report 2026.pdf",
+            text: "Height 178 cm; source marker TOKEN_AAAA"
+        )
+    }
+    #expect(tokenizer.tokenMap.isEmpty)
+    #expect(tokenizer.auditReport.entries.isEmpty)
+}
+
+@Test func typedSpansCoverSuperscriptsUnicodeDigitsAndAdjacentNumberWords() throws {
+    let tokenizer = DocumentTokenizer()
+    let input = "BMI kg/m² value ١٢; dose fivehundred mg"
+
+    let result = try tokenizer.tokenizeWithAudit(input)
+
+    #expect(!result.redactedText.contains("²"))
+    #expect(!result.redactedText.contains("١٢"))
+    #expect(result.redactedText.contains("TOKEN_"))
+    #expect(result.audit.countsByKind[.numeric] == 2)
+    #expect(result.audit.countsByKind[.numberWord] == 2)
+    #expect(tokenizer.detokenize(result.redactedText) == input)
+}
+
+@Test func generatedUnicodeNumbersAlwaysRoundTripWithNumericAudit() throws {
+    let samples = ["0", "42", "-12.5", "+7,4", "١٢٣", "９８", "²", "⁴⁵"]
+
+    for sample in samples {
+        let tokenizer = DocumentTokenizer()
+        let input = "Value \(sample) mg"
+        let result = try tokenizer.tokenizeWithAudit(input)
+
+        #expect(result.audit.entries.contains { $0.kind == .numeric })
+        #expect(tokenizer.detokenize(result.redactedText) == input)
+    }
 }
