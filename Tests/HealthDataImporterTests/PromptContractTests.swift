@@ -636,7 +636,7 @@ import Testing
     #expect(sanitized.warnings == ["sample warning"])
 }
 
-@Test func appleFoundationBackfillIncludesAllQuantitativeEvidenceLines() throws {
+@Test func appleFoundationCandidateExtractionIncludesAllQuantitativeEvidenceLines() throws {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return
     }
@@ -651,18 +651,19 @@ import Testing
         wasTruncated: false
     )
 
-    let blocks = AppleFoundationObservationEvidenceExtractor.evidenceBlocks(for: document.text)
-    let prompt = AppleFoundationPromptBuilder.observationBackfillPrompt(evidenceBlock: try #require(blocks.first))
-    let allEvidence = blocks.joined(separator: "\n")
+    let candidates = try AppleFoundationObservationCandidateExtractor.extract(from: document.text)
 
-    #expect(prompt.contains("SOURCE OBSERVATION LINES"))
-    #expect(allEvidence.contains("1. Height TOKEN_AAAA cm"))
-    #expect(allEvidence.contains("2. Blood pressure TOKEN_AAAB/TOKEN_AAAC mmHg"))
-    #expect(allEvidence.contains("3. HbA1c TOKEN_AAAD mmol/mol"))
-    #expect(!prompt.contains("Routine follow up\n1."))
+    #expect(candidates.map(\.sourceText) == [
+        "Height TOKEN_AAAA cm",
+        "Blood pressure TOKEN_AAAB/TOKEN_AAAC mmHg",
+        "HbA1c TOKEN_AAAD mmol/mol"
+    ])
+    #expect(candidates.map(\.deterministicName) == [
+        "Height", "Blood pressure", "HbA1c"
+    ])
 }
 
-@Test func appleFoundationBackfillPromptUsesOnlyObservationEvidenceLines() throws {
+@Test func appleFoundationPromptRequestsOnlyUnresolvedCandidateClassifications() throws {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return
     }
@@ -671,27 +672,31 @@ import Testing
         url: URL(fileURLWithPath: "/tmp/sample.pdf"),
         fileName: "TOKEN_FILENAME",
         documentType: "pdf",
-        text: "Header\nWeight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2\nFooter without values",
+        text: "Header\nWeight TOKEN_AAAA kg\nNovel marker TOKEN_AAAB unit\nFooter without values",
         originalCharacterCount: 73,
         visibleCharacterCount: 73,
         wasTruncated: false
     )
 
-    let blocks = AppleFoundationObservationEvidenceExtractor.evidenceBlocks(for: document.text)
-    let prompt = AppleFoundationPromptBuilder.observationBackfillPrompt(evidenceBlock: try #require(blocks.first))
+    let candidates = try AppleFoundationObservationCandidateExtractor.extract(from: document.text)
+    let prompt = AppleFoundationPromptBuilder.userPrompt(for: document, candidates: candidates)
+    let classificationSection = try #require(
+        prompt.components(separatedBy: "OBSERVATION CANDIDATES REQUIRING CLASSIFICATION\n").last?
+            .components(separatedBy: "\n\nDOCUMENT TEXT").first
+    )
 
-    #expect(prompt.contains("Generate only observations from SOURCE OBSERVATION LINES"))
-    #expect(!prompt.contains("EXISTING OBSERVATIONS"))
-    #expect(prompt.contains("Weight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2"))
-    #expect(!prompt.contains("Footer without values"))
+    #expect(classificationSection.contains("CANDIDATE_AAAB | Novel marker"))
+    #expect(!classificationSection.contains("Weight"))
+    #expect(prompt.contains("Do not extract,\nvalidate, correct, or reproduce any observation value"))
 }
 
-@Test func appleFoundationSeparatesMetadataFromBoundedObservationBatches() throws {
+@Test func appleFoundationUsesOneMetadataPromptWithStableCandidateIdentifiers() throws {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return
     }
 
-    let lines = (1...13).map { "Measurement \($0) TOKEN_AAAA unit" }
+    let labels = (0..<13).compactMap { UnicodeScalar(65 + $0).map(String.init) }
+    let lines = labels.map { "Measurement \($0) TOKEN_AAAA unit" }
     let document = ImportedDocument(
         url: URL(fileURLWithPath: "/tmp/sample.pdf"),
         fileName: "TOKEN_FILENAME",
@@ -703,21 +708,23 @@ import Testing
     )
 
     let primaryPrompt = AppleFoundationPromptBuilder.userPrompt(for: document)
-    let blocks = AppleFoundationObservationEvidenceExtractor.evidenceBlocks(for: document.text)
+    let candidates = try AppleFoundationObservationCandidateExtractor.extract(from: document.text)
+    let prompt = AppleFoundationPromptBuilder.userPrompt(for: document, candidates: candidates)
 
-    #expect(primaryPrompt.contains("Return observations as an empty list"))
-    #expect(blocks.count == 13)
-    #expect(blocks.allSatisfy { $0.components(separatedBy: .newlines).count == 1 })
-    #expect(blocks.joined(separator: "\n").contains("13. Measurement 13 TOKEN_AAAA unit"))
+    #expect(primaryPrompt == prompt)
+    #expect(candidates.count == 13)
+    #expect(candidates.first?.id == "CANDIDATE_AAAA")
+    #expect(candidates.last?.id == "CANDIDATE_AAAM")
+    #expect(prompt.contains("CANDIDATE_AAAM | Measurement M"))
+    #expect(prompt.contains("Swift code has already extracted every numeric observation candidate"))
 }
 
-@Test func appleFoundationRetryRequiresAnObservationAndTextualValuesAreRejected() throws {
+@Test func appleFoundationPostprocessorRejectsTextualObservationValues() throws {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return
     }
 
     let source = "Sex Not specified"
-    let retryPrompt = AppleFoundationPromptBuilder.observationRetryPrompt(evidenceBlock: source)
     let observation = AppleFoundationObservation(
         appleHealthCategory: "other",
         name: "Sex",
@@ -731,7 +738,6 @@ import Testing
         sourceText: source
     )
 
-    #expect(retryPrompt.contains("Do not return an empty observation list"))
     #expect(
         AppleFoundationExtractionPostprocessor.sanitizeObservations(
             [observation],
@@ -747,8 +753,7 @@ import Testing
 
     let source = "TOKEN_HEMOGLOBIN_A_ONE_C TOKEN_AAAA mmol/mol < TOKEN_AAAB"
     let documentText = "Laboratory Results\n\(source)\nLifestyle Snapshot"
-    let retryPrompt = AppleFoundationPromptBuilder.observationRetryPrompt(evidenceBlock: source)
-    let fallback = AppleFoundationSemanticTokenObservationResolver.observations(in: "7. \(source)")
+    let candidates = try AppleFoundationObservationCandidateExtractor.extract(from: documentText)
     let observation = AppleFoundationObservation(
         appleHealthCategory: "bodyMeasurement",
         name: "Hemoglobin A one C",
@@ -769,12 +774,11 @@ import Testing
 
     #expect(sanitized.first?.name == "TOKEN_HEMOGLOBIN_A_ONE_C")
     #expect(sanitized.first?.appleHealthCategory == "lab")
-    #expect(retryPrompt.contains("TOKEN_HEMOGLOBIN_A_ONE_C is the measurement name HbA1c"))
-    #expect(retryPrompt.contains("Copy TOKEN_HEMOGLOBIN_A_ONE_C exactly as the observation name"))
-    #expect(fallback.first?.name == "TOKEN_HEMOGLOBIN_A_ONE_C")
-    #expect(fallback.first?.value == "TOKEN_AAAA")
-    #expect(fallback.first?.unit == "mmol/mol")
-    #expect(fallback.first?.sourceText == source)
+    #expect(candidates.first?.deterministicName == "TOKEN_HEMOGLOBIN_A_ONE_C")
+    #expect(candidates.first?.deterministicCategory == "lab")
+    #expect(candidates.first?.value == "TOKEN_AAAA")
+    #expect(candidates.first?.unit == "mmol/mol")
+    #expect(candidates.first?.sourceText == source)
 }
 
 @Test func appleFoundationDisambiguatesSemanticNameOnSharedSourceLine() throws {
@@ -809,17 +813,18 @@ import Testing
 
     let oxygenSource = "TOKEN_OXYGEN_SATURATION TOKEN_AAAA % Room air"
     let thyroidSource = "TOKEN_THYROID_T_THREE TOKEN_AAAB nmol/L"
-    let oxygen = AppleFoundationSemanticTokenObservationResolver.observations(in: "4. \(oxygenSource)")
-    let thyroid = AppleFoundationSemanticTokenObservationResolver.observations(in: "5. \(thyroidSource)")
-    let retryPrompt = AppleFoundationPromptBuilder.observationRetryPrompt(evidenceBlock: oxygenSource)
+    let candidates = try AppleFoundationObservationCandidateExtractor.extract(
+        from: "\(oxygenSource)\n\(thyroidSource)"
+    )
+    let oxygen = candidates.first
+    let thyroid = candidates.last
 
-    #expect(oxygen.first?.name == "TOKEN_OXYGEN_SATURATION")
-    #expect(oxygen.first?.value == "TOKEN_AAAA")
-    #expect(oxygen.first?.unit == "%")
-    #expect(oxygen.first?.appleHealthCategory == "vital")
-    #expect(thyroid.first?.name == "TOKEN_THYROID_T_THREE")
-    #expect(thyroid.first?.appleHealthCategory == "lab")
-    #expect(retryPrompt.contains("measurement name Oxygen saturation"))
+    #expect(oxygen?.deterministicName == "TOKEN_OXYGEN_SATURATION")
+    #expect(oxygen?.value == "TOKEN_AAAA")
+    #expect(oxygen?.unit == "%")
+    #expect(oxygen?.deterministicCategory == "vital")
+    #expect(thyroid?.deterministicName == "TOKEN_THYROID_T_THREE")
+    #expect(thyroid?.deterministicCategory == "lab")
 }
 
 @Test func appleFoundationPostprocessorRepairsStatusValueFromEvidenceLine() throws {
@@ -865,14 +870,30 @@ import Testing
         return
     }
 
-    let json = try AppleFoundationJSONEncoder.encode(appleFoundationExtraction(observations: []))
+    let diagnostics = AppleFoundationProviderDiagnostics(
+        modelCallCount: 1,
+        candidateCount: 19,
+        modelClassifiedCount: 2,
+        deterministicFallbackCount: 17
+    )
+    let json = try AppleFoundationJSONEncoder.encode(
+        appleFoundationExtraction(observations: []),
+        diagnostics: diagnostics
+    )
     let root = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
     let patient = try #require(root["patient"] as? [String: Any])
     let sourceSummary = try #require(root["sourceSummary"] as? [String: Any])
+    let providerMetadata = try #require(root["providerMetadata"] as? [String: Any])
 
     #expect(patient.keys.contains("dateOfBirth"))
     #expect(patient["dateOfBirth"] is NSNull)
     #expect(sourceSummary["fileName"] as? String == "TOKEN_FILENAME")
+    #expect(providerMetadata["provider"] as? String == "apple-foundation")
+    #expect(providerMetadata["modelCallCount"] as? Int == 1)
+    #expect(providerMetadata["candidateCount"] as? Int == 19)
+    #expect(providerMetadata["modelClassifiedCount"] as? Int == 2)
+    #expect(providerMetadata["deterministicFallbackCount"] as? Int == 17)
+    #expect(!providerMetadata.values.contains { ($0 as? String)?.contains("TOKEN_") == true })
 }
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
