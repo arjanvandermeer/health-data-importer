@@ -1,0 +1,228 @@
+import Foundation
+import Testing
+@testable import HealthDataImporterCore
+
+#if os(macOS)
+@Test func providerParityRecordingsMatchGovernedGoldenReport() throws {
+    let suite = try ProviderParitySuite.load()
+    let reports = try suite.documents.map { document in
+        let imported = try DocumentReader.importDocument(from: document.sourceURL)
+        return try ProviderParityHarness.evaluate(document: document, documentText: imported.text)
+    }
+    let golden = try ProviderParitySuite.loadGoldenReport()
+    #expect(golden.schemaVersion == 1)
+    #expect(golden.goldenRevision == suite.revision)
+    #expect(golden.changeID == suite.changeID)
+    #expect(golden.reports == reports)
+}
+
+@Test func providerParityReportNamesEveryDifferenceClassPerProvider() throws {
+    let suite = try ProviderParitySuite.load()
+    let document = try #require(suite.documents.first { $0.id == "normal-report" })
+    let imported = try DocumentReader.importDocument(from: document.sourceURL)
+    let report = try ProviderParityHarness.evaluate(document: document, documentText: imported.text)
+    let summary = report.description
+
+    #expect(summary.contains("added:"))
+    #expect(summary.contains("missed:"))
+    #expect(summary.contains("changed:"))
+    #expect(summary.contains("rejected:"))
+    #expect(summary.contains("unsupported:"))
+    #expect(summary.contains("[apple-foundation vs openrouter]"))
+}
+
+@Test func providerParityReportBlocksMetadataDriftAndUntraceableEvidence() throws {
+    let suite = try ProviderParitySuite.load()
+    let document = try #require(suite.documents.first { $0.id == "normal-report" })
+    let imported = try DocumentReader.importDocument(from: document.sourceURL)
+    let recording = try #require(document.recordings.first { $0.provider == "openrouter" })
+    let corrupted = ProviderParityRecording(
+        provider: recording.provider,
+        model: recording.model,
+        rawResponse: recording.rawResponse
+            .replacingOccurrences(of: "Alex Sample", with: "Wrong Patient")
+            .replacingOccurrences(
+                of: "Height 178 cm Self-reported",
+                with: "Height 178 cm fabricated evidence"
+            )
+    )
+    let report = try ProviderParityHarness.evaluate(
+        document: document,
+        documentText: imported.text,
+        recordings: [corrupted]
+    )
+    let assessment = try #require(report.providers.first)
+
+    #expect(assessment.metadataChanges.map(\.field).contains("patient.name"))
+    #expect(assessment.traceabilityFailures.contains { $0.contains("Height") })
+    #expect(report.blockingFindings.count == 2)
+}
+
+@Test func providerParityReportTreatsDuplicateProviderRowsAsAddedInsteadOfCrashing() throws {
+    let suite = try ProviderParitySuite.load()
+    let document = try #require(suite.documents.first { $0.id == "normal-report" })
+    let imported = try DocumentReader.importDocument(from: document.sourceURL)
+    let recording = try #require(document.recordings.first { $0.provider == "openrouter" })
+    let data = try #require(recording.rawResponse.data(using: .utf8))
+    var root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    var observations = try #require(root["observations"] as? [[String: Any]])
+    observations.append(try #require(observations.first))
+    root["observations"] = observations
+    let duplicatedData = try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
+    let duplicated = ProviderParityRecording(
+        provider: recording.provider,
+        model: recording.model,
+        rawResponse: String(decoding: duplicatedData, as: UTF8.self)
+    )
+
+    let report = try ProviderParityHarness.evaluate(
+        document: document,
+        documentText: imported.text,
+        recordings: [duplicated]
+    )
+    #expect(report.providers.first?.added == ["Height | 178 cm"])
+}
+
+@Test(.enabled(if: liveProviderParityEnabled, Comment(rawValue: liveProviderParityDisabledReason)))
+func liveModelProviderParityRegression() async throws {
+    let suite = try ProviderParitySuite.load()
+    let baseConfiguration = EnvLoader.loadLLMConfiguration()
+    let providers = try configuredLiveProviders()
+    let runs = max(
+        1,
+        Int(
+            ProcessInfo.processInfo.environment["LIVE_MODEL_RUNS"]
+                ?? ProcessInfo.processInfo.environment["LIVE_OPENROUTER_RUNS"]
+                ?? "1"
+    ) ?? 1
+    )
+    var providerFailures: [String] = []
+
+    for run in 1...runs {
+        for document in suite.documents {
+            let imported = try DocumentReader.importDocument(from: document.sourceURL)
+            var recordings: [ProviderParityRecording] = []
+            for provider in providers {
+                let configuration = configuration(baseConfiguration, for: provider)
+                do {
+                    try requireLiveConfiguration(configuration)
+                    let response = try await LLMClient().extractAppleHealthData(
+                        from: imported,
+                        configuration: configuration
+                    )
+                    recordings.append(
+                        ProviderParityRecording(
+                            provider: provider.rawValue,
+                            model: provider == .openRouter ? configuration.model : "SystemLanguageModel.default",
+                            rawResponse: response
+                        )
+                    )
+                } catch {
+                    let failure = "run \(run), \(document.id), \(provider.rawValue): \(error.localizedDescription)"
+                    providerFailures.append(failure)
+                    print("FAILED: \(failure)")
+                }
+            }
+
+            guard !recordings.isEmpty else { continue }
+            let report = try ProviderParityHarness.evaluate(
+                document: document,
+                documentText: imported.text,
+                recordings: recordings
+            )
+            print("\nLIVE RUN \(run)\n\(report.description)\n")
+            #expect(
+                report.blockingFindings.isEmpty,
+                "Live run \(run) parity blockers:\n\(report.blockingFindings.joined(separator: "\n"))"
+            )
+        }
+    }
+    #expect(
+        providerFailures.isEmpty,
+        "Live provider failures:\n\(providerFailures.joined(separator: "\n"))"
+    )
+}
+
+private var liveProviderParityEnabled: Bool {
+    let environment = ProcessInfo.processInfo.environment
+    return environment["LIVE_MODEL_REGRESSION_TESTS"] == "1"
+        || environment["LIVE_OPENROUTER_REGRESSION_TESTS"] == "1"
+        || environment["LIVE_APPLE_FOUNDATION_REGRESSION_TESTS"] == "1"
+}
+
+private let liveProviderParityDisabledReason = "Live provider parity is disabled. Set LIVE_MODEL_REGRESSION_TESTS=1 and LIVE_MODEL_PROVIDERS=openrouter,apple-foundation to enable it."
+
+private func configuredLiveProviders() throws -> [LLMProvider] {
+    let environment = ProcessInfo.processInfo.environment
+    if let configured = environment["LIVE_MODEL_PROVIDERS"] {
+        let providers = try configured.split(separator: ",").map { value -> LLMProvider in
+            guard let provider = LLMProvider(configuredValue: String(value)) else {
+                throw LiveProviderParityError.invalidProvider(String(value))
+            }
+            return provider
+        }
+        guard !providers.isEmpty else {
+            throw LiveProviderParityError.noProviders
+        }
+        return unique(providers)
+    }
+
+    var providers: [LLMProvider] = []
+    if environment["LIVE_OPENROUTER_REGRESSION_TESTS"] == "1" {
+        providers.append(.openRouter)
+    }
+    if environment["LIVE_APPLE_FOUNDATION_REGRESSION_TESTS"] == "1" {
+        providers.append(.appleFoundation)
+    }
+    if providers.isEmpty, environment["LIVE_MODEL_REGRESSION_TESTS"] == "1" {
+        providers.append(EnvLoader.loadLLMConfiguration().provider)
+    }
+    guard !providers.isEmpty else {
+        throw LiveProviderParityError.noProviders
+    }
+    return unique(providers)
+}
+
+private func unique(_ providers: [LLMProvider]) -> [LLMProvider] {
+    providers.reduce(into: []) { result, provider in
+        if !result.contains(where: { $0 == provider }) {
+            result.append(provider)
+        }
+    }
+}
+
+private func configuration(_ base: LLMConfiguration, for provider: LLMProvider) -> LLMConfiguration {
+    LLMConfiguration(
+        provider: provider,
+        apiKey: base.apiKey,
+        proxyAuthToken: base.proxyAuthToken,
+        model: base.model,
+        apiKeySource: base.apiKeySource,
+        endpoint: base.endpoint,
+        promptOverridePath: base.promptOverridePath
+    )
+}
+
+private func requireLiveConfiguration(_ configuration: LLMConfiguration) throws {
+    guard configuration.provider != .openRouter
+        || configuration.endpoint.host?.lowercased() != "openrouter.ai"
+        || !configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else {
+        throw LiveProviderParityError.missingOpenRouterAPIKey
+    }
+}
+
+private enum LiveProviderParityError: LocalizedError {
+    case invalidProvider(String)
+    case missingOpenRouterAPIKey
+    case noProviders
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidProvider(let provider): "Unsupported LIVE_MODEL_PROVIDERS entry: \(provider)"
+        case .missingOpenRouterAPIKey: "OPENROUTER_API_KEY is required for direct OpenRouter parity runs."
+        case .noProviders: "No live providers were selected."
+        }
+    }
+}
+#endif

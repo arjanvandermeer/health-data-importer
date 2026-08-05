@@ -57,11 +57,18 @@ The central extraction invariant is:
 ## Live-model canary
 
 `.github/workflows/live-model-canary.yml` runs repeated real extractions nightly
-and on demand. Configure the repository secret `OPENROUTER_API_KEY` to enable it.
-The canary requires exact preservation of `122/78` and its source snippet over
-every configured run. The normal offline suite reports live tests as disabled
-with a reason. The live workflow fails when its required secret is absent; it
-must never turn missing configuration into a successful skip.
+and on demand. Its `providers` input accepts `openrouter`, `apple-foundation`, or
+both. OpenRouter uses the `OPENROUTER_GITHUBPR_APIKEY` repository secret; Apple
+Foundation requires a compatible runner with the system model available. Both
+providers consume the same manifest under `TestCorpus/provider-parity/` and the
+test prints per-provider and pairwise differences.
+
+When OpenRouter is selected, the workflow also preserves the full sample
+regressions, including exact preservation of `122/78` and its source snippet.
+The normal offline suite reports live tests as disabled with a reason. The live
+workflow prints `RUNNING` or `SKIPPED` for each provider and fails when selected
+credentials or model availability are missing; missing configuration must never
+become a successful skip.
 
 ## Mutation testing
 
@@ -81,7 +88,9 @@ an action pinned to a full commit SHA.
 ## Skipped and unavailable checks
 
 - Live-model tests are explicitly reported as disabled during normal offline
-  runs. They are non-deterministic and only execute when `LIVE_MODEL_REGRESSION_TESTS=1`.
+  runs. They are non-deterministic and only execute when
+  `LIVE_MODEL_REGRESSION_TESTS=1`. Select providers with
+  `LIVE_MODEL_PROVIDERS=openrouter,apple-foundation`.
 - Mutation execution is unavailable for the security reason above.
 - `QUALITY_SKIP_IOS=1` prints an explicit skip and is allowed only when Xcode is
   unavailable; handoffs must repeat that skip.

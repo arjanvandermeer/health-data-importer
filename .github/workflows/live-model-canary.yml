@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       runs:
-        description: Number of repeated token-fidelity extractions
+        description: Number of repeated provider-parity extractions
         required: false
         default: "5"
+      providers:
+        description: Comma-separated providers (openrouter,apple-foundation)
+        required: false
+        default: "openrouter"
   schedule:
     - cron: "17 3 * * *"
 
@@ -14,22 +18,42 @@ permissions:
   contents: read
 
 jobs:
-  token-fidelity:
+  provider-parity:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Run repeated live extraction canary
+      - name: Run repeated live provider parity canary
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_GITHUBPR_APIKEY }}
-          LLM_PROVIDER: openrouter
-          LIVE_OPENROUTER_REGRESSION_TESTS: "1"
-          LIVE_OPENROUTER_RUNS: ${{ inputs.runs || '5' }}
+          LIVE_MODEL_PROVIDERS: ${{ inputs.providers || 'openrouter' }}
+          LIVE_MODEL_RUNS: ${{ inputs.runs || '5' }}
         run: |
-          if [[ -z "$OPENROUTER_API_KEY" ]]; then
-            echo "::error::OPENROUTER_API_KEY is required for the live canary."
+          set -euo pipefail
+          providers="${LIVE_MODEL_PROVIDERS// /}"
+          if [[ ! ",$providers," =~ ^,(openrouter|apple-foundation)(,(openrouter|apple-foundation))?,$ ]]; then
+            echo "::error::providers must contain openrouter, apple-foundation, or both."
             exit 1
           fi
-          swift test --filter liveModel
+          if [[ ",$providers," == *,openrouter,* ]]; then
+            if [[ -z "$OPENROUTER_API_KEY" ]]; then
+              echo "::error::OPENROUTER_API_KEY is required when OpenRouter is selected."
+              exit 1
+            fi
+            echo "RUNNING: full OpenRouter live regressions."
+            LLM_PROVIDER=openrouter \
+              LIVE_OPENROUTER_REGRESSION_TESTS=1 \
+              LIVE_OPENROUTER_RUNS="$LIVE_MODEL_RUNS" \
+              swift test --filter 'liveModelNormalSampleRegression|liveModelOutOfRangeSampleRegression'
+          else
+            echo "SKIPPED: full OpenRouter live regressions (provider not selected)."
+          fi
+          if [[ ",$providers," == *,apple-foundation,* ]]; then
+            echo "RUNNING: Apple Foundation over the shared provider parity corpus."
+          else
+            echo "SKIPPED: Apple Foundation live parity (provider not selected)."
+          fi
+          LIVE_MODEL_REGRESSION_TESTS=1 \
+            swift test --filter liveModelProviderParityRegression

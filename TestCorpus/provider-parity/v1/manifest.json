@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "v1",
+  "goldenRevision": 1,
+  "changeID": "parity-v1-initial",
+  "goldenReportFile": "reports/provider-parity.expected.json",
+  "goldenReportSHA256": "09a0ea8c4201a44438150ae5474956fb05908cdd62f7871c83e537a4202c4b26",
+  "changes": [
+    {
+      "id": "parity-v1-initial",
+      "revision": 1,
+      "explanation": "Initial governed provider parity baseline for the shared normal and out-of-range sample documents."
+    }
+  ],
+  "documents": [
+    {
+      "id": "normal-report",
+      "sourceFile": "Samples/dummy_health_report.pdf",
+      "sourceSHA256": "a982d34b75b2ee2e8b5c11e90c186354b8a63e0830bc7ff558997b5012a2c8a6",
+      "expectationFile": "expectations/normal-report.expected.json",
+      "expectationSHA256": "a7d9935a63fdb8646637959bbce510190f2dd1e240881d87f61aa8deacc7f4fd",
+      "recordings": [
+        {
+          "provider": "openrouter",
+          "responseFile": "responses/normal-openrouter.json",
+          "responseSHA256": "9f1a5638670d73c0dc9f57f1ac621afe9725efb391a5081bb134bb34a3b930cb"
+        },
+        {
+          "provider": "apple-foundation",
+          "responseFile": "responses/normal-apple-foundation.json",
+          "responseSHA256": "8376185875d5a617d48f3891be01c6086237078fb648c320b39d21864b5fded5"
+        }
+      ]
+    },
+    {
+      "id": "out-of-range-report",
+      "sourceFile": "Samples/dummy_health_report_out_of_range.pdf",
+      "sourceSHA256": "b4cd139472a537166d886e7c9c73cd1b86bf8383d005c5092f847e4887e7fc9d",
+      "expectationFile": "expectations/out-of-range-report.expected.json",
+      "expectationSHA256": "5e030b76cbbf016ec4fdbeb1f337c099483457c7df2675de663efc60dd67583d",
+      "recordings": [
+        {
+          "provider": "openrouter",
+          "responseFile": "responses/out-of-range-openrouter.json",
+          "responseSHA256": "e70a50c31e05769201de4e084149beeeda4cbecc10b87336c239e027230f0b2e"
+        },
+        {
+          "provider": "apple-foundation",
+          "responseFile": "responses/out-of-range-apple-foundation.json",
+          "responseSHA256": "cbc7e802a860c559700a8da4cb900cc454c0c8aef6cc9878708d113f76195a78"
+        }
+      ]
+    }
+  ]
+}

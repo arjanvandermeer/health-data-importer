@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@Test func liveModelCanaryRunsOpenRouterRegressionTests() throws {
+@Test func liveModelCanaryRunsFullOpenRouterAndSelectableProviderParityTests() throws {
     let repositoryRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -10,9 +10,14 @@ import Testing
         .appendingPathComponent(".github/workflows/live-model-canary.yml")
     let workflow = try String(contentsOf: workflowURL, encoding: .utf8)
 
-    #expect(workflow.contains("LLM_PROVIDER: openrouter"))
-    #expect(workflow.contains("swift test --filter liveModel"))
-    #expect(!workflow.contains("swift test --filter liveOpenRouter"))
+    #expect(workflow.contains("providers:"))
+    #expect(workflow.contains("openrouter,apple-foundation"))
+    #expect(workflow.contains("secrets.OPENROUTER_GITHUBPR_APIKEY"))
+    #expect(workflow.contains("LIVE_OPENROUTER_REGRESSION_TESTS=1"))
+    #expect(workflow.contains("liveModelNormalSampleRegression|liveModelOutOfRangeSampleRegression"))
+    #expect(workflow.contains("swift test --filter liveModelProviderParityRegression"))
+    #expect(workflow.contains("SKIPPED: full OpenRouter live regressions"))
+    #expect(workflow.contains("SKIPPED: Apple Foundation live parity"))
 }
 
 @Test func iosProjectConsumesTheLocalCorePackageWithoutMirroredSources() throws {
