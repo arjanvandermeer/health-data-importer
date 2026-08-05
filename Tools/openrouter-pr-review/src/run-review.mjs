@@ -18,6 +18,8 @@ import {
   shouldRetryCitationReview,
 } from "./review-policy.mjs";
 
+const DEFAULT_OPENROUTER_REVIEW_MODEL = "google/gemini-3.6-flash";
+
 const configuration = loadConfiguration(process.env);
 const github = new GitHubClient({ repository: configuration.repository, token: configuration.githubToken });
 const openRouter = configuration.sweepOnly
@@ -396,7 +398,7 @@ function loadConfiguration(environment) {
     githubToken: environment.GITHUB_TOKEN,
     openRouterAPIKey: environment.OPENROUTER_REVIEW_API_KEY || environment.OPENROUTER_API_KEY || null,
     openRouterEndpoint: environment.OPENROUTER_REVIEW_ENDPOINT || "https://openrouter.ai/api/v1/chat/completions",
-    openRouterModel: environment.OPENROUTER_REVIEW_MODEL || "openrouter/auto",
+    openRouterModel: environment.OPENROUTER_REVIEW_MODEL || DEFAULT_OPENROUTER_REVIEW_MODEL,
     pullRequestNumber: environment.PR_NUMBER ? Number(environment.PR_NUMBER) : null,
     expectedHeadSHA: environment.EXPECTED_HEAD_SHA || null,
     requiredCheckNames: (environment.REQUIRED_CHECK_NAMES || "quality").split(",").map((value) => value.trim()).filter(Boolean),

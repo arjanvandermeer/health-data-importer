@@ -146,7 +146,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           OPENROUTER_REVIEW_API_KEY: ${{ secrets.OPENROUTER_GITHUBPR_APIKEY_NOFILTERING }}
           OPENROUTER_REVIEW_ENDPOINT: ${{ vars.OPENROUTER_REVIEW_ENDPOINT || 'https://openrouter.ai/api/v1/chat/completions' }}
-          OPENROUTER_REVIEW_MODEL: ${{ vars.OPENROUTER_REVIEW_MODEL || 'openrouter/auto' }}
+          OPENROUTER_REVIEW_MODEL: ${{ vars.OPENROUTER_REVIEW_MODEL || 'google/gemini-3.6-flash' }}
           MAX_DIFF_CHARACTERS: ${{ vars.OPENROUTER_REVIEW_MAX_DIFF_CHARACTERS || '180000' }}
           PR_NUMBER: ${{ needs.prepare.outputs.number }}
           EXPECTED_HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
