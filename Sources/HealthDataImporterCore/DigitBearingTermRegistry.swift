@@ -112,7 +112,11 @@ struct DigitBearingTermRegistry: Sendable {
         semanticMatches(in: text).first { $0.entry.observationName != nil }
     }
 
-    func semanticObservation(in text: String, matchingModelName name: String) -> SemanticMatch? {
+    func semanticObservation(
+        in text: String,
+        matchingModelName name: String,
+        allowSoleEvidenceFallback: Bool = true
+    ) -> SemanticMatch? {
         let observationMatches = semanticMatches(in: text).filter { $0.entry.observationName != nil }
         let nameEntry = entry(matchingModelName: name)
             ?? semanticMatches(in: name).first?.entry
@@ -121,7 +125,10 @@ struct DigitBearingTermRegistry: Sendable {
             return observationMatches.first { $0.entry == nameEntry }
         }
 
-        return observationMatches.count == 1 ? observationMatches[0] : nil
+        guard allowSoleEvidenceFallback, observationMatches.count == 1 else {
+            return nil
+        }
+        return observationMatches[0]
     }
 
     func trailingUnitAlias(in value: String) -> String? {

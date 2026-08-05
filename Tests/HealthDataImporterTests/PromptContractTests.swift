@@ -195,6 +195,38 @@ import Testing
     #expect(observations.first?["appleHealthCategory"] as? String == "lab")
 }
 
+@Test func openRouterPostprocessorDoesNotRelabelUnrelatedObservationFromDocumentFallback() throws {
+    let documentText = """
+    Height TOKEN_AAAA cm
+    TOKEN_HEMOGLOBIN_A_ONE_C TOKEN_AAAB mmol/mol
+    """
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: documentText,
+        originalCharacterCount: documentText.count,
+        visibleCharacterCount: documentText.count,
+        wasTruncated: false
+    )
+    let content = """
+    {"observations":[
+      {"appleHealthCategory":"bodyMeasurement","name":"Height","value":"TOKEN_AAAA","unit":"cm","sourceText":"Height TOKEN_AAAA cm"},
+      {"appleHealthCategory":"other","name":"Hemoglobin A1c","value":"TOKEN_AAAB","unit":"mmol/mol","sourceText":"TOKEN_AAAB mmol/mol"}
+    ]}
+    """
+
+    let sanitized = OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+    let data = try #require(sanitized.data(using: .utf8))
+    let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let observations = try #require(root["observations"] as? [[String: Any]])
+
+    #expect(observations[0]["name"] as? String == "Height")
+    #expect(observations[0]["appleHealthCategory"] as? String == "bodyMeasurement")
+    #expect(observations[1]["name"] as? String == "TOKEN_HEMOGLOBIN_A_ONE_C")
+    #expect(observations[1]["appleHealthCategory"] as? String == "lab")
+}
+
 @Test func openRouterPostprocessorRestoresRegistryDrivenSemanticNames() throws {
     let document = ImportedDocument(
         url: URL(fileURLWithPath: "/tmp/sample.pdf"),

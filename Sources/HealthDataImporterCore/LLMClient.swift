@@ -220,7 +220,11 @@ enum OpenRouterExtractionPostprocessor {
             }
             let sourceText = observations[index]["sourceText"] as? String ?? ""
             guard let semanticMatch = registry.semanticObservation(in: sourceText, matchingModelName: name)
-                ?? registry.semanticObservation(in: documentText, matchingModelName: name) else {
+                ?? registry.semanticObservation(
+                    in: documentText,
+                    matchingModelName: name,
+                    allowSoleEvidenceFallback: false
+                ) else {
                 continue
             }
 

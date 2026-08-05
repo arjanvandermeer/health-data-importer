@@ -59,6 +59,26 @@ import Testing
             == "TOKEN_OXYGEN_SATURATION"
     )
     #expect(registry.semanticObservation(in: text, matchingModelName: "Unknown measurement") == nil)
+
+    let singleTokenText = "TOKEN_HEMOGLOBIN_A_ONE_C TOKEN_AAAA mmol/mol"
+    #expect(
+        registry.semanticObservation(in: singleTokenText, matchingModelName: "Unknown measurement")?.token
+            == "TOKEN_HEMOGLOBIN_A_ONE_C"
+    )
+    #expect(
+        registry.semanticObservation(
+            in: singleTokenText,
+            matchingModelName: "Unknown measurement",
+            allowSoleEvidenceFallback: false
+        ) == nil
+    )
+    #expect(
+        registry.semanticObservation(
+            in: singleTokenText,
+            matchingModelName: "Hemoglobin A1c",
+            allowSoleEvidenceFallback: false
+        )?.token == "TOKEN_HEMOGLOBIN_A_ONE_C"
+    )
 }
 
 @Test func registryFindsUnitSuffixOnlyAfterNumericPrefixes() throws {
