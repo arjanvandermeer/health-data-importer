@@ -166,7 +166,9 @@ The Worker injects `OPENROUTER_API_KEY` server-side and forwards authenticated O
 
 The importer reads PDF, HTML, DOC, DOCX, RTF, ODT, XLSX, and PPTX. PDFs are supported when the PDF has selectable text; scanned PDFs need OCR before import.
 
-The app sends up to 90,000 extracted characters to the model and adds a truncation note when the source is larger.
+The app sends at most 90,000 extracted characters to the model. Larger documents are processed by a deterministic, local evidence-aware compressor rather than by taking the first 90,000 characters. It prioritizes patient and clinician details, clinical dates, section headings, tables, observation-bearing lines, and their page markers across the whole document. Retained text is wrapped in structured `EVIDENCE_SECTION` records with stable section, page, and source-span labels; the in-memory metadata records the original length, exact retained and omitted source spans, retained and fully omitted pages, and the compression reason. The model is told not to infer omitted content.
+
+Compression is selection, not summarization: retained source spans remain exact. The full normalized extraction remains in local memory for prompt-injection validation, while only the selected evidence is tokenized and passed to the configured model provider. A compressed import continues to report `truncated: true` so callers can warn that some source content was omitted.
 
 Sample PDF inputs live in `Samples/`.
 
@@ -192,7 +194,7 @@ As a second line of defense for remote OpenRouter traffic, configure OpenRouter 
 
 ## Prompt-injection guardrail
 
-Before tokenization or any model-provider call, the CLI scans extracted document text for prompt-injection patterns using `PromptInjectionValidator`. The reusable validator is based on OpenRouter's regex guardrail guidance and detects common instruction overrides, prompt extraction attempts, role spoofing, control tokens, safety bypass requests, and simple evasion forms such as typoglycemia, Base64/hex encoding, and character-spaced text.
+Before tokenization or any model-provider call, the CLI scans the full normalized extracted document text for prompt-injection patterns using `PromptInjectionValidator`, including source text that evidence-aware compression would omit from the model payload. The reusable validator is based on OpenRouter's regex guardrail guidance and detects common instruction overrides, prompt extraction attempts, role spoofing, control tokens, safety bypass requests, and simple evasion forms such as typoglycemia, Base64/hex encoding, and character-spaced text.
 
 Each finding records a stable rule ID, high severity, and exact evidence coordinates in the original source text, including findings detected after character normalization or Base64/hex decoding. The production pipeline uses the default blocking policy; callers that need an interactive review flow can select warn or record-and-continue and receive the structured outcome with the processed import. Non-blocking findings are shown as warnings by both the CLI and iOS presentation layer. Blocked-document messages stay provider-neutral so they are accurate for both remote and on-device models.
 

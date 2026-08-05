@@ -8,6 +8,33 @@ struct ImportedDocument: Sendable {
     let originalCharacterCount: Int
     let visibleCharacterCount: Int
     let wasTruncated: Bool
+    let compressionMetadata: DocumentCompressionMetadata
+    let securityScanText: String
+
+    init(
+        url: URL,
+        fileName: String,
+        documentType: String,
+        text: String,
+        originalCharacterCount: Int,
+        visibleCharacterCount: Int,
+        wasTruncated: Bool,
+        compressionMetadata: DocumentCompressionMetadata? = nil,
+        securityScanText: String? = nil
+    ) {
+        self.url = url
+        self.fileName = fileName
+        self.documentType = documentType
+        self.text = text
+        self.originalCharacterCount = originalCharacterCount
+        self.visibleCharacterCount = visibleCharacterCount
+        self.wasTruncated = wasTruncated
+        self.compressionMetadata = compressionMetadata ?? .uncompressed(
+            originalCharacterCount: originalCharacterCount,
+            visibleCharacterCount: visibleCharacterCount
+        )
+        self.securityScanText = securityScanText ?? text
+    }
 
     func replacing(fileName replacementFileName: String, text replacementText: String) -> ImportedDocument {
         ImportedDocument(
@@ -17,14 +44,16 @@ struct ImportedDocument: Sendable {
             text: replacementText,
             originalCharacterCount: originalCharacterCount,
             visibleCharacterCount: replacementText.count,
-            wasTruncated: wasTruncated
+            wasTruncated: wasTruncated,
+            compressionMetadata: compressionMetadata,
+            securityScanText: securityScanText
         )
     }
 }
 
 enum DocumentReader {
-    private static let maxCharacters = 90_000
     private static let registry = DocumentExtractionRegistry.standard
+    private static let compressor = DocumentEvidenceCompressor()
 
     static func importDocument(from url: URL) throws -> ImportedDocument {
         try importDocument(from: url, platform: .current)
@@ -40,23 +69,18 @@ enum DocumentReader {
             throw ImportError.emptyDocument(url.lastPathComponent)
         }
 
-        let wasTruncated = extracted.count > maxCharacters
-        let visibleText: String
-
-        if wasTruncated {
-            visibleText = String(extracted.prefix(maxCharacters)) + "\n\n[Input truncated before sending to the model.]"
-        } else {
-            visibleText = extracted
-        }
+        let compressed = compressor.compress(extracted)
 
         return ImportedDocument(
             url: url,
             fileName: url.lastPathComponent,
             documentType: extraction.documentType,
-            text: visibleText,
+            text: compressed.text,
             originalCharacterCount: extracted.count,
-            visibleCharacterCount: visibleText.count,
-            wasTruncated: wasTruncated
+            visibleCharacterCount: compressed.text.count,
+            wasTruncated: compressed.metadata.wasCompressed,
+            compressionMetadata: compressed.metadata,
+            securityScanText: extracted
         )
     }
 }

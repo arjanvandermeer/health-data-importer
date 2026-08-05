@@ -171,8 +171,13 @@ enum PromptCatalog {
         sentCharacters: \(document.visibleCharacterCount)
         wasTruncated: \(document.wasTruncated)
 
+        COMPRESSION METADATA
+        \(document.compressionMetadata.promptSummary)
+
         TASK
         Return the required JSON object for this document.
+        When evidenceStructure is EVIDENCE_SECTION records, scan every retained section. Treat the
+        wrappers as app-generated provenance, preserve source order, and do not infer omitted text.
 
         SOURCE MEASUREMENT LINES
         Every clinical or laboratory measurement in these exact lines must become an observation.
