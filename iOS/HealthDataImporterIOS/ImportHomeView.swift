@@ -1,3 +1,4 @@
+import HealthDataImporterCore
 import SwiftUI
 import UniformTypeIdentifiers
 
