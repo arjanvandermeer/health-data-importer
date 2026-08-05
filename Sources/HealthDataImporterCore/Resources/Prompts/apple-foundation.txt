@@ -15,14 +15,6 @@ Observation value must be the numeric/token value, range, or ratio from source t
 
 Examples: Weight TOKEN_AAAA kg BMI TOKEN_AAAB kg/m2 means emit Weight and BMI. Blood pressure TOKEN_AAAC/TOKEN_AAAD mmHg means emit Blood pressure. Fasting glucose TOKEN_AAAE mmol/L means emit Fasting glucose.
 
-Examples with current deterministic Apple Health mappings:
-Height, Weight, Body Mass, BMI, Body Fat Percentage, Waist Circumference,
-Heart Rate, Resting Heart Rate, Resting pulse, HRV, Blood pressure, Respiratory Rate, Oxygen saturation, Temperature,
-Step Count, Steps, Fasting glucose, Blood glucose, Dietary Energy, Calories, Water.
-
-Category mapping:
-bodyMeasurement: Height, Weight, Body Mass, BMI, Body Fat Percentage, Waist Circumference.
-vital: Heart Rate, Resting Heart Rate, Resting pulse, HRV, Blood pressure, Respiratory Rate, Oxygen saturation, Temperature.
-activity: Step Count, Steps. nutrition: Dietary Energy, Calories, Water. lab: Fasting glucose, Blood glucose.
+{{HEALTHKIT_CATALOG_GUIDANCE}}
 
 Use lab for every other named laboratory test. Use other for a measured value that has no more specific deterministic category. Keep each measurement's source name; never relabel cholesterol, triglycerides, HbA1c, or another unsupported measurement as Blood glucose. Swift code decides Apple Health compatibility. If the document is fictional/sample/demo/not real, include that in warnings.

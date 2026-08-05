@@ -174,17 +174,11 @@ enum AppleFoundationObservationCandidateExtractor {
         }
 
         if let mapping = catalog.mapping(for: rawLabel) {
-            let mappedCategory = category(for: mapping.healthKitIdentifier)
-                ?? AppleFoundationObservationCategoryResolver.category(for: rawLabel)
             return (
                 rawLabel,
-                mappedCategory ?? sectionCategory ?? "other",
-                mappedCategory != nil
+                mapping.appleHealthCategory,
+                true
             )
-        }
-
-        if let resolvedCategory = AppleFoundationObservationCategoryResolver.category(for: rawLabel) {
-            return (rawLabel, resolvedCategory, true)
         }
 
         return (
@@ -213,35 +207,6 @@ enum AppleFoundationObservationCandidateExtractor {
 
         let wordCount = rawLabel.split(whereSeparator: { $0.isWhitespace }).count
         return sectionScope.category != nil || (unit != nil && wordCount <= 5)
-    }
-
-    private static func category(for healthKitIdentifier: String) -> String? {
-        switch healthKitIdentifier {
-        case "HKQuantityTypeIdentifier.height",
-             "HKQuantityTypeIdentifier.bodyMass",
-             "HKQuantityTypeIdentifier.bodyMassIndex",
-             "HKQuantityTypeIdentifier.bodyFatPercentage",
-             "HKQuantityTypeIdentifier.waistCircumference":
-            return "bodyMeasurement"
-        case "HKQuantityTypeIdentifier.heartRate",
-             "HKQuantityTypeIdentifier.restingHeartRate",
-             "HKQuantityTypeIdentifier.heartRateVariabilitySDNN",
-             "HKQuantityTypeIdentifier.bloodPressureSystolic",
-             "HKQuantityTypeIdentifier.bloodPressureDiastolic",
-             "HKQuantityTypeIdentifier.respiratoryRate",
-             "HKQuantityTypeIdentifier.oxygenSaturation",
-             "HKQuantityTypeIdentifier.bodyTemperature":
-            return "vital"
-        case "HKQuantityTypeIdentifier.stepCount":
-            return "activity"
-        case "HKQuantityTypeIdentifier.dietaryEnergyConsumed",
-             "HKQuantityTypeIdentifier.dietaryWater":
-            return "nutrition"
-        case "HKQuantityTypeIdentifier.bloodGlucose":
-            return "lab"
-        default:
-            return nil
-        }
     }
 
     private static func categoryForSectionHeading(_ value: String) -> String? {

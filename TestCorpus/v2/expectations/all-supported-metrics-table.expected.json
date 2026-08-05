@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "documentID": "all-supported-metrics-table",
-  "revision": 1,
-  "changeID": "v2-all-supported-metrics-table-r1",
+  "revision": 2,
+  "changeID": "v2-all-supported-metrics-table-r2",
   "observations": [
     {"name":"Height","value":"175","unit":"cm","sourceEvidence":"Height | 175 cm","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.height","canonicalValue":175,"canonicalUnit":"cm"},
     {"name":"Body weight","value":"70","unit":"kg","sourceEvidence":"Body weight | 70 kg","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bodyMass","canonicalValue":70,"canonicalUnit":"kg"},
@@ -12,6 +12,7 @@
     {"name":"Heart rate","value":"72","unit":"bpm","sourceEvidence":"Heart rate | 72 bpm","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.heartRate","canonicalValue":72,"canonicalUnit":"count/min"},
     {"name":"Resting heart rate","value":"58","unit":"bpm","sourceEvidence":"Resting heart rate | 58 bpm","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.restingHeartRate","canonicalValue":58,"canonicalUnit":"count/min"},
     {"name":"Heart rate variability SDNN","value":"42","unit":"ms","sourceEvidence":"Heart rate variability SDNN | 42 ms","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.heartRateVariabilitySDNN","canonicalValue":42,"canonicalUnit":"ms"},
+    {"name":"Blood pressure","value":"122/78","unit":"mmHg","sourceEvidence":"Blood pressure | 122/78 mmHg","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKCorrelationTypeIdentifier.bloodPressure","canonicalValue":null,"canonicalUnit":"mmHg"},
     {"name":"Systolic blood pressure","value":"122","unit":"mmHg","sourceEvidence":"Systolic blood pressure | 122 mmHg","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bloodPressureSystolic","canonicalValue":122,"canonicalUnit":"mmHg"},
     {"name":"Diastolic blood pressure","value":"78","unit":"mmHg","sourceEvidence":"Diastolic blood pressure | 78 mmHg","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.bloodPressureDiastolic","canonicalValue":78,"canonicalUnit":"mmHg"},
     {"name":"Respiratory rate","value":"16","unit":"breaths/min","sourceEvidence":"Respiratory rate | 16 breaths/min","sourceOccurrence":1,"expectedDecision":"accept","healthKitKey":"HKQuantityTypeIdentifier.respiratoryRate","canonicalValue":16,"canonicalUnit":"count/min"},

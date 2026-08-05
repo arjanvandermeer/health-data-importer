@@ -185,7 +185,7 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
             throw LLMClientError.emptyCompletion
         }
 
-        return OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+        return try OpenRouterExtractionPostprocessor.sanitize(content, document: document)
     }
 
     private func isTokenLimitFinishReason(_ value: String) -> Bool {
@@ -212,7 +212,8 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
 }
 
 enum OpenRouterExtractionPostprocessor {
-    static func sanitize(_ content: String, document: ImportedDocument) -> String {
+    static func sanitize(_ content: String, document: ImportedDocument) throws -> String {
+        let catalog = try HealthKitMetricCatalog.load()
         let cleaned = JSONResultFormatter.cleanedJSONCandidate(content)
         let repaired = JSONRepair.repairCommonModelJSONIssues(cleaned)
         guard let data = repaired.data(using: .utf8),
@@ -223,12 +224,13 @@ enum OpenRouterExtractionPostprocessor {
         var observations = (root["observations"] as? [[String: Any]] ?? []).filter(hasConcreteValue)
         restoreSemanticTokenNames(in: &observations, documentText: document.text)
         separateUnitsFromValues(in: &observations)
-        if let bmiEvidence = bmiObservation(in: document.text) {
+        applyCatalogCategories(in: &observations, catalog: catalog)
+        if let bmiEvidence = bmiObservation(in: document.text, catalog: catalog) {
             if let index = observations.firstIndex(where: isBMIObservation) {
                 observations[index]["value"] = bmiEvidence["value"]
                 observations[index]["unit"] = bmiEvidence["unit"]
                 observations[index]["sourceText"] = bmiEvidence["sourceText"]
-                observations[index]["appleHealthCategory"] = "bodyMeasurement"
+                observations[index]["appleHealthCategory"] = bmiEvidence["appleHealthCategory"]
             } else {
                 observations.append(bmiEvidence)
             }
@@ -300,6 +302,19 @@ enum OpenRouterExtractionPostprocessor {
         }
     }
 
+    private static func applyCatalogCategories(
+        in observations: inout [[String: Any]],
+        catalog: HealthKitMetricCatalog
+    ) {
+        for index in observations.indices {
+            guard let name = observations[index]["name"] as? String,
+                  let category = catalog.category(for: name) else {
+                continue
+            }
+            observations[index]["appleHealthCategory"] = category
+        }
+    }
+
     private static func hasConcreteValue(_ observation: [String: Any]) -> Bool {
         guard let value = observation["value"] as? String else {
             return false
@@ -316,7 +331,14 @@ enum OpenRouterExtractionPostprocessor {
         return normalize(name) == "bmi" || normalize(name) == "body mass index"
     }
 
-    private static func bmiObservation(in documentText: String) -> [String: Any]? {
+    private static func bmiObservation(
+        in documentText: String,
+        catalog: HealthKitMetricCatalog
+    ) -> [String: Any]? {
+        guard let mapping = catalog.mapping(for: "BMI") else {
+            return nil
+        }
+
         for line in documentText.components(separatedBy: .newlines) {
             guard line.range(of: "BMI", options: [.caseInsensitive, .diacriticInsensitive]) != nil,
                   let match = line.range(
@@ -334,7 +356,7 @@ enum OpenRouterExtractionPostprocessor {
             }
 
             return [
-                "appleHealthCategory": "bodyMeasurement",
+                "appleHealthCategory": mapping.appleHealthCategory,
                 "name": "BMI",
                 "value": fields[1],
                 "unit": fields[2],
@@ -358,7 +380,24 @@ enum OpenRouterExtractionPostprocessor {
 }
 
 enum Prompt {
-    static let system = """
+    static let catalogGuidancePlaceholder = "{{HEALTHKIT_CATALOG_GUIDANCE}}"
+
+    static func system(catalog: HealthKitMetricCatalog) -> String {
+        renderCatalogGuidance(in: systemTemplate, catalog: catalog)
+    }
+
+    static func renderCatalogGuidance(in prompt: String, catalog: HealthKitMetricCatalog) -> String {
+        if prompt.contains(catalogGuidancePlaceholder) {
+            return prompt.replacingOccurrences(
+                of: catalogGuidancePlaceholder,
+                with: catalog.promptGuidance
+            )
+        }
+
+        return prompt + "\n\n" + catalog.promptGuidance
+    }
+
+    private static let systemTemplate = """
     You are a deterministic medical document extraction engine.
 
     Output contract:
@@ -413,28 +452,7 @@ enum Prompt {
     - Do not split a single lab row into multiple observations.
     - Keep the measurement's source name. Never relabel an unsupported measurement as a supported one; for example, do not call cholesterol, triglycerides, or HbA1c "Blood glucose".
 
-    Examples of observations with current deterministic Apple Health mappings:
-    - Height
-    - Weight
-    - Body Mass
-    - BMI
-    - Body Fat Percentage
-    - Waist Circumference
-    - Heart Rate
-    - Resting Heart Rate
-    - Resting pulse
-    - HRV
-    - Blood pressure
-    - Respiratory Rate
-    - Oxygen saturation
-    - Temperature
-    - Step Count
-    - Steps
-    - Fasting glucose
-    - Blood glucose
-    - Dietary Energy
-    - Calories
-    - Water
+    \(catalogGuidancePlaceholder)
 
     Other source-backed measurements must still be emitted. Swift code may classify them as unsupported until a deterministic Apple Health mapping is added.
 
@@ -450,16 +468,6 @@ enum Prompt {
     - "symptom"
     - "clinicalContext"
     - "other"
-
-    Deterministic appleHealthCategory mapping:
-    - Use "bodyMeasurement" for: Height, Weight, Body Mass, BMI, Body Fat Percentage, Waist Circumference.
-    - Use "vital" for: Heart Rate, Resting Heart Rate, Resting pulse, HRV, Blood pressure, Respiratory Rate, Oxygen saturation, Temperature.
-    - Use "activity" for: Step Count, Steps.
-    - Use "nutrition" for: Dietary Energy, Calories, Water.
-    - Use "lab" for: Fasting glucose, Blood glucose.
-    - Use "lab" for any other named laboratory test.
-    - Use "other" for a source-backed measurement that does not fit another deterministic category.
-    - Do not choose a category from clinical interpretation. Choose only from the observation name mapping above.
 
     Required JSON schema:
     {

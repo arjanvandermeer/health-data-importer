@@ -106,19 +106,25 @@ enum HealthKitValidator {
         let unit = stringValue(observation["unit"])
         let value = stringValue(observation["value"])
         let date = observationDate(from: observation, fallbackDate: fallbackDate)
-        let category = stringValue(observation["appleHealthCategory"])
         var reasons: [String] = []
 
         guard let name, !name.isEmpty else {
             return rejected(index: index, observation: observation, reason: "Missing observation name.")
         }
 
-        if let bloodPressure = validateBloodPressure(index: index, observation: observation, name: name, fallbackDate: fallbackDate) {
-            return bloodPressure
-        }
-
         guard let mapping = catalog.mapping(for: name) else {
             return unsupported(index: index, observation: observation, reason: "No deterministic Apple Health mapping for '\(name)'.")
+        }
+
+        if case let .bloodPressure(systolic, diastolic) = mapping.valueDefinition {
+            return validateBloodPressure(
+                index: index,
+                observation: observation,
+                mapping: mapping,
+                systolic: systolic,
+                diastolic: diastolic,
+                fallbackDate: fallbackDate
+            )
         }
 
         guard let value, let numericValue = numericPrefix(from: value) else {
@@ -158,7 +164,7 @@ enum HealthKitValidator {
             value: value,
             unit: unit,
             date: date,
-            appleHealthCategory: category,
+            appleHealthCategory: mapping.appleHealthCategory,
             decision: decision,
             appleHealthKey: mapping.healthKitIdentifier,
             canonicalValue: canonicalValue,
@@ -170,21 +176,15 @@ enum HealthKitValidator {
     private static func validateBloodPressure(
         index: Int,
         observation: [String: Any],
-        name: String,
+        mapping: HealthKitMetricMapping,
+        systolic: HealthKitMetricComponent,
+        diastolic: HealthKitMetricComponent,
         fallbackDate: String?
-    ) -> ObservationValidation? {
-        let normalizedName = name.lowercased()
-            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard ["blood pressure", "bp"].contains(normalizedName) else {
-            return nil
-        }
-
+    ) -> ObservationValidation {
+        let name = stringValue(observation["name"])
         let value = stringValue(observation["value"])
         let unit = stringValue(observation["unit"])
         let date = observationDate(from: observation, fallbackDate: fallbackDate)
-        let category = stringValue(observation["appleHealthCategory"])
         var reasons: [String] = []
 
         guard let value,
@@ -193,16 +193,24 @@ enum HealthKitValidator {
             return rejected(index: index, observation: observation, reason: "Blood pressure must be expressed as systolic/diastolic, for example 122/78.")
         }
 
-        guard let unit, unit.lowercased().replacingOccurrences(of: " ", with: "") == "mmhg" else {
-            return rejected(index: index, observation: observation, reason: "Blood pressure requires unit mmHg.")
+        guard let unit, mapping.supports(unit: unit) else {
+            return rejected(
+                index: index,
+                observation: observation,
+                reason: "Blood pressure requires unit \(mapping.canonicalUnit)."
+            )
         }
 
-        if components.systolic < 50 || components.systolic > 260 {
-            reasons.append("Systolic blood pressure \(format(components.systolic)) mmHg is outside plausible range 50...260 mmHg.")
+        if components.systolic < systolic.minimum || components.systolic > systolic.maximum {
+            reasons.append(
+                "Systolic blood pressure \(format(components.systolic)) \(mapping.canonicalUnit) is outside plausible range \(format(systolic.minimum))...\(format(systolic.maximum)) \(mapping.canonicalUnit)."
+            )
         }
 
-        if components.diastolic < 30 || components.diastolic > 160 {
-            reasons.append("Diastolic blood pressure \(format(components.diastolic)) mmHg is outside plausible range 30...160 mmHg.")
+        if components.diastolic < diastolic.minimum || components.diastolic > diastolic.maximum {
+            reasons.append(
+                "Diastolic blood pressure \(format(components.diastolic)) \(mapping.canonicalUnit) is outside plausible range \(format(diastolic.minimum))...\(format(diastolic.maximum)) \(mapping.canonicalUnit)."
+            )
         }
 
         if components.diastolic >= components.systolic {
@@ -215,7 +223,9 @@ enum HealthKitValidator {
 
         let decision: ValidationDecision = reasons.isEmpty ? .accept : .reject
         if decision == .accept {
-            reasons.append("Mapped to HKCorrelationTypeIdentifier.bloodPressure with components HKQuantityTypeIdentifier.bloodPressureSystolic=\(format(components.systolic)) mmHg and HKQuantityTypeIdentifier.bloodPressureDiastolic=\(format(components.diastolic)) mmHg.")
+            reasons.append(
+                "Mapped to \(mapping.healthKitIdentifier) with components \(systolic.healthKitIdentifier)=\(format(components.systolic)) \(mapping.canonicalUnit) and \(diastolic.healthKitIdentifier)=\(format(components.diastolic)) \(mapping.canonicalUnit)."
+            )
         }
 
         return ObservationValidation(
@@ -224,11 +234,11 @@ enum HealthKitValidator {
             value: value,
             unit: unit,
             date: date,
-            appleHealthCategory: category,
+            appleHealthCategory: mapping.appleHealthCategory,
             decision: decision,
-            appleHealthKey: "HKCorrelationTypeIdentifier.bloodPressure",
+            appleHealthKey: mapping.healthKitIdentifier,
             canonicalValue: nil,
-            canonicalUnit: "mmHg",
+            canonicalUnit: mapping.canonicalUnit,
             reasons: reasons
         )
     }
@@ -358,117 +368,6 @@ enum JSONRepair {
             .replacingOccurrences(of: #":\s*NaN([,}\]])"#, with: ": null$1", options: .regularExpression)
             .replacingOccurrences(of: #":\s*Infinity([,}\]])"#, with: ": null$1", options: .regularExpression)
             .replacingOccurrences(of: #":\s*-Infinity([,}\]])"#, with: ": null$1", options: .regularExpression)
-    }
-}
-
-struct HealthKitMetricCatalog {
-    private let mappings: [HealthKitMetricMapping]
-
-    static func load() throws -> HealthKitMetricCatalog {
-        guard let url = ResourceBundle.current.url(forResource: "healthkit-metrics", withExtension: "json") else {
-            throw ValidationError.missingMappingResource
-        }
-
-        let data = try Data(contentsOf: url)
-        let mappings: [HealthKitMetricMapping]
-
-        do {
-            mappings = try JSONDecoder().decode([HealthKitMetricMapping].self, from: data)
-        } catch {
-            throw ValidationError.invalidMappingResource("healthkit-metrics.json", error.localizedDescription)
-        }
-
-        return HealthKitMetricCatalog(mappings: mappings)
-    }
-
-    func mapping(for name: String) -> HealthKitMetricMapping? {
-        let normalizedName = Self.normalize(name)
-        return mappings.first { mapping in
-            mapping.normalizedAliases.contains(normalizedName)
-        }
-    }
-
-    private static func normalize(_ value: String) -> String {
-        value.lowercased()
-            .replacingOccurrences(of: #"[^a-z0-9%]+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-}
-
-struct HealthKitMetricMapping {
-    let displayName: String
-    let healthKitIdentifier: String
-    let aliases: [String]
-    let canonicalUnit: String
-    let minimum: Double
-    let maximum: Double
-    let units: [HealthKitUnitConversion]
-
-    var supportedUnits: [String] {
-        units.map(\.unit).sorted()
-    }
-
-    var normalizedAliases: Set<String> {
-        Set(aliases.map(Self.normalize))
-    }
-
-    func convert(_ value: Double, from unit: String) -> Double? {
-        let normalizedUnits = Self.normalizedInputUnits(unit, for: displayName)
-        guard let conversion = units.first(where: { normalizedUnits.contains(Self.normalizeUnit($0.unit)) }) else {
-            return nil
-        }
-
-        return value * conversion.multiplier + conversion.offset
-    }
-
-    private static func normalize(_ value: String) -> String {
-        value.lowercased()
-            .replacingOccurrences(of: #"[^a-z0-9%]+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func normalizeUnit(_ value: String) -> String {
-        value.lowercased()
-            .replacingOccurrences(of: " ", with: "")
-            .replacingOccurrences(of: "·", with: "")
-            .replacingOccurrences(of: "_", with: "")
-            .replacingOccurrences(of: "²", with: "2")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func normalizedInputUnits(_ value: String, for displayName: String) -> Set<String> {
-        var values = Set([normalizeUnit(value)])
-
-        if displayName == "Body Mass Index" {
-            values.insert(
-                normalizeUnit(value)
-                    .replacingOccurrences(of: "[redacted]", with: "2")
-                    .replacingOccurrences(of: "redacted", with: "2")
-            )
-        }
-
-        return values
-    }
-}
-
-extension HealthKitMetricMapping: Decodable {}
-
-struct HealthKitUnitConversion: Decodable {
-    let unit: String
-    let multiplier: Double
-    let offset: Double
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        unit = try container.decode(String.self, forKey: .unit)
-        multiplier = try container.decodeIfPresent(Double.self, forKey: .multiplier) ?? 1
-        offset = try container.decodeIfPresent(Double.self, forKey: .offset) ?? 0
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case unit
-        case multiplier
-        case offset
     }
 }
 

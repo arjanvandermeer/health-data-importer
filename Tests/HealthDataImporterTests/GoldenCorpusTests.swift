@@ -120,6 +120,22 @@ struct GoldenCorpusTests {
         let catalog = try loadCatalogEntries()
         let observations: [[String: Any]] = catalog.flatMap { mapping in
             let unit = mapping.units.map(\.unit).first { !$0.isEmpty } ?? "count"
+            if mapping.valueKind == "bloodPressure",
+               let systolic = mapping.components.first(where: { $0.role == "systolic" }),
+               let diastolic = mapping.components.first(where: { $0.role == "diastolic" }) {
+                return [
+                    (systolic.minimum, diastolic.minimum),
+                    (systolic.maximum, diastolic.maximum)
+                ].map { values in
+                    [
+                        "name": mapping.aliases[0],
+                        "value": "\(values.0)/\(values.1)",
+                        "unit": unit,
+                        "date": "2026-07-09",
+                        "sourceText": "\(mapping.aliases[0]): \(values.0)/\(values.1) \(unit)"
+                    ]
+                }
+            }
             return [mapping.minimum, mapping.maximum].map { value in
                 [
                     "name": mapping.aliases[0],
@@ -297,9 +313,38 @@ private struct CatalogEntry: Decodable {
     let minimum: Double
     let maximum: Double
     let units: [UnitEntry]
+    let valueKind: String?
+    let components: [ComponentEntry]
 
     struct UnitEntry: Decodable {
         let unit: String
+    }
+
+    struct ComponentEntry: Decodable {
+        let role: String
+        let minimum: Double
+        let maximum: Double
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        healthKitIdentifier = try container.decode(String.self, forKey: .healthKitIdentifier)
+        aliases = try container.decode([String].self, forKey: .aliases)
+        minimum = try container.decode(Double.self, forKey: .minimum)
+        maximum = try container.decode(Double.self, forKey: .maximum)
+        units = try container.decode([UnitEntry].self, forKey: .units)
+        valueKind = try container.decodeIfPresent(String.self, forKey: .valueKind)
+        components = try container.decodeIfPresent([ComponentEntry].self, forKey: .components) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case aliases
+        case components
+        case healthKitIdentifier
+        case maximum
+        case minimum
+        case units
+        case valueKind
     }
 }
 

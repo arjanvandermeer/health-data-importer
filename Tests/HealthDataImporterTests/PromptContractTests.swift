@@ -2,21 +2,32 @@ import Foundation
 import Testing
 @testable import HealthDataImporterCore
 
-@Test func promptKeepsExtractionSeparateFromValidation() {
-    #expect(Prompt.system.contains("Extract only. Do not validate"))
-    #expect(Prompt.system.contains("Swift code validates them later"))
-    #expect(Prompt.system.contains("including values that do not currently have an Apple Health mapping"))
-    #expect(Prompt.system.contains("Never relabel an unsupported measurement as a supported one"))
+@Test func promptKeepsExtractionSeparateFromValidation() throws {
+    let prompt = Prompt.system(catalog: try HealthKitMetricCatalog.load())
+
+    #expect(prompt.contains("Extract only. Do not validate"))
+    #expect(prompt.contains("Swift code validates them later"))
+    #expect(prompt.contains("including values that do not currently have an Apple Health mapping"))
+    #expect(prompt.contains("Never relabel an unsupported measurement as a supported one"))
 }
 
-@Test func promptDefinesDeterministicObservationCategories() {
-    #expect(Prompt.system.contains(#"Use "bodyMeasurement" for: Height, Weight, Body Mass, BMI, Body Fat Percentage, Waist Circumference."#))
-    #expect(Prompt.system.contains(#"Use "vital" for: Heart Rate, Resting Heart Rate, Resting pulse, HRV, Blood pressure, Respiratory Rate, Oxygen saturation, Temperature."#))
-    #expect(Prompt.system.contains(#"Use "activity" for: Step Count, Steps."#))
-    #expect(Prompt.system.contains(#"Use "nutrition" for: Dietary Energy, Calories, Water."#))
-    #expect(Prompt.system.contains(#"Use "lab" for: Fasting glucose, Blood glucose."#))
-    #expect(Prompt.system.contains(#"Use "lab" for any other named laboratory test."#))
-    #expect(Prompt.system.contains("Do not choose a category from clinical interpretation"))
+@Test func promptDefinesDeterministicObservationCategoriesFromCatalog() throws {
+    let catalog = try HealthKitMetricCatalog.load()
+    let prompt = Prompt.system(catalog: catalog)
+
+    for mapping in catalog.mappings {
+        for name in mapping.promptNames {
+            #expect(prompt.contains(name), "Generated prompt omitted \(name).")
+        }
+    }
+    #expect(prompt.contains(#"Use "bodyMeasurement" for: Height, Weight, Body Mass, BMI, Body Fat Percentage, Waist Circumference."#))
+    #expect(prompt.contains(#"Use "vital" for: Heart Rate, Resting Heart Rate, Resting pulse, HRV, Blood pressure, Systolic blood pressure, Diastolic blood pressure, Respiratory Rate, Oxygen saturation, Temperature."#))
+    #expect(prompt.contains(#"Use "activity" for: Step Count, Steps."#))
+    #expect(prompt.contains(#"Use "nutrition" for: Dietary Energy, Calories, Water."#))
+    #expect(prompt.contains(#"Use "lab" for: Fasting glucose, Blood glucose."#))
+    #expect(prompt.contains(#"Use "lab" for any other named laboratory test."#))
+    #expect(prompt.contains("Do not choose a category from clinical interpretation"))
+    #expect(!prompt.contains(Prompt.catalogGuidancePlaceholder))
 }
 
 @Test func requestUsesDeterministicStrictTokenCopyingParameters() throws {
@@ -93,6 +104,8 @@ import Testing
     #expect(prompt.contains("Never invent a fallback date such as 2000-01-01."))
     #expect(prompt.contains("Use ISO calendar dates as YYYY-MM-DD"))
     #expect(prompt.contains("Swift code performs deterministic validation after extraction."))
+    #expect(prompt.contains("generated from healthkit-metrics.json"))
+    #expect(!prompt.contains(Prompt.catalogGuidancePlaceholder))
     #expect(!prompt.contains("Return exactly one minified JSON object"))
     #expect(!prompt.contains("Required JSON schema:"))
 }
@@ -113,7 +126,9 @@ import Testing
 
     let resolved = try PromptResolver.resolve(for: configuration)
 
-    #expect(resolved.content == "custom test prompt")
+    #expect(resolved.content.hasPrefix("custom test prompt\n\n"))
+    #expect(resolved.content.contains("generated from healthkit-metrics.json"))
+    #expect(!resolved.content.contains(Prompt.catalogGuidancePlaceholder))
     #expect(resolved.source == .explicitFile(url.path))
 }
 
@@ -271,8 +286,12 @@ import Testing
         visibleCharacterCount: 13,
         wasTruncated: false
     )
+    let expectedPrompt = Prompt.renderCatalogGuidance(
+        in: "exact provider instructions",
+        catalog: try HealthKitMetricCatalog.load()
+    )
     let client = LLMClient(providerOverride: PromptAssertingModelProvider(
-        expectedPrompt: "exact provider instructions"
+        expectedPrompt: expectedPrompt
     ))
 
     let result = try await client.extractValidatedAppleHealthDataResult(
@@ -354,7 +373,7 @@ import Testing
     }
     """
 
-    let sanitized = OpenRouterExtractionPostprocessor.sanitize(raw, document: document)
+    let sanitized = try OpenRouterExtractionPostprocessor.sanitize(raw, document: document)
     let data = try #require(sanitized.data(using: .utf8))
     let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let observations = try #require(root["observations"] as? [[String: Any]])
@@ -380,7 +399,7 @@ import Testing
     {"observations":[{"appleHealthCategory":"bodyMeasurement","name":"Hemoglobin A1c","value":"TOKEN_AAAA","unit":"mmol/mol","sourceText":"TOKEN_HEMOGLOBIN_A_ONE_C TOKEN_AAAA mmol/mol < TOKEN_AAAB"}]}
     """
 
-    let sanitized = OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+    let sanitized = try OpenRouterExtractionPostprocessor.sanitize(content, document: document)
     let data = try #require(sanitized.data(using: .utf8))
     let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let observations = try #require(root["observations"] as? [[String: Any]])
@@ -410,7 +429,7 @@ import Testing
     ]}
     """
 
-    let sanitized = OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+    let sanitized = try OpenRouterExtractionPostprocessor.sanitize(content, document: document)
     let data = try #require(sanitized.data(using: .utf8))
     let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let observations = try #require(root["observations"] as? [[String: Any]])
@@ -438,7 +457,7 @@ import Testing
     ]}
     """
 
-    let sanitized = OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+    let sanitized = try OpenRouterExtractionPostprocessor.sanitize(content, document: document)
     let data = try #require(sanitized.data(using: .utf8))
     let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let observations = try #require(root["observations"] as? [[String: Any]])
@@ -467,7 +486,7 @@ import Testing
     ]}
     """
 
-    let sanitized = OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+    let sanitized = try OpenRouterExtractionPostprocessor.sanitize(content, document: document)
     let data = try #require(sanitized.data(using: .utf8))
     let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let observations = try #require(root["observations"] as? [[String: Any]])
@@ -493,7 +512,7 @@ import Testing
     {"observations":[{"appleHealthCategory":"lab","name":"eGFR","value":"TOKEN_AAAA mL/min/TOKEN_AAABmTOKEN_AAAC","unit":"mL/min/TOKEN_AAABmTOKEN_AAAC","sourceText":"\(sourceText)"}]}
     """
 
-    let sanitized = OpenRouterExtractionPostprocessor.sanitize(content, document: document)
+    let sanitized = try OpenRouterExtractionPostprocessor.sanitize(content, document: document)
     let data = try #require(sanitized.data(using: .utf8))
     let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let observations = try #require(root["observations"] as? [[String: Any]])

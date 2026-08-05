@@ -10,6 +10,14 @@
       "explanation": "Separates complete-catalog expected truth from the source document and independently recorded candidate response."
     },
     {
+      "id": "v2-all-supported-metrics-table-r2",
+      "documentID": "all-supported-metrics-table",
+      "revision": 2,
+      "date": "2026-08-05",
+      "expectationSHA256": "6e48087deed8c22f1af19e229ba5320bf0796adee1d841a7b46045fce5c0771f",
+      "explanation": "Adds the combined blood-pressure correlation now represented by the canonical HealthKit catalog, including exact ratio evidence and its correlation key."
+    },
+    {
       "id": "v2-locale-scientific-unicode-duplicates-r1",
       "documentID": "locale-scientific-unicode-duplicates",
       "revision": 1,

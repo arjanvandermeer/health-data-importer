@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "documentID": "all-supported-metrics-table",
-  "sourceSHA256": "adb7d94e9d389d3cd266afd80d11298d8c56a00a75382ab1524fa843c5ce5620",
+  "sourceSHA256": "008f672d3a013aec28a7a191e16f156ddca9595cc0d37d5f29ae209066e42354",
   "producer": {
     "kind": "recorded-offline-candidate",
     "name": "curated-synthetic-extraction",
@@ -18,6 +18,7 @@
       {"name":"Heart rate","value":"72","unit":"bpm","date":"2026-07-05","sourceText":"Heart rate | 72 bpm"},
       {"name":"Resting heart rate","value":"58","unit":"bpm","date":"2026-07-05","sourceText":"Resting heart rate | 58 bpm"},
       {"name":"Heart rate variability SDNN","value":"42","unit":"ms","date":"2026-07-05","sourceText":"Heart rate variability SDNN | 42 ms"},
+      {"name":"Blood pressure","value":"122/78","unit":"mmHg","date":"2026-07-05","sourceText":"Blood pressure | 122/78 mmHg"},
       {"name":"Systolic blood pressure","value":"122","unit":"mmHg","date":"2026-07-05","sourceText":"Systolic blood pressure | 122 mmHg"},
       {"name":"Diastolic blood pressure","value":"78","unit":"mmHg","date":"2026-07-05","sourceText":"Diastolic blood pressure | 78 mmHg"},
       {"name":"Respiratory rate","value":"16","unit":"breaths/min","date":"2026-07-05","sourceText":"Respiratory rate | 16 breaths/min"},
