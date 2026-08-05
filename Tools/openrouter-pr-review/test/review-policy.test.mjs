@@ -522,8 +522,9 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
   assert.match(review, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.match(
     review,
-    /OPENROUTER_API_KEY: \$\{\{ secrets\.OPENROUTER_GITHUBPR_APIKEY_NOFILTERING \}\}/
+    /OPENROUTER_REVIEW_API_KEY: \$\{\{ secrets\.OPENROUTER_GITHUBPR_APIKEY_NOFILTERING \}\}/
   );
+  assert.doesNotMatch(review, /OPENROUTER_API_KEY:.*OPENROUTER_GITHUBPR_APIKEY_NOFILTERING/);
   assert.doesNotMatch(review, /secrets\.OPENROUTER_GITHUBPR_APIKEY \}\}/);
   assert.doesNotMatch(review, /ref: \$\{\{ needs\.prepare\.outputs\.head_sha \}\}/);
   assert.doesNotMatch(workflow, /merge pull request|gh pr merge|git push/i);
@@ -535,6 +536,10 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
   assert.match(runner, /changedLineRanges: diff\.changedLineRanges/);
   assert.match(runner, /shouldRetryCitationReview\(policy\)/);
   assert.match(runner, /citationCorrection:/);
+  assert.match(
+    runner,
+    /environment\.OPENROUTER_REVIEW_API_KEY \|\| environment\.OPENROUTER_API_KEY \|\| null/
+  );
 });
 
 test("quality gate supports a trusted script validating a separate candidate checkout", async () => {

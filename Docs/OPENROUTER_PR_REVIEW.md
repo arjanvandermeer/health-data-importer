@@ -21,7 +21,12 @@ maintainer or separate merge automation remains responsible for merging.
    **Allow GitHub Actions to create and approve pull requests**. Keep the
    repository's default `GITHUB_TOKEN` permission read-only; the workflow grants
    narrowly scoped permissions per job.
-3. Add an Actions repository secret named `OPENROUTER_GITHUBPR_APIKEY`.
+3. Add these Actions repository secrets:
+   - `OPENROUTER_GITHUBPR_APIKEY`: the normal, filtered key used by default
+     GitHub OpenRouter jobs such as the live-model canary.
+   - `OPENROUTER_GITHUBPR_APIKEY_NOFILTERING`: a dedicated key used only by
+     the automated PR-review model call, whose code diffs can legitimately
+     contain prompt-injection test strings.
 4. Optionally add these Actions repository variables:
 
 | Variable | Default | Purpose |
@@ -34,9 +39,9 @@ maintainer or separate merge automation remains responsible for merging.
 providers, retention, or allowed models, configure those policies in the
 OpenRouter account or replace the variable with a specific model slug.
 
-The API key should be dedicated to this workflow, constrained by OpenRouter
-limits where possible, and rotated if exposed. Never put it in a repository
-file, workflow variable, pull request, issue, or Actions log.
+Both API keys should be dedicated to GitHub Actions, constrained by OpenRouter
+limits where possible, and rotated if exposed. Never put either key in a
+repository file, workflow variable, pull request, issue, or Actions log.
 
 ## How it works
 
@@ -83,9 +88,10 @@ immune to manipulation. Branch protection, human review for sensitive changes,
 least-privilege permissions, and the deterministic quality gate remain
 necessary.
 
-The OpenRouter secret is available only to the trusted review job. It is never
-provided to code checked out from a pull request. Third-party Actions are pinned
-to immutable commit SHAs.
+The no-filtering OpenRouter secret is available only to the trusted review job.
+It is never provided to code checked out from a pull request or to the live
+canary. The normal key is used by the live canary, which checks out only the
+default branch. Third-party Actions are pinned to immutable commit SHAs.
 
 ## Operation
 

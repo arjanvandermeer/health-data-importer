@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - name: Run repeated live extraction canary
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_GITHUBPR_APIKEY }}
           LLM_PROVIDER: openrouter
           LIVE_OPENROUTER_REGRESSION_TESTS: "1"
           LIVE_OPENROUTER_RUNS: ${{ inputs.runs || '5' }}

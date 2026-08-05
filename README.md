@@ -247,6 +247,11 @@ require a locally running Codex agent and it never merges or edits PR branches.
 The reviewer requires evidence for linked acceptance criteria and prior findings;
 provider, check, or evidence failures produce a neutral `REVIEW_BLOCKED` comment
 instead of a false approval, rejection, or failed review job.
+GitHub's ordinary OpenRouter jobs use the filtered
+`OPENROUTER_GITHUBPR_APIKEY` Actions secret. Only the automated review model call
+uses the dedicated `OPENROUTER_GITHUBPR_APIKEY_NOFILTERING` secret; neither name
+changes the platform-local `OPENROUTER_API_KEY` used by the CLI or Cloudflare
+Worker.
 See [`Docs/OPENROUTER_PR_REVIEW.md`](Docs/OPENROUTER_PR_REVIEW.md) for repository
 settings, secrets, model routing, trust boundaries, and privacy limitations.
 
