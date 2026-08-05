@@ -30,7 +30,7 @@ It prints the extraction to stdout. It does not write to Apple Health.
 
 ### Stored original files
 
-Successful imports retain the original file in the app's iCloud Drive container. Each entry records the original file name, extracted document date (when found), upload date, and a SHA-256 digest of the archived bytes. Retrieval verifies that digest before copying; a changed or corrupt original is rejected instead of being exported.
+Successful imports retain the original file in the app's iCloud Drive container. Each entry records the original file name, extracted document date (when found), upload date, and a SHA-256 digest of the archived bytes. Direct file lookup verifies the archived file before returning its URL. Retrieval copies into a temporary file, verifies those exact exported bytes, and only then moves the file to its destination; changed or corrupt content is rejected and the temporary copy is removed.
 
 Archiving is best-effort: extraction output is still shown if iCloud is unavailable or storage fails, with a separate warning explaining that the original was not retained. Corrupt or partially synced metadata is reported without hiding valid stored files.
 

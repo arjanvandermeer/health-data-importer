@@ -89,18 +89,26 @@ public enum ImportArchiveCoordinator {
     }
 }
 
-public struct ImportedFileStore {
+public struct ImportedFileStore: @unchecked Sendable {
     public static let iCloudContainerIdentifier = "iCloud.com.arjanvandermeer.health-data-importer"
 
     private let rootURL: URL
     private let fileManager: FileManager
     private let metadataWriter: (Data, URL) throws -> Void
+    private let fileCopier: (URL, URL) throws -> Void
     private let operationLock: NSLock
 
     public init(rootURL: URL? = nil, fileManager: FileManager = .default) throws {
-        try self.init(rootURL: rootURL, fileManager: fileManager) { data, url in
-            try data.write(to: url, options: .atomic)
-        }
+        try self.init(
+            rootURL: rootURL,
+            fileManager: fileManager,
+            metadataWriter: { data, url in
+                try data.write(to: url, options: .atomic)
+            },
+            fileCopier: { source, destination in
+                try fileManager.copyItem(at: source, to: destination)
+            }
+        )
     }
 
     init(
@@ -108,38 +116,54 @@ public struct ImportedFileStore {
         fileManager: FileManager = .default,
         metadataWriter: @escaping (Data, URL) throws -> Void
     ) throws {
+        try self.init(
+            rootURL: rootURL,
+            fileManager: fileManager,
+            metadataWriter: metadataWriter,
+            fileCopier: { source, destination in
+                try fileManager.copyItem(at: source, to: destination)
+            }
+        )
+    }
+
+    init(
+        rootURL: URL? = nil,
+        fileManager: FileManager = .default,
+        metadataWriter: @escaping (Data, URL) throws -> Void,
+        fileCopier: @escaping (URL, URL) throws -> Void
+    ) throws {
         self.fileManager = fileManager
         self.rootURL = try rootURL ?? Self.defaultRootURL(fileManager: fileManager)
         self.metadataWriter = metadataWriter
+        self.fileCopier = fileCopier
         self.operationLock = NSLock()
         try fileManager.createDirectory(at: self.rootURL, withIntermediateDirectories: true)
     }
 
     public func store(fileAt sourceURL: URL, documentDate: String?, uploadedAt: Date = Date()) throws -> StoredImportedFile {
-        operationLock.lock()
-        defer { operationLock.unlock() }
+        try withOperationLock {
+            let id = UUID()
+            let safeName = Self.sanitizedFileName(sourceURL.lastPathComponent)
+            let storedFileName = "\(id.uuidString)-\(safeName)"
+            let destination = try containedFileURL(named: storedFileName, within: rootURL)
 
-        let id = UUID()
-        let safeName = Self.sanitizedFileName(sourceURL.lastPathComponent)
-        let storedFileName = "\(id.uuidString)-\(safeName)"
-        let destination = try containedFileURL(named: storedFileName, within: rootURL)
-
-        do {
-            try fileManager.copyItem(at: sourceURL, to: destination)
-            let record = StoredImportedFile(
-                id: id,
-                fileName: sourceURL.lastPathComponent,
-                documentDate: documentDate,
-                uploadedAt: uploadedAt,
-                storedFileName: storedFileName,
-                contentSHA256: try digest(at: destination)
-            )
-            try writeMetadata(record)
-            return record
-        } catch {
-            try? fileManager.removeItem(at: destination)
-            try? fileManager.removeItem(at: metadataURL(for: id))
-            throw error
+            do {
+                try fileCopier(sourceURL, destination)
+                let record = StoredImportedFile(
+                    id: id,
+                    fileName: sourceURL.lastPathComponent,
+                    documentDate: documentDate,
+                    uploadedAt: uploadedAt,
+                    storedFileName: storedFileName,
+                    contentSHA256: try digest(at: destination)
+                )
+                try writeMetadata(record)
+                return record
+            } catch {
+                try? fileManager.removeItem(at: destination)
+                try? fileManager.removeItem(at: metadataURL(for: id))
+                throw error
+            }
         }
     }
 
@@ -148,6 +172,12 @@ public struct ImportedFileStore {
     }
 
     public func scan() throws -> ImportedFileListing {
+        try withOperationLock {
+            try scanWithoutLock()
+        }
+    }
+
+    private func scanWithoutLock() throws -> ImportedFileListing {
         let urls = try fileManager.contentsOfDirectory(
             at: rootURL,
             includingPropertiesForKeys: nil,
@@ -196,45 +226,59 @@ public struct ImportedFileStore {
     }
 
     public func fileURL(for id: UUID) throws -> URL {
-        let record = try record(for: id)
-        let url = try containedFileURL(named: record.storedFileName, within: rootURL)
-        guard fileManager.fileExists(atPath: url.path) else {
-            throw ImportedFileStoreError.fileMissing(record.fileName)
+        try withOperationLock {
+            let record = try record(for: id)
+            let url = try containedFileURL(named: record.storedFileName, within: rootURL)
+            guard fileManager.fileExists(atPath: url.path) else {
+                throw ImportedFileStoreError.fileMissing(record.fileName)
+            }
+            try verifyDigest(of: record, at: url)
+            return url
         }
-        return url
     }
 
     @discardableResult
     public func retrieve(id: UUID, to destinationURL: URL) throws -> URL {
-        operationLock.lock()
-        defer { operationLock.unlock() }
+        try withOperationLock {
+            let record = try record(for: id)
+            let finalURL = destinationURL.hasDirectoryPath
+                ? try containedFileURL(named: record.fileName, within: destinationURL)
+                : destinationURL
+            guard !fileManager.fileExists(atPath: finalURL.path) else {
+                throw ImportedFileStoreError.destinationExists(finalURL.path)
+            }
+            let storedURL = try containedFileURL(named: record.storedFileName, within: rootURL)
+            guard fileManager.fileExists(atPath: storedURL.path) else {
+                throw ImportedFileStoreError.fileMissing(record.fileName)
+            }
 
-        let record = try record(for: id)
-        let finalURL = destinationURL.hasDirectoryPath
-            ? try containedFileURL(named: record.fileName, within: destinationURL)
-            : destinationURL
-        guard !fileManager.fileExists(atPath: finalURL.path) else {
-            throw ImportedFileStoreError.destinationExists(finalURL.path)
+            let temporaryURL = try containedFileURL(
+                named: ".health-data-importer-\(UUID().uuidString).partial",
+                within: finalURL.deletingLastPathComponent()
+            )
+            defer { try? fileManager.removeItem(at: temporaryURL) }
+            try fileCopier(storedURL, temporaryURL)
+            try verifyDigest(of: record, at: temporaryURL)
+            try fileManager.moveItem(at: temporaryURL, to: finalURL)
+            return finalURL
         }
-        let storedURL = try containedFileURL(named: record.storedFileName, within: rootURL)
-        guard fileManager.fileExists(atPath: storedURL.path) else {
-            throw ImportedFileStoreError.fileMissing(record.fileName)
-        }
-        try verifyDigest(of: record, at: storedURL)
-        try fileManager.copyItem(at: storedURL, to: finalURL)
-        return finalURL
     }
 
     public func delete(id: UUID) throws {
+        try withOperationLock {
+            let record = try record(for: id)
+            let fileURL = try containedFileURL(named: record.storedFileName, within: rootURL)
+            if fileManager.fileExists(atPath: fileURL.path) {
+                try fileManager.removeItem(at: fileURL)
+            }
+            try fileManager.removeItem(at: metadataURL(for: id))
+        }
+    }
+
+    private func withOperationLock<T>(_ operation: () throws -> T) rethrows -> T {
         operationLock.lock()
         defer { operationLock.unlock() }
-
-        let record = try record(for: id)
-        let fileURL = try containedFileURL(named: record.storedFileName, within: rootURL)
-        if fileManager.fileExists(atPath: fileURL.path) {
-            try fileManager.removeItem(at: fileURL)
-        }
-        try fileManager.removeItem(at: metadataURL(for: id))
+        return try operation()
     }
 
     private func record(for id: UUID) throws -> StoredImportedFile {
@@ -382,7 +426,7 @@ public enum ImportedFileStoreError: LocalizedError, Equatable {
 private extension JSONEncoder {
     static var importedFileStore: JSONEncoder {
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        encoder.dateEncodingStrategy = .secondsSince1970
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return encoder
     }
@@ -391,7 +435,27 @@ private extension JSONEncoder {
 private extension JSONDecoder {
     static var importedFileStore: JSONDecoder {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            if let seconds = try? container.decode(Double.self) {
+                return Date(timeIntervalSince1970: seconds)
+            }
+
+            let value = try container.decode(String.self)
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = formatter.date(from: value) {
+                return date
+            }
+            formatter.formatOptions = [.withInternetDateTime]
+            guard let date = formatter.date(from: value) else {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Expected epoch seconds or an ISO-8601 date."
+                )
+            }
+            return date
+        }
         return decoder
     }
 }

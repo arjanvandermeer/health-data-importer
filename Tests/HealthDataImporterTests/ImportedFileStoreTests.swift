@@ -14,7 +14,7 @@ struct ImportedFileStoreTests {
         try contents.write(to: input)
         let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
         let store = try ImportedFileStore(rootURL: archive)
-        let uploadDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let uploadDate = Date(timeIntervalSince1970: 1_700_000_000.123_456)
 
         let stored = try store.store(fileAt: input, documentDate: "2024-03-18", uploadedAt: uploadDate)
         #expect(try store.list() == [stored])
@@ -121,9 +121,133 @@ struct ImportedFileStoreTests {
         try Data("tampered bytes".utf8).write(to: archive.appendingPathComponent(stored.storedFileName))
 
         #expect(throws: ImportedFileStoreError.contentDigestMismatch(stored.fileName)) {
+            try store.fileURL(for: stored.id)
+        }
+        #expect(throws: ImportedFileStoreError.contentDigestMismatch(stored.fileName)) {
             try store.retrieve(id: stored.id, to: temporaryRoot.appendingPathComponent("retrieved.pdf"))
         }
         #expect(!FileManager.default.fileExists(atPath: temporaryRoot.appendingPathComponent("retrieved.pdf").path))
+    }
+
+    @Test func retrievalVerifiesExportedBytesAfterTheArchivedSourceChanges() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let input = temporaryRoot.appendingPathComponent("source.pdf")
+        try Data("original bytes".utf8).write(to: input)
+        let fileManager = FileManager.default
+        let store = try ImportedFileStore(
+            rootURL: archive,
+            fileManager: fileManager,
+            metadataWriter: { data, url in
+                try data.write(to: url, options: .atomic)
+            },
+            fileCopier: { source, destination in
+                if source.deletingLastPathComponent().standardizedFileURL == archive.standardizedFileURL {
+                    try Data("changed during export".utf8).write(to: source)
+                }
+                try fileManager.copyItem(at: source, to: destination)
+            }
+        )
+        let stored = try store.store(fileAt: input, documentDate: nil)
+        let output = temporaryRoot.appendingPathComponent("retrieved.pdf")
+
+        #expect(throws: ImportedFileStoreError.contentDigestMismatch(stored.fileName)) {
+            try store.retrieve(id: stored.id, to: output)
+        }
+        #expect(!fileManager.fileExists(atPath: output.path))
+        let leftovers = try fileManager.contentsOfDirectory(atPath: temporaryRoot.path)
+        #expect(!leftovers.contains { $0.hasSuffix(".partial") })
+    }
+
+    @Test func concurrentStoresAndDeletesRemainConsistent() async throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let store = try ImportedFileStore(rootURL: archive)
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000.654_321)
+        var recordsToDelete: [StoredImportedFile] = []
+        var sourcesToStore: [URL] = []
+
+        for index in 0..<8 {
+            let existingSource = temporaryRoot.appendingPathComponent("existing-\(index).pdf")
+            try Data("existing \(index)".utf8).write(to: existingSource)
+            recordsToDelete.append(try store.store(fileAt: existingSource, documentDate: nil))
+
+            let newSource = temporaryRoot.appendingPathComponent("new-\(index).pdf")
+            try Data("new \(index)".utf8).write(to: newSource)
+            sourcesToStore.append(newSource)
+        }
+
+        let newlyStored = try await withThrowingTaskGroup(of: StoredImportedFile?.self) { group in
+            for record in recordsToDelete {
+                group.addTask {
+                    try store.delete(id: record.id)
+                    return nil
+                }
+            }
+            for source in sourcesToStore {
+                group.addTask {
+                    try store.store(
+                        fileAt: source,
+                        documentDate: "2024-03-18",
+                        uploadedAt: timestamp
+                    )
+                }
+            }
+
+            var records: [StoredImportedFile] = []
+            for try await record in group {
+                if let record {
+                    records.append(record)
+                }
+            }
+            return records
+        }
+
+        let listing = try store.scan()
+        #expect(listing.issues.isEmpty)
+        #expect(Set(listing.files) == Set(newlyStored))
+        #expect(Set(listing.files.map(\.fileName)) == Set(sourcesToStore.map(\.lastPathComponent)))
+    }
+
+    @Test func rejectsCrossPlatformUnsafeSourceFileNames() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let input = temporaryRoot.appendingPathComponent("unsafe\\name.pdf")
+        try Data("original".utf8).write(to: input)
+        let store = try ImportedFileStore(
+            rootURL: temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        )
+
+        do {
+            _ = try store.store(fileAt: input, documentDate: nil)
+            Issue.record("Expected an unsafe cross-platform filename to be rejected.")
+        } catch let error as ImportedFileStoreError {
+            guard case .unsafePath = error else {
+                Issue.record("Unexpected archive error: \(error.localizedDescription)")
+                return
+            }
+        }
+        #expect(try store.list().isEmpty)
+    }
+
+    @Test func everyArchiveErrorHasAUserFacingDescription() {
+        let errors: [ImportedFileStoreError] = [
+            .contentDigestMismatch("report.pdf"),
+            .destinationExists("/tmp/report.pdf"),
+            .fileMissing("report.pdf"),
+            .iCloudUnavailable,
+            .invalidMetadata("bad.metadata.json"),
+            .metadataIDMismatch(expected: "expected", actual: "actual"),
+            .notFound("missing-id"),
+            .unsafeMetadata("unsafe.metadata.json"),
+            .unsafePath("../report.pdf"),
+        ]
+
+        for error in errors {
+            #expect(error.errorDescription?.isEmpty == false)
+        }
     }
 
     @Test func rejectsEscapingStoredFileNameBeforeDeletingAnything() throws {
