@@ -1,5 +1,11 @@
 # Corpus expectation changes
 
+## v2-all-supported-metrics-table-r2 - 2026-08-05
+
+- Added a combined `Blood pressure` ratio observation with exact source evidence.
+- Recorded `HKCorrelationTypeIdentifier.bloodPressure` as expected truth now that the correlation is a first-class catalog entry.
+- Regenerated source, expectation, and independently recorded candidate hashes without changing prior metric expectations.
+
 ## v2 - 2026-08-04
 
 - `v2-all-supported-metrics-table-r1`: separates complete-catalog expected

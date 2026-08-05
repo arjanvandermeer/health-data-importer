@@ -11,11 +11,11 @@
       "sourceFile": "documents/all-supported-metrics-table.txt",
       "expectationFile": "expectations/all-supported-metrics-table.expected.json",
       "candidateFile": "candidates/all-supported-metrics-table.candidate.json",
-      "sourceSHA256": "adb7d94e9d389d3cd266afd80d11298d8c56a00a75382ab1524fa843c5ce5620",
-      "expectationSHA256": "34b61e483df4e6800c589262b7139c41420bc71ddaac06374b7e0f2abb6c5923",
-      "candidateSHA256": "93c6126b50089863d0cfb2c46482ba4db0e0505938cc6e09ef8df5495cb41710",
-      "expectationRevision": 1,
-      "expectationChangeID": "v2-all-supported-metrics-table-r1"
+      "sourceSHA256": "008f672d3a013aec28a7a191e16f156ddca9595cc0d37d5f29ae209066e42354",
+      "expectationSHA256": "6e48087deed8c22f1af19e229ba5320bf0796adee1d841a7b46045fce5c0771f",
+      "candidateSHA256": "30de6b4475977cb59207ad9e01e9e14cd70e792a7c5417944c1d6daa86205994",
+      "expectationRevision": 2,
+      "expectationChangeID": "v2-all-supported-metrics-table-r2"
     },
     {
       "id": "locale-scientific-unicode-duplicates",

@@ -197,6 +197,7 @@ import Testing
     #expect(output.validation.summary.accepted == 1)
     #expect(output.validation.observations[0].appleHealthKey == "HKQuantityTypeIdentifier.bodyMassIndex")
     #expect(output.validation.observations[0].canonicalValue == 23.4)
+    #expect(output.validation.observations[0].appleHealthCategory == "bodyMeasurement")
 }
 
 @Test func acceptsBMISuperscriptExponentUnit() throws {

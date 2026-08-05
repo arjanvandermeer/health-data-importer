@@ -1,8 +1,10 @@
 [
   {
     "displayName": "Height",
+    "appleHealthCategory": "bodyMeasurement",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.height",
     "aliases": ["height", "stature"],
+    "promptNames": ["Height"],
     "canonicalUnit": "cm",
     "minimum": 30,
     "maximum": 260,
@@ -23,8 +25,10 @@
   },
   {
     "displayName": "Body Mass",
+    "appleHealthCategory": "bodyMeasurement",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.bodyMass",
     "aliases": ["weight", "body weight", "body mass", "mass"],
+    "promptNames": ["Weight", "Body Mass"],
     "canonicalUnit": "kg",
     "minimum": 1,
     "maximum": 350,
@@ -42,8 +46,10 @@
   },
   {
     "displayName": "Body Mass Index",
+    "appleHealthCategory": "bodyMeasurement",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.bodyMassIndex",
     "aliases": ["bmi", "body mass index"],
+    "promptNames": ["BMI"],
     "canonicalUnit": "count",
     "minimum": 8,
     "maximum": 80,
@@ -56,8 +62,10 @@
   },
   {
     "displayName": "Body Fat Percentage",
+    "appleHealthCategory": "bodyMeasurement",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.bodyFatPercentage",
     "aliases": ["body fat", "body fat percentage", "fat percentage"],
+    "promptNames": ["Body Fat Percentage"],
     "canonicalUnit": "%",
     "minimum": 1,
     "maximum": 75,
@@ -69,8 +77,10 @@
   },
   {
     "displayName": "Waist Circumference",
+    "appleHealthCategory": "bodyMeasurement",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.waistCircumference",
     "aliases": ["waist", "waist circumference"],
+    "promptNames": ["Waist Circumference"],
     "canonicalUnit": "cm",
     "minimum": 30,
     "maximum": 250,
@@ -84,8 +94,10 @@
   },
   {
     "displayName": "Heart Rate",
+    "appleHealthCategory": "vital",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.heartRate",
     "aliases": ["heart rate", "pulse", "hr"],
+    "promptNames": ["Heart Rate"],
     "canonicalUnit": "count/min",
     "minimum": 20,
     "maximum": 240,
@@ -98,8 +110,10 @@
   },
   {
     "displayName": "Resting Heart Rate",
+    "appleHealthCategory": "vital",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.restingHeartRate",
     "aliases": ["resting heart rate", "resting pulse", "resting hr"],
+    "promptNames": ["Resting Heart Rate", "Resting pulse"],
     "canonicalUnit": "count/min",
     "minimum": 20,
     "maximum": 180,
@@ -112,8 +126,10 @@
   },
   {
     "displayName": "Heart Rate Variability SDNN",
+    "appleHealthCategory": "vital",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.heartRateVariabilitySDNN",
     "aliases": ["hrv", "heart rate variability", "sdnn", "heart rate variability sdnn"],
+    "promptNames": ["HRV"],
     "canonicalUnit": "ms",
     "minimum": 1,
     "maximum": 500,
@@ -124,9 +140,39 @@
     ]
   },
   {
+    "displayName": "Blood Pressure",
+    "appleHealthCategory": "vital",
+    "healthKitIdentifier": "HKCorrelationTypeIdentifier.bloodPressure",
+    "aliases": ["blood pressure", "bp"],
+    "promptNames": ["Blood pressure"],
+    "canonicalUnit": "mmHg",
+    "minimum": 30,
+    "maximum": 260,
+    "valueKind": "bloodPressure",
+    "components": [
+      {
+        "role": "systolic",
+        "healthKitIdentifier": "HKQuantityTypeIdentifier.bloodPressureSystolic",
+        "minimum": 50,
+        "maximum": 260
+      },
+      {
+        "role": "diastolic",
+        "healthKitIdentifier": "HKQuantityTypeIdentifier.bloodPressureDiastolic",
+        "minimum": 30,
+        "maximum": 160
+      }
+    ],
+    "units": [
+      {"unit": "mmHg"}
+    ]
+  },
+  {
     "displayName": "Systolic Blood Pressure",
+    "appleHealthCategory": "vital",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.bloodPressureSystolic",
     "aliases": ["systolic blood pressure", "blood pressure systolic", "systolic bp", "sbp"],
+    "promptNames": ["Systolic blood pressure"],
     "canonicalUnit": "mmHg",
     "minimum": 50,
     "maximum": 260,
@@ -136,8 +182,10 @@
   },
   {
     "displayName": "Diastolic Blood Pressure",
+    "appleHealthCategory": "vital",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.bloodPressureDiastolic",
     "aliases": ["diastolic blood pressure", "blood pressure diastolic", "diastolic bp", "dbp"],
+    "promptNames": ["Diastolic blood pressure"],
     "canonicalUnit": "mmHg",
     "minimum": 30,
     "maximum": 160,
@@ -147,8 +195,10 @@
   },
   {
     "displayName": "Respiratory Rate",
+    "appleHealthCategory": "vital",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.respiratoryRate",
     "aliases": ["respiratory rate", "breathing rate", "respiration rate"],
+    "promptNames": ["Respiratory Rate"],
     "canonicalUnit": "count/min",
     "minimum": 5,
     "maximum": 60,
@@ -160,8 +210,10 @@
   },
   {
     "displayName": "Oxygen Saturation",
+    "appleHealthCategory": "vital",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.oxygenSaturation",
     "aliases": ["oxygen saturation", "spo2", "o2 saturation"],
+    "promptNames": ["Oxygen saturation"],
     "canonicalUnit": "%",
     "minimum": 50,
     "maximum": 100,
@@ -172,8 +224,10 @@
   },
   {
     "displayName": "Body Temperature",
+    "appleHealthCategory": "vital",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.bodyTemperature",
     "aliases": ["temperature", "body temperature", "temp"],
+    "promptNames": ["Temperature"],
     "canonicalUnit": "degC",
     "minimum": 30,
     "maximum": 45,
@@ -186,8 +240,10 @@
   },
   {
     "displayName": "Step Count",
+    "appleHealthCategory": "activity",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.stepCount",
     "aliases": ["steps", "step count"],
+    "promptNames": ["Step Count", "Steps"],
     "canonicalUnit": "count",
     "minimum": 0,
     "maximum": 100000,
@@ -199,8 +255,10 @@
   },
   {
     "displayName": "Blood Glucose",
+    "appleHealthCategory": "lab",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.bloodGlucose",
     "aliases": ["glucose", "blood glucose", "blood sugar", "fasting glucose"],
+    "promptNames": ["Fasting glucose", "Blood glucose"],
     "canonicalUnit": "mg/dL",
     "minimum": 20,
     "maximum": 600,
@@ -211,8 +269,10 @@
   },
   {
     "displayName": "Dietary Energy Consumed",
+    "appleHealthCategory": "nutrition",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.dietaryEnergyConsumed",
     "aliases": ["calories", "energy consumed", "dietary energy", "calorie intake"],
+    "promptNames": ["Dietary Energy", "Calories"],
     "canonicalUnit": "kcal",
     "minimum": 0,
     "maximum": 20000,
@@ -226,8 +286,10 @@
   },
   {
     "displayName": "Dietary Water",
+    "appleHealthCategory": "nutrition",
     "healthKitIdentifier": "HKQuantityTypeIdentifier.dietaryWater",
     "aliases": ["water", "dietary water", "water intake"],
+    "promptNames": ["Water"],
     "canonicalUnit": "L",
     "minimum": 0,
     "maximum": 20,

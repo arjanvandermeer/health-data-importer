@@ -342,7 +342,8 @@ enum AppleFoundationSourceEvidenceResolver {
         documentText: String
     ) -> AppleFoundationObservation {
         var repaired = observation
-        repaired.appleHealthCategory = AppleFoundationObservationCategoryResolver.category(for: repaired.name)
+        let catalog = try? HealthKitMetricCatalog.load()
+        repaired.appleHealthCategory = catalog?.category(for: repaired.name)
             ?? laboratoryCategory(for: evidence, in: documentText)
             ?? repaired.appleHealthCategory
         if let semanticMatch = (try? DigitBearingTermRegistry.loadBundled())?
@@ -415,22 +416,8 @@ enum AppleFoundationSourceEvidenceResolver {
             return true
         }
 
-        switch normalizedUnit {
-        case "count":
-            return ["count", "step", "steps", "time", "times"].contains { normalizedSource.contains($0) }
-        case "bpm", "beatsperminute":
-            return ["bpm", "beatsperminute", "beatsmin"].contains { normalizedSource.contains($0) }
-        case "degc", "c", "celsius":
-            return ["degc", "celsius"].contains { normalizedSource.contains($0) }
-                || isolatedUnit("c", appearsIn: sourceText)
-        case "degf", "f", "fahrenheit":
-            return ["degf", "fahrenheit"].contains { normalizedSource.contains($0) }
-                || isolatedUnit("f", appearsIn: sourceText)
-        case "percent":
-            return sourceText.contains("%") || normalizedSource.contains("percent")
-        default:
-            return false
-        }
+        return (try? HealthKitMetricCatalog.load())?
+            .sourceContainsEquivalentUnit(unit, in: sourceText) == true
     }
 
     static func containsObservationEvidence(_ line: String) -> Bool {
@@ -561,83 +548,14 @@ enum AppleFoundationSourceEvidenceResolver {
     }
 
     fileprivate static func observationAliases(for name: String) -> [String] {
-        switch AppleFoundationExtractionPostprocessor.normalizeText(name) {
-        case "height":
-            return ["height"]
-        case "weight", "body mass":
-            return ["weight", "body mass"]
-        case "bmi":
-            return ["bmi", "body mass index"]
-        case "body fat percentage":
-            return ["body fat", "body fat percentage"]
-        case "waist circumference":
-            return ["waist", "waist circumference"]
-        case "heart rate":
-            return ["heart rate", "hr"]
-        case "resting heart rate", "resting pulse":
-            return ["resting heart rate", "resting pulse", "pulse"]
-        case "hrv":
-            return ["hrv", "heart rate variability"]
-        case "blood pressure":
-            return ["blood pressure", "bp"]
-        case "respiratory rate":
-            return ["respiratory rate", "respiration"]
-        case "oxygen saturation":
-            return ["oxygen saturation", "spo2"]
-        case "temperature":
-            return ["temperature", "temp"]
-        case "step count", "steps":
-            return ["step count", "steps"]
-        case "fasting glucose":
-            return ["fasting glucose", "glucose"]
-        case "blood glucose":
-            return ["blood glucose", "glucose"]
-        case "dietary energy", "calories":
-            return ["dietary energy", "calories", "calorie"]
-        case "water":
-            return ["water", "hydration"]
-        default:
-            return [name]
-        }
+        (try? HealthKitMetricCatalog.load())?.aliases(for: name) ?? [name]
     }
 
     private static func unitValue(named observationName: String, in line: String) -> String? {
         let searchText = lineTail(afterAnyAliasFor: observationName, in: line) ?? line
-        let patterns: [String]
-
-        switch AppleFoundationExtractionPostprocessor.normalizeText(observationName) {
-        case "height", "waist circumference":
-            patterns = [#"\b(?:cm|centimeters?|m|meters?|in|inches|ft|feet)\b"#]
-        case "weight", "body mass":
-            patterns = [#"\b(?:kg|kilograms?|lb|lbs|pounds?|st|stone)\b"#]
-        case "bmi":
-            patterns = [#"kg\s*/\s*m(?:2|²|\^2)"#, #"\bcount\b"#]
-        case "body fat percentage", "oxygen saturation":
-            patterns = [#"%|\bpercent\b"#]
-        case "heart rate", "resting heart rate", "resting pulse":
-            patterns = [#"\b(?:bpm|beats/min|count/min|/min)\b"#]
-        case "hrv":
-            patterns = [#"\b(?:ms|milliseconds?)\b"#]
-        case "blood pressure":
-            patterns = [#"\bmmHg\b"#]
-        case "respiratory rate":
-            patterns = [#"\b(?:breaths/min|count/min|/min)\b"#]
-        case "step count", "steps":
-            patterns = [#"\b(?:steps|count)\b"#]
-        case "fasting glucose", "blood glucose":
-            patterns = [#"\b(?:mg/dL|mmol/L)\b"#]
-        case "dietary energy", "calories":
-            patterns = [#"\b(?:kcal|calories|calorie|cal|kJ)\b"#]
-        case "water":
-            patterns = [#"\b(?:mL|L|liters?|milliliters?)\b"#]
-        default:
-            patterns = []
-        }
-
-        for pattern in patterns {
-            if let range = searchText.range(of: pattern, options: [.regularExpression, .caseInsensitive]) {
-                return String(searchText[range])
-            }
+        if let catalogUnit = (try? HealthKitMetricCatalog.load())?
+            .unitValue(for: observationName, in: searchText) {
+            return catalogUnit
         }
 
         return genericUnitValue(after: quantitativeValue(named: observationName, in: line), in: searchText)
@@ -662,12 +580,6 @@ enum AppleFoundationSourceEvidenceResolver {
         return unit
     }
 
-    private static func isolatedUnit(_ unit: String, appearsIn sourceText: String) -> Bool {
-        let escaped = NSRegularExpression.escapedPattern(for: unit)
-        let pattern = #"(?i)(^|[^A-Za-z])\#(escaped)([^A-Za-z]|$)"#
-        return sourceText.range(of: pattern, options: .regularExpression) != nil
-    }
-
     private static func normalizeText(_ value: String) -> String {
         value.lowercased()
             .replacingOccurrences(of: #"[\s\u{00A0}]+"#, with: " ", options: .regularExpression)
@@ -679,27 +591,6 @@ enum AppleFoundationSourceEvidenceResolver {
             .replacingOccurrences(of: "²", with: "2")
             .replacingOccurrences(of: #"[^a-z0-9%]+"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: "%", with: "percent")
-    }
-}
-
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-enum AppleFoundationObservationCategoryResolver {
-    static func category(for observationName: String) -> String? {
-        switch AppleFoundationExtractionPostprocessor.normalizeText(observationName) {
-        case "height", "weight", "body mass", "bmi", "body fat percentage", "waist circumference":
-            return "bodyMeasurement"
-        case "heart rate", "resting heart rate", "resting pulse", "hrv", "blood pressure",
-             "respiratory rate", "oxygen saturation", "temperature":
-            return "vital"
-        case "step count", "steps":
-            return "activity"
-        case "dietary energy", "calories", "water":
-            return "nutrition"
-        case "fasting glucose", "blood glucose":
-            return "lab"
-        default:
-            return nil
-        }
     }
 }
 

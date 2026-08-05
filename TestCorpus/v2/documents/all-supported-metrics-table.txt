@@ -9,6 +9,7 @@ Waist circumference | 82 cm
 Heart rate | 72 bpm
 Resting heart rate | 58 bpm
 Heart rate variability SDNN | 42 ms
+Blood pressure | 122/78 mmHg
 Systolic blood pressure | 122 mmHg
 Diastolic blood pressure | 78 mmHg
 Respiratory rate | 16 breaths/min
