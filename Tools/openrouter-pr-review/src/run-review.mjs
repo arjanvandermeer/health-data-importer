@@ -139,7 +139,7 @@ async function reviewPullRequest(initialPullRequest) {
       number,
       headSHA,
       reason: "OpenRouter configuration",
-      details: "OPENROUTER_API_KEY is not configured. The workflow could not request a model review.",
+      details: "OPENROUTER_REVIEW_API_KEY is not configured. The workflow could not request a model review.",
       requiredChecks: checkState.requiredChecks,
     });
     return;
@@ -394,7 +394,7 @@ function loadConfiguration(environment) {
   return {
     repository: environment.GITHUB_REPOSITORY,
     githubToken: environment.GITHUB_TOKEN,
-    openRouterAPIKey: environment.OPENROUTER_API_KEY || null,
+    openRouterAPIKey: environment.OPENROUTER_REVIEW_API_KEY || environment.OPENROUTER_API_KEY || null,
     openRouterEndpoint: environment.OPENROUTER_REVIEW_ENDPOINT || "https://openrouter.ai/api/v1/chat/completions",
     openRouterModel: environment.OPENROUTER_REVIEW_MODEL || "openrouter/auto",
     pullRequestNumber: environment.PR_NUMBER ? Number(environment.PR_NUMBER) : null,

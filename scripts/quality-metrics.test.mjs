@@ -67,7 +67,16 @@ test("workflows pin actions, fail missing live configuration, and disable the un
 
   const live = fs.readFileSync(new URL("live-model-canary.yml", workflowDirectory), "utf8");
   assert.match(live, /OPENROUTER_API_KEY is required/);
+  assert.match(
+    live,
+    /OPENROUTER_API_KEY: \$\{\{ secrets\.OPENROUTER_GITHUBPR_APIKEY \}\}/
+  );
+  assert.doesNotMatch(live, /OPENROUTER_GITHUBPR_APIKEY_NOFILTERING/);
   assert.doesNotMatch(live, /exit 0/);
+
+  const noFilteringReferences = workflows
+    .flatMap(workflow => workflow.match(/secrets\.OPENROUTER_GITHUBPR_APIKEY_NOFILTERING/g) ?? []);
+  assert.equal(noFilteringReferences.length, 1);
 
   const mutation = fs.readFileSync(new URL("mutation.yml", workflowDirectory), "utf8");
   assert.doesNotMatch(mutation, /^\s*brew\s+(?:tap|trust|install)/m);
