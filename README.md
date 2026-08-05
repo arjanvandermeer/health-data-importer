@@ -105,9 +105,28 @@ Open the real iOS app project, not `Package.swift`, when running in the simulato
 open iOS/HealthDataImporterIOS.xcodeproj
 ```
 
-Use the `HealthDataImporterIOS` scheme. Its first screen has a document picker button and, when archived imports exist, an Imported Files button. After a file is selected, it uses the shared importer engine, stores the successful original in iCloud, and shows the resulting JSON on the next screen. The Imported Files screen shows the file name, extracted document date, upload date, and controls to open/share or delete the original.
+Use the `HealthDataImporterIOS` scheme. The Xcode app target depends on the
+repository's local `HealthDataImporterCore` package product; it does not mirror
+core source files or resources in the project. SwiftPM delivers the metric
+catalog and prompts through the core resource bundle, so adding a core file or
+package resource requires no Xcode project edit. Its first screen has a
+document picker button and, when archived imports exist, an Imported Files
+button. After a file is selected, it uses the shared importer engine, stores
+the successful original in iCloud, and shows the resulting JSON on the next
+screen. The Imported Files screen shows the file name, extracted document
+date, upload date, and controls to open/share or delete the original.
 
-For local simulator runs, endpoint configuration is read from ignored local env files. Keep OpenRouter keys out of the app and use the Cloudflare Worker proxy in `Backend/openrouter-worker`.
+For local simulator runs, an app-target build phase reads the ignored root
+`.env` and then `AppEnv.local`, with `AppEnv.local` taking precedence. It writes
+an `AppEnv.local` app resource containing only `LLM_PROVIDER`,
+`OPENROUTER_ENDPOINT`, `OPENROUTER_MODEL`, and
+`OPENROUTER_PROXY_AUTH_TOKEN`. It never copies `OPENROUTER_API_KEY`. A clean
+checkout without either local file still builds and uses normal defaults. The
+build phase runs every time, so rebuilding the app picks up local configuration
+changes without changing the Xcode project. Keep OpenRouter keys out of the app
+and use the Cloudflare Worker proxy in `Backend/openrouter-worker`; the static
+proxy token remains extractable from a distributed app, as noted in the Worker
+security guidance below.
 
 PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
 

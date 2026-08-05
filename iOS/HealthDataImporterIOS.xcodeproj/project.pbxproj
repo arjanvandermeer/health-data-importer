@@ -9,55 +9,14 @@
 /* Begin PBXBuildFile section */
 		100000000000000000000001 /* HealthDataImporterIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000001 /* HealthDataImporterIOSApp.swift */; };
 		100000000000000000000002 /* ImportHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* ImportHomeView.swift */; };
-		100000000000000000000003 /* DocumentDateInferrer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000003 /* DocumentDateInferrer.swift */; };
-		100000000000000000000004 /* DocumentReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000004 /* DocumentReader.swift */; };
-		100000000000000000000005 /* DocumentTokenizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000005 /* DocumentTokenizer.swift */; };
-		100000000000000000000006 /* EnvLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000006 /* EnvLoader.swift */; };
-		100000000000000000000007 /* HealthDataImporterEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000007 /* HealthDataImporterEngine.swift */; };
-		100000000000000000000008 /* HealthKitValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000008 /* HealthKitValidation.swift */; };
-		100000000000000000000009 /* JSONResultFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000009 /* JSONResultFormatter.swift */; };
-		10000000000000000000000A /* LLMClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000A /* LLMClient.swift */; };
-		10000000000000000000000B /* LocalDateJSONRewriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000B /* LocalDateJSONRewriter.swift */; };
-		10000000000000000000000C /* PatientIdentityValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000C /* PatientIdentityValidation.swift */; };
-		10000000000000000000000D /* PromptInjectionValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000D /* PromptInjectionValidator.swift */; };
-		10000000000000000000000E /* ResourceBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000E /* ResourceBundle.swift */; };
-		10000000000000000000000F /* healthkit-metrics.json in Resources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000F /* healthkit-metrics.json */; };
-		100000000000000000000010 /* name-aliases.json in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000010 /* name-aliases.json */; };
-		100000000000000000000012 /* ImportedFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* ImportedFileStore.swift */; };
-		100000000000000000000014 /* PromptResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000014 /* PromptResolver.swift */; };
-		100000000000000000000015 /* apple-foundation.txt in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* apple-foundation.txt */; };
-		100000000000000000000016 /* AppleFoundationModelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* AppleFoundationModelProvider.swift */; };
-		100000000000000000000017 /* HealthDataImportPipeline+Live.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* HealthDataImportPipeline+Live.swift */; };
-		100000000000000000000018 /* ActiveUserIdentityProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000018 /* ActiveUserIdentityProvider.swift */; };
-		100000000000000000000019 /* DocumentExtractors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000019 /* DocumentExtractors.swift */; };
+		100000000000000000000019 /* HealthDataImporterCore in Frameworks */ = {isa = PBXBuildFile; productRef = B00000000000000000000001 /* HealthDataImporterCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		200000000000000000000001 /* HealthDataImporterIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthDataImporterIOSApp.swift; sourceTree = "<group>"; };
 		200000000000000000000002 /* ImportHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportHomeView.swift; sourceTree = "<group>"; };
-		200000000000000000000003 /* DocumentDateInferrer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DocumentDateInferrer.swift; path = ../Sources/HealthDataImporterCore/DocumentDateInferrer.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000004 /* DocumentReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DocumentReader.swift; path = ../Sources/HealthDataImporterCore/DocumentReader.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000005 /* DocumentTokenizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DocumentTokenizer.swift; path = ../Sources/HealthDataImporterCore/DocumentTokenizer.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000006 /* EnvLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EnvLoader.swift; path = ../Sources/HealthDataImporterCore/EnvLoader.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000007 /* HealthDataImporterEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HealthDataImporterEngine.swift; path = ../Sources/HealthDataImporterCore/HealthDataImporterEngine.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000008 /* HealthKitValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HealthKitValidation.swift; path = ../Sources/HealthDataImporterCore/HealthKitValidation.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000009 /* JSONResultFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = JSONResultFormatter.swift; path = ../Sources/HealthDataImporterCore/JSONResultFormatter.swift; sourceTree = SOURCE_ROOT; };
-		20000000000000000000000A /* LLMClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LLMClient.swift; path = ../Sources/HealthDataImporterCore/LLMClient.swift; sourceTree = SOURCE_ROOT; };
-		20000000000000000000000B /* LocalDateJSONRewriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalDateJSONRewriter.swift; path = ../Sources/HealthDataImporterCore/LocalDateJSONRewriter.swift; sourceTree = SOURCE_ROOT; };
-		20000000000000000000000C /* PatientIdentityValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PatientIdentityValidation.swift; path = ../Sources/HealthDataImporterCore/PatientIdentityValidation.swift; sourceTree = SOURCE_ROOT; };
-		20000000000000000000000D /* PromptInjectionValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PromptInjectionValidator.swift; path = ../Sources/HealthDataImporterCore/PromptInjectionValidator.swift; sourceTree = SOURCE_ROOT; };
-		20000000000000000000000E /* ResourceBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ResourceBundle.swift; path = ../Sources/HealthDataImporterCore/ResourceBundle.swift; sourceTree = SOURCE_ROOT; };
-		20000000000000000000000F /* healthkit-metrics.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "healthkit-metrics.json"; path = "../Sources/HealthDataImporterCore/Resources/healthkit-metrics.json"; sourceTree = SOURCE_ROOT; };
-		200000000000000000000010 /* name-aliases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "name-aliases.json"; path = "../Sources/HealthDataImporterCore/Resources/name-aliases.json"; sourceTree = SOURCE_ROOT; };
 		200000000000000000000011 /* HealthDataImporterIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HealthDataImporterIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		200000000000000000000012 /* ImportedFileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ImportedFileStore.swift; path = ../Sources/HealthDataImporterCore/ImportedFileStore.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000013 /* HealthDataImporterIOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HealthDataImporterIOS.entitlements; sourceTree = "<group>"; };
-		200000000000000000000014 /* PromptResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PromptResolver.swift; path = ../Sources/HealthDataImporterCore/PromptResolver.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000015 /* apple-foundation.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "apple-foundation.txt"; path = "../Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt"; sourceTree = SOURCE_ROOT; };
-		200000000000000000000016 /* AppleFoundationModelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppleFoundationModelProvider.swift; path = ../Sources/HealthDataImporterCore/AppleFoundationModelProvider.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000017 /* HealthDataImportPipeline+Live.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HealthDataImportPipeline+Live.swift"; path = "../Sources/HealthDataImporterCore/HealthDataImportPipeline+Live.swift"; sourceTree = SOURCE_ROOT; };
-		200000000000000000000018 /* ActiveUserIdentityProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ActiveUserIdentityProvider.swift; path = ../Sources/HealthDataImporterCore/ActiveUserIdentityProvider.swift; sourceTree = SOURCE_ROOT; };
-		200000000000000000000019 /* DocumentExtractors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DocumentExtractors.swift; path = ../Sources/HealthDataImporterCore/DocumentExtractors.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -65,6 +24,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				100000000000000000000019 /* HealthDataImporterCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -75,8 +35,6 @@
 			isa = PBXGroup;
 			children = (
 				400000000000000000000002 /* HealthDataImporterIOS */,
-				400000000000000000000003 /* HealthDataImporterCore */,
-				400000000000000000000004 /* Resources */,
 				400000000000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -89,41 +47,6 @@
 				200000000000000000000013 /* HealthDataImporterIOS.entitlements */,
 			);
 			path = HealthDataImporterIOS;
-			sourceTree = "<group>";
-		};
-		400000000000000000000003 /* HealthDataImporterCore */ = {
-			isa = PBXGroup;
-			children = (
-				200000000000000000000018 /* ActiveUserIdentityProvider.swift */,
-				200000000000000000000016 /* AppleFoundationModelProvider.swift */,
-				200000000000000000000003 /* DocumentDateInferrer.swift */,
-				200000000000000000000019 /* DocumentExtractors.swift */,
-				200000000000000000000004 /* DocumentReader.swift */,
-				200000000000000000000005 /* DocumentTokenizer.swift */,
-				200000000000000000000006 /* EnvLoader.swift */,
-				200000000000000000000007 /* HealthDataImporterEngine.swift */,
-				200000000000000000000017 /* HealthDataImportPipeline+Live.swift */,
-				200000000000000000000008 /* HealthKitValidation.swift */,
-				200000000000000000000009 /* JSONResultFormatter.swift */,
-				20000000000000000000000A /* LLMClient.swift */,
-				20000000000000000000000B /* LocalDateJSONRewriter.swift */,
-				20000000000000000000000C /* PatientIdentityValidation.swift */,
-				20000000000000000000000D /* PromptInjectionValidator.swift */,
-				200000000000000000000014 /* PromptResolver.swift */,
-				20000000000000000000000E /* ResourceBundle.swift */,
-				200000000000000000000012 /* ImportedFileStore.swift */,
-			);
-			name = HealthDataImporterCore;
-			sourceTree = "<group>";
-		};
-		400000000000000000000004 /* Resources */ = {
-			isa = PBXGroup;
-			children = (
-				20000000000000000000000F /* healthkit-metrics.json */,
-				200000000000000000000010 /* name-aliases.json */,
-				200000000000000000000015 /* apple-foundation.txt */,
-			);
-			name = Resources;
 			sourceTree = "<group>";
 		};
 		400000000000000000000005 /* Products */ = {
@@ -144,12 +67,16 @@
 				600000000000000000000001 /* Sources */,
 				300000000000000000000001 /* Frameworks */,
 				600000000000000000000002 /* Resources */,
+				600000000000000000000003 /* Generate App Environment */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			name = HealthDataImporterIOS;
+			packageProductDependencies = (
+				B00000000000000000000001 /* HealthDataImporterCore */,
+			);
 			productName = HealthDataImporterIOS;
 			productReference = 200000000000000000000011 /* HealthDataImporterIOS.app */;
 			productType = "com.apple.product-type.application";
@@ -178,6 +105,9 @@
 				Base,
 			);
 			mainGroup = 400000000000000000000001;
+			packageReferences = (
+				A00000000000000000000001 /* XCLocalSwiftPackageReference ".." */,
+			);
 			productRefGroup = 400000000000000000000005 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -192,13 +122,34 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				10000000000000000000000F /* healthkit-metrics.json in Resources */,
-				100000000000000000000010 /* name-aliases.json in Resources */,
-				100000000000000000000015 /* apple-foundation.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		600000000000000000000003 /* Generate App Environment */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../scripts/generate-ios-app-env.sh",
+			);
+			name = "Generate App Environment";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AppEnv.local",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/bash \"$SRCROOT/../scripts/generate-ios-app-env.sh\" \"$SRCROOT/..\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/AppEnv.local\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		600000000000000000000001 /* Sources */ = {
@@ -207,28 +158,25 @@
 			files = (
 				100000000000000000000001 /* HealthDataImporterIOSApp.swift in Sources */,
 				100000000000000000000002 /* ImportHomeView.swift in Sources */,
-				100000000000000000000018 /* ActiveUserIdentityProvider.swift in Sources */,
-				100000000000000000000003 /* DocumentDateInferrer.swift in Sources */,
-				100000000000000000000019 /* DocumentExtractors.swift in Sources */,
-				100000000000000000000004 /* DocumentReader.swift in Sources */,
-				100000000000000000000005 /* DocumentTokenizer.swift in Sources */,
-				100000000000000000000006 /* EnvLoader.swift in Sources */,
-				100000000000000000000007 /* HealthDataImporterEngine.swift in Sources */,
-				100000000000000000000017 /* HealthDataImportPipeline+Live.swift in Sources */,
-				100000000000000000000008 /* HealthKitValidation.swift in Sources */,
-				100000000000000000000009 /* JSONResultFormatter.swift in Sources */,
-				10000000000000000000000A /* LLMClient.swift in Sources */,
-				10000000000000000000000B /* LocalDateJSONRewriter.swift in Sources */,
-				10000000000000000000000C /* PatientIdentityValidation.swift in Sources */,
-				10000000000000000000000D /* PromptInjectionValidator.swift in Sources */,
-				100000000000000000000014 /* PromptResolver.swift in Sources */,
-				10000000000000000000000E /* ResourceBundle.swift in Sources */,
-				100000000000000000000012 /* ImportedFileStore.swift in Sources */,
-				100000000000000000000016 /* AppleFoundationModelProvider.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A00000000000000000000001 /* XCLocalSwiftPackageReference ".." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "..";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B00000000000000000000001 /* HealthDataImporterCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A00000000000000000000001 /* XCLocalSwiftPackageReference ".." */;
+			productName = HealthDataImporterCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		800000000000000000000001 /* Debug */ = {
