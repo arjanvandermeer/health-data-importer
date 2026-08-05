@@ -16,17 +16,34 @@ import Testing
 
 @Test func registryRecognizesRepeatedSemanticTokensAndBuildsPromptInstructions() throws {
     let registry = try DigitBearingTermRegistry.loadBundled()
-    let text = "TOKEN_OXYGEN_SATURATION TOKEN_OXYGEN_SATURATION_AAAA TOKEN_SQUARE_METER"
+    let text = "TOKEN_OXYGEN_SATURATION TOKEN_OXYGEN_SATURATION_AAAA TOKEN_SQUARE_METER TOKEN_OXYGEN_SATURATION"
     let matches = registry.semanticMatches(in: text)
     let instructions = registry.promptInstructions(for: text)
 
     #expect(matches.map(\.token) == [
         "TOKEN_OXYGEN_SATURATION",
         "TOKEN_OXYGEN_SATURATION_AAAA",
-        "TOKEN_SQUARE_METER"
+        "TOKEN_SQUARE_METER",
+        "TOKEN_OXYGEN_SATURATION"
     ])
     #expect(instructions.contains("measurement name Oxygen saturation"))
     #expect(instructions.contains("square metre unit suffix"))
+    #expect(
+        instructions.split(separator: "\n")
+            .filter { $0.hasPrefix("- TOKEN_OXYGEN_SATURATION is") }
+            .count == 1
+    )
+}
+
+@Test func registryReturnsFirstSemanticObservation() throws {
+    let registry = try DigitBearingTermRegistry.loadBundled()
+
+    #expect(
+        registry.firstSemanticObservation(
+            in: "TOKEN_SQUARE_METER TOKEN_VITAMIN_B_TWELVE TOKEN_OXYGEN_SATURATION"
+        )?.token == "TOKEN_VITAMIN_B_TWELVE"
+    )
+    #expect(registry.firstSemanticObservation(in: "TOKEN_SQUARE_METER") == nil)
 }
 
 @Test func registryDisambiguatesSharedEvidenceByObservationName() throws {
@@ -63,6 +80,9 @@ import Testing
     #expect(throws: DigitBearingTermRegistryError.invalidAlias("CarbonDioxide")) {
         try DigitBearingTermRegistry(entries: [registryEntry(alias: "CarbonDioxide", token: "TOKEN_CARBON_DIOXIDE")])
     }
+    #expect(throws: DigitBearingTermRegistryError.missingAliases("TOKEN_CARBON_DIOXIDE")) {
+        try DigitBearingTermRegistry(entries: [registryEntry(aliases: [], token: "TOKEN_CARBON_DIOXIDE")])
+    }
     #expect(throws: DigitBearingTermRegistryError.duplicateToken("TOKEN_CARBON_DIOXIDE")) {
         try DigitBearingTermRegistry(entries: [
             valid,
@@ -77,12 +97,33 @@ import Testing
     }
 }
 
+@Test func registryErrorsHaveActionableDescriptions() {
+    let cases: [(DigitBearingTermRegistryError, String)] = [
+        (.missingResource, "Missing bundled digit-bearing clinical term registry."),
+        (.invalidResource("broken JSON"), "The digit-bearing clinical term registry is invalid: broken JSON"),
+        (.unsupportedVersion(2), "Unsupported digit-bearing clinical term registry version 2."),
+        (.invalidToken("TOKEN_2"), "Semantic token 'TOKEN_2' must contain only uppercase letters and underscores after TOKEN_."),
+        (.duplicateToken("TOKEN_DUPLICATE"), "Semantic token 'TOKEN_DUPLICATE' is duplicated."),
+        (.missingAliases("TOKEN_EMPTY"), "Semantic token 'TOKEN_EMPTY' has no source aliases."),
+        (.invalidAlias("glucose"), "Registry alias 'glucose' must contain at least one ASCII letter and digit."),
+        (.duplicateAlias("CO2"), "Registry alias 'CO2' is duplicated.")
+    ]
+
+    for (error, description) in cases {
+        #expect(error.errorDescription == description)
+    }
+}
+
 private func registryEntry(alias: String, token: String) -> DigitBearingTermRegistry.Entry {
+    registryEntry(aliases: [alias], token: token)
+}
+
+private func registryEntry(aliases: [String], token: String) -> DigitBearingTermRegistry.Entry {
     DigitBearingTermRegistry.Entry(
-        aliases: [alias],
+        aliases: aliases,
         token: token,
-        meaning: alias,
-        observationName: alias,
+        meaning: aliases.first ?? "test term",
+        observationName: aliases.first,
         category: "lab",
         modelNames: []
     )
