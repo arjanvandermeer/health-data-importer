@@ -7,14 +7,11 @@ struct ImportHomeView: View {
     @State private var viewModel: ImportViewModel
 
     init() {
-        let loadedConfiguration = EnvLoader.loadLLMConfiguration(sourceFilePath: #filePath)
         let configuration = LLMConfiguration(
-            provider: loadedConfiguration.provider,
+            provider: .appleFoundation,
             apiKey: "",
-            proxyAuthToken: loadedConfiguration.proxyAuthToken,
-            model: loadedConfiguration.model,
-            apiKeySource: "cloudflare-worker",
-            endpoint: loadedConfiguration.endpoint
+            model: "apple-foundation",
+            apiKeySource: "on-device"
         )
         _viewModel = State(initialValue: ImportViewModel(configuration: configuration))
     }

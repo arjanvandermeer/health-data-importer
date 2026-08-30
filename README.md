@@ -111,13 +111,20 @@ core source files or resources in the project. SwiftPM delivers the metric
 catalog and prompts through the core resource bundle, so adding a core file or
 package resource requires no Xcode project edit. The app also consumes the
 `HealthDataImporterAppSupport` package product, which owns the import state
-machine and structured result parsing outside SwiftUI. Its first screen shows
-the configured provider, a document picker button, and, when archived imports
-exist, an Imported Files button. The picker offers only PDF and HTML because
-those are the formats currently extractable on iOS. During processing the app
-shows the active reading, safety-checking, extraction, or result-validation
-stage and provides a Cancel button. Cancellation prevents the result from
-being displayed or archived even if a provider returns late.
+machine and structured result parsing outside SwiftUI. The app requires iOS 26
+and always uses Apple's `SystemLanguageModel.default` on device. It does not
+load `.env` or `AppEnv.local`, bundle OpenRouter credentials or proxy settings,
+or call OpenRouter. Extraction requires an Apple Intelligence-capable device
+with Apple Intelligence enabled and its model ready. The simulator can exercise
+the interface, but model extraction may be unavailable.
+
+The first screen shows the Apple Foundation Models capability, a document
+picker button, and, when archived imports exist, an Imported Files button. The
+picker offers only PDF and HTML because those are the formats currently
+extractable on iOS. During processing the app shows the active reading,
+safety-checking, extraction, or result-validation stage and provides a Cancel
+button. Cancellation prevents the result from being displayed or archived even
+if the model returns late.
 
 After a successful import, the result screen groups patient, clinician,
 organization, encounter, and source metadata, then separates accepted,
@@ -126,18 +133,6 @@ unit, date, Apple Health key, validation reasons, and exact source text. Raw
 JSON remains available in a disclosure as a secondary diagnostic view. The
 Imported Files screen shows the file name, extracted document date, upload
 date, and controls to open/share or delete the original.
-
-For local simulator runs, an app-target build phase reads the ignored root
-`.env` and then `AppEnv.local`, with `AppEnv.local` taking precedence. It writes
-an `AppEnv.local` app resource containing only `LLM_PROVIDER`,
-`OPENROUTER_ENDPOINT`, `OPENROUTER_MODEL`, and
-`OPENROUTER_PROXY_AUTH_TOKEN`. It never copies `OPENROUTER_API_KEY`. A clean
-checkout without either local file still builds and uses normal defaults. The
-build phase runs every time, so rebuilding the app picks up local configuration
-changes without changing the Xcode project. Keep OpenRouter keys out of the app
-and use the Cloudflare Worker proxy in `Backend/openrouter-worker`; the static
-proxy token remains extractable from a distributed app, as noted in the Worker
-security guidance below.
 
 PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
 

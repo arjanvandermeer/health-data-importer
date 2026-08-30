@@ -31,7 +31,7 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
                         ),
                         generating: AppleFoundationMetadataExtraction.self,
                         includeSchemaInPrompt: true,
-                        options: GenerationOptions(sampling: .greedy, temperature: 0)
+                        options: Self.deterministicGenerationOptions()
                     )
                     return (
                         metadata: response.content.healthExtraction,
@@ -75,4 +75,14 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
 #endif
     }
 
+#if canImport(FoundationModels)
+    @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
+    static func deterministicGenerationOptions() -> GenerationOptions {
+#if compiler(>=6.4)
+        GenerationOptions(samplingMode: .greedy, temperature: 0)
+#else
+        GenerationOptions(sampling: .greedy, temperature: 0)
+#endif
+    }
+#endif
 }

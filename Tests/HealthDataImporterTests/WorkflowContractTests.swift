@@ -39,12 +39,10 @@ import Testing
         contentsOf: repositoryRoot.appendingPathComponent("Package.swift"),
         encoding: .utf8
     )
-    let appEnvironmentScript = try String(
-        contentsOf: repositoryRoot
-            .appendingPathComponent("scripts/generate-ios-app-env.sh"),
+    let readme = try String(
+        contentsOf: repositoryRoot.appendingPathComponent("README.md"),
         encoding: .utf8
     )
-
     #expect(project.contains("XCLocalSwiftPackageReference"))
     #expect(project.contains("XCSwiftPackageProductDependency"))
     #expect(project.contains("productName = HealthDataImporterCore"))
@@ -52,10 +50,10 @@ import Testing
     #expect(!project.contains("../Sources/HealthDataImporterCore"))
     #expect(appSource.contains("import HealthDataImporterCore"))
     #expect(packageManifest.contains(".process(\"Resources\")"))
-    #expect(project.contains("Generate App Environment"))
-    #expect(project.contains("generate-ios-app-env.sh"))
-    #expect(appEnvironmentScript.contains("OPENROUTER_PROXY_AUTH_TOKEN"))
-    #expect(!appEnvironmentScript.contains("OPENROUTER_API_KEY"))
+    #expect(!project.contains("Generate App Environment"))
+    #expect(!project.contains("AppEnv.local"))
+    #expect(readme.contains("always uses Apple's `SystemLanguageModel.default` on device"))
+    #expect(!readme.contains("For local simulator runs, an app-target build phase"))
 }
 
 @Test func iosImportWorkflowUsesCancellableAppSupportInsteadOfViewOwnedState() throws {
@@ -86,4 +84,45 @@ import Testing
     #expect(!appSource.contains("@State private var isProcessing"))
     #expect(!appSource.contains("filenameExtension: \"doc\""))
     #expect(!appSource.contains("Text(resultText)"))
+}
+
+@Test func iosImportWorkflowAlwaysUsesTheOnDeviceAppleModel() throws {
+    let repositoryRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let appSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let project = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS.xcodeproj/project.pbxproj"),
+        encoding: .utf8
+    )
+
+    #expect(appSource.contains("provider: .appleFoundation"))
+    #expect(appSource.contains("model: \"apple-foundation\""))
+    #expect(appSource.contains("apiKeySource: \"on-device\""))
+    #expect(!appSource.contains("EnvLoader.loadLLMConfiguration"))
+    #expect(!appSource.contains("cloudflare-worker"))
+    #expect(project.contains("IPHONEOS_DEPLOYMENT_TARGET = 26.0"))
+    #expect(!project.contains("IPHONEOS_DEPLOYMENT_TARGET = 17.0"))
+}
+
+@Test func appleFoundationGenerationOptionsSupportXcode26AndXcode27() throws {
+    let repositoryRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let providerSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("Sources/HealthDataImporterCore/AppleFoundationModelProvider.swift"),
+        encoding: .utf8
+    )
+
+    #expect(providerSource.contains("#if compiler(>=6.4)"))
+    #expect(providerSource.contains("GenerationOptions(samplingMode: .greedy"))
+    #expect(providerSource.contains("GenerationOptions(sampling: .greedy"))
 }

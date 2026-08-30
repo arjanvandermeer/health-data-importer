@@ -5,6 +5,14 @@ import Testing
 #if canImport(FoundationModels)
 import FoundationModels
 
+@Test func appleFoundationBuildsDeterministicOptionsForTheActiveSDK() {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    _ = AppleFoundationModelProvider.deterministicGenerationOptions()
+}
+
 @Test func appleFoundationAvailabilityDescribesEveryKnownState() {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return
