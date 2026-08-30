@@ -111,6 +111,44 @@ import Testing
     #expect(!project.contains("IPHONEOS_DEPLOYMENT_TARGET = 17.0"))
 }
 
+@Test func iosSentryTelemetryIsBuildConfiguredAndExcludesHealthData() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let project = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS.xcodeproj/project.pbxproj"),
+        encoding: .utf8
+    )
+    let telemetry = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/SentryImportTelemetry.swift"),
+        encoding: .utf8
+    )
+    let app = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/HealthDataImporterIOSApp.swift"),
+        encoding: .utf8
+    )
+    let home = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+
+    #expect(project.contains("sentry-cocoa.git"))
+    #expect(project.contains("version = 9.24.0"))
+    #expect(project.contains("INFOPLIST_KEY_SentryDSN = \"$(SENTRY_DSN)\""))
+    #expect(app.contains("SentryImportTelemetry.start()"))
+    #expect(home.contains("recordingTelemetry(with: SentryImportTelemetry.record)"))
+    #expect(telemetry.contains("options.sendDefaultPii = false"))
+    #expect(telemetry.contains("options.attachScreenshot = false"))
+    #expect(telemetry.contains("options.attachViewHierarchy = false"))
+    #expect(telemetry.contains("options.enableMemoryIntrospection = false"))
+    #expect(!telemetry.contains("fileName"))
+    #expect(!telemetry.contains("document.text"))
+    #expect(!telemetry.contains("patient"))
+    #expect(!telemetry.contains("observations"))
+}
+
 @Test func appleFoundationGenerationOptionsSupportXcode26AndXcode27() throws {
     let repositoryRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()

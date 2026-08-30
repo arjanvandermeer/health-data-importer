@@ -14,6 +14,7 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
         if #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) {
             let model = SystemLanguageModel.default
             try AppleFoundationAvailability.requireAvailable(model)
+            let modelDocument = AppleFoundationInputBudget.prepare(document)
 
             let session = LanguageModelSession(
                 model: model,
@@ -22,11 +23,11 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
             let pipelineOutput: AppleFoundationObservationCandidatePipelineOutput<AppleFoundationHealthExtraction>
             do {
                 pipelineOutput = try await AppleFoundationObservationCandidatePipeline.run(
-                    documentText: document.text
+                    documentText: modelDocument.text
                 ) { candidates in
                     let response = try await session.respond(
                         to: AppleFoundationPromptBuilder.userPrompt(
-                            for: document,
+                            for: modelDocument,
                             candidates: candidates
                         ),
                         generating: AppleFoundationMetadataExtraction.self,
@@ -56,7 +57,7 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
             extraction.observations = pipelineOutput.reconciliation.observations
             let sanitized = AppleFoundationExtractionPostprocessor.sanitize(
                 extraction,
-                document: document
+                document: modelDocument
             )
 
             return try AppleFoundationJSONEncoder.encode(

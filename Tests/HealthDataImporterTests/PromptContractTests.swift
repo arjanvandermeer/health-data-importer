@@ -104,7 +104,8 @@ import Testing
     #expect(prompt.contains("Never invent a fallback date such as 2000-01-01."))
     #expect(prompt.contains("Use ISO calendar dates as YYYY-MM-DD"))
     #expect(prompt.contains("Swift code performs deterministic validation after extraction."))
-    #expect(prompt.contains("generated from healthkit-metrics.json"))
+    #expect(!prompt.contains("generated from healthkit-metrics.json"))
+    #expect(prompt.count < 3_000)
     #expect(!prompt.contains(Prompt.catalogGuidancePlaceholder))
     #expect(!prompt.contains("Return exactly one minified JSON object"))
     #expect(!prompt.contains("Required JSON schema:"))
@@ -126,8 +127,8 @@ import Testing
 
     let resolved = try PromptResolver.resolve(for: configuration)
 
-    #expect(resolved.content.hasPrefix("custom test prompt\n\n"))
-    #expect(resolved.content.contains("generated from healthkit-metrics.json"))
+    #expect(resolved.content == "custom test prompt")
+    #expect(!resolved.content.contains("generated from healthkit-metrics.json"))
     #expect(!resolved.content.contains(Prompt.catalogGuidancePlaceholder))
     #expect(resolved.source == .explicitFile(url.path))
 }

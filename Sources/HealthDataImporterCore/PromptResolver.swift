@@ -41,17 +41,30 @@ public enum PromptResolverError: LocalizedError, Sendable, Equatable {
 public enum PromptResolver {
     public static func resolve(for configuration: LLMConfiguration) throws -> ResolvedPrompt {
         if let path = configuration.promptOverridePath {
-            return try addingCatalogGuidance(to: explicitPromptOverride(path))
+            return try finalized(explicitPromptOverride(path), for: configuration.provider)
         }
 
         for name in promptResourceNames(for: configuration) {
             if let prompt = bundledPrompt(named: name) {
-                return try addingCatalogGuidance(to: prompt)
+                return try finalized(prompt, for: configuration.provider)
             }
         }
 
         let catalog = try HealthKitMetricCatalog.load()
         return ResolvedPrompt(content: Prompt.system(catalog: catalog), source: .builtInDefault)
+    }
+
+    private static func finalized(_ prompt: ResolvedPrompt, for provider: LLMProvider) throws -> ResolvedPrompt {
+        guard provider == .openRouter else {
+            return ResolvedPrompt(
+                content: prompt.content.replacingOccurrences(
+                    of: Prompt.catalogGuidancePlaceholder,
+                    with: ""
+                ),
+                source: prompt.source
+            )
+        }
+        return try addingCatalogGuidance(to: prompt)
     }
 
     private static func addingCatalogGuidance(to prompt: ResolvedPrompt) throws -> ResolvedPrompt {

@@ -13,6 +13,26 @@ struct DocumentReaderTests {
         #expect(document.text.contains("Alex Sample"))
     }
 
+    @Test func pdfExtractionHonorsCancellationBeforeOpeningTheDocument() async {
+        let wasCancelled = await Task {
+            withUnsafeCurrentTask { task in
+                task?.cancel()
+            }
+            do {
+                _ = try DocumentReader.importDocument(
+                    from: TestFixtures.sampleURL("dummy_health_report.pdf")
+                )
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                return false
+            }
+        }.value
+
+        #expect(wasCancelled)
+    }
+
     @Test func extractsHTMLTableCells() throws {
         let url = try temporaryFile(
             named: "observations.html",

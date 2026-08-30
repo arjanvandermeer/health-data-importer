@@ -13,7 +13,10 @@ struct ImportHomeView: View {
             model: "apple-foundation",
             apiKeySource: "on-device"
         )
-        _viewModel = State(initialValue: ImportViewModel(configuration: configuration))
+        let dependencies = ImportViewModelDependencies.live.recordingTelemetry(with: SentryImportTelemetry.record)
+        _viewModel = State(
+            initialValue: ImportViewModel(configuration: configuration, dependencies: dependencies)
+        )
     }
 
     var body: some View {
