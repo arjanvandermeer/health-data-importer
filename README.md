@@ -126,6 +126,13 @@ safety-checking, extraction, or result-validation stage and provides a Cancel
 button. Cancellation prevents the result from being displayed or archived even
 if the model returns late.
 
+The Xcode Cloud `Default` workflow watches `main`. A successful iOS archive is
+prepared for internal TestFlight distribution and assigned to the `Internal
+Testers` group by its post-action. Manual Organizer uploads do not run that
+post-action and must be assigned to a TestFlight group separately. The app
+declares that it uses only exempt system encryption, so routine builds do not
+require a new export-compliance questionnaire.
+
 After a successful import, the result screen groups patient, clinician,
 organization, encounter, and source metadata, then separates accepted,
 rejected, and unsupported observations. Each observation keeps its value,
