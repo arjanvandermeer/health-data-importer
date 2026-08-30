@@ -12,11 +12,9 @@ for candidate in "$project_root/.env" "$project_root/AppEnv.local"; do
 done
 
 mkdir -p "$(dirname "$output_path")"
-temporary_path="$(mktemp "${output_path}.XXXXXX")"
-trap 'rm -f "$temporary_path"' EXIT
 
 if [[ ${#input_files[@]} -eq 0 ]]; then
-    : > "$temporary_path"
+    : > "$output_path"
 else
     awk '
         function trim(value) {
@@ -50,9 +48,7 @@ else
                 if (key in values) print key "=" values[key]
             }
         }
-    ' "${input_files[@]}" > "$temporary_path"
+    ' "${input_files[@]}" > "$output_path"
 fi
 
-chmod 644 "$temporary_path"
-mv "$temporary_path" "$output_path"
-trap - EXIT
+chmod 644 "$output_path"

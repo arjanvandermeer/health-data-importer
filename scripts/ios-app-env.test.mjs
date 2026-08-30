@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -55,5 +55,24 @@ test("iOS app env generation allows only proxy-safe keys and applies local overr
 test("iOS app env generation succeeds without local configuration", () => {
   withTemporaryProject(root => {
     assert.equal(generate(root), "");
+  });
+});
+
+test("iOS app env generation does not require an undeclared sibling temporary output", () => {
+  withTemporaryProject(root => {
+    const tools = path.join(root, "tools");
+    mkdirSync(tools);
+    const deniedMktemp = path.join(tools, "mktemp");
+    writeFileSync(deniedMktemp, "#!/bin/sh\necho 'undeclared temporary output denied' >&2\nexit 91\n");
+    chmodSync(deniedMktemp, 0o755);
+
+    const output = path.join(root, "Build", "HealthDataImporterIOS.app", "AppEnv.local");
+    const result = spawnSync("bash", [script, root, output], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${tools}:${process.env.PATH}` },
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(output, "utf8"), "");
   });
 });
