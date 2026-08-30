@@ -32,8 +32,10 @@ import Testing
     )
 
     #expect(workflow.contains("pull_request_target:"))
-    #expect(workflow.contains("types: [opened, reopened, synchronize, ready_for_review]"))
-    #expect(workflow.contains("cron: \"13 2 * * *\""))
+    for event in ["opened", "reopened", "synchronize", "ready_for_review"] {
+        #expect(workflow.contains("      - \(event)"))
+    }
+    #expect(workflow.contains("cron: '13 2 * * *'"))
     #expect(!workflow.contains("cron: \"7,22,37,52 * * * *\""))
     #expect(!workflow.contains("name: Dispatch unreviewed pull request heads"))
 }
