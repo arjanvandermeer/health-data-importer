@@ -124,7 +124,25 @@ picker offers only PDF and HTML because those are the formats currently
 extractable on iOS. During processing the app shows the active reading,
 safety-checking, extraction, or result-validation stage and provides a Cancel
 button. Cancellation prevents the result from being displayed or archived even
-if the model returns late.
+if the model returns late. Each import has a five-minute deadline. PDF and HTML
+reading runs away from the main UI thread and checks for cancellation while
+extracting. A timeout produces a recoverable error and a late model response can
+never be archived.
+
+The Apple provider has a separate on-device context budget. It sends at most
+6,000 characters of deterministic evidence-aware document text, prioritizing
+identity, dates, measurements, tables, and headings. The generated extraction
+is marked as truncated whenever that second-stage budget removes evidence. The
+Apple prompt deliberately omits the full HealthKit mapping catalogue because
+that mapping is performed and validated by Swift code after extraction.
+
+The iOS target includes Sentry crash reporting when the `SENTRY_DSN` Xcode build
+setting is configured. Leave it unset to disable Sentry. Import telemetry is
+limited to terminal outcome, elapsed milliseconds, last processing stage, and
+provider. It never includes the selected filename, document text, patient or
+clinician fields, observations, model output, screenshots, view hierarchy, or
+default user PII. Configure `SENTRY_DSN` as a secret environment variable in
+Xcode Cloud for release builds; do not commit a personal project value.
 
 The Xcode Cloud `Default` workflow watches `main`. A successful iOS archive is
 prepared for internal TestFlight distribution and assigned to the `Internal

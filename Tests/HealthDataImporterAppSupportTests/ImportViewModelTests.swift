@@ -86,9 +86,57 @@ import HealthDataImporterCore
 }
 
 @MainActor
+@Test func importDeadlineWinsOverLateProcessorAndRecordsScrubbedTelemetry() async {
+    let archiveCalls = LockedCounter()
+    let telemetry = LockedTelemetryEvents()
+    let uptime = LockedUptimeSequence([100, 400])
+    let extractionStarted = AsyncSignal()
+    let dependencies = makeDependencies(
+        process: { _, _, progress in
+            await progress(.extracting)
+            await extractionStarted.signal()
+            try? await Task.sleep(for: .seconds(30))
+            return makeValidatedImport()
+        },
+        archiveCalls: archiveCalls,
+        importTimeout: .seconds(300),
+        sleep: { _ in await extractionStarted.wait() },
+        uptime: { uptime.next() },
+        recordTelemetry: { telemetry.append($0) }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/patient-name.pdf"))
+    await viewModel.waitForCurrentImport()
+    await Task.yield()
+
+    #expect(viewModel.state.failure?.title == "Import timed out")
+    #expect(viewModel.state.failure?.message.contains("5 minutes") == true)
+    #expect(archiveCalls.value == 0)
+    #expect(telemetry.values == [
+        ImportTelemetryEvent(
+            outcome: .timedOut,
+            durationMilliseconds: 300_000,
+            lastStage: ImportProcessingStage.extracting.rawValue,
+            provider: LLMProvider.openRouter.rawValue
+        )
+    ])
+    #expect(Mirror(reflecting: telemetry.values[0]).children.compactMap(\.label).sorted() == [
+        "durationMilliseconds", "lastStage", "outcome", "provider"
+    ])
+}
+
+@MainActor
+@Test func defaultImportDeadlineIsFiveMinutes() {
+    #expect(makeDependencies().importTimeout == .seconds(300))
+}
+
+@MainActor
 @Test func viewModelCancellationCannotArchiveOrOverwriteCancelledState() async {
     let archiveCalls = LockedCounter()
     let stops = LockedCounter()
+    let telemetry = LockedTelemetryEvents()
+    let uptime = LockedUptimeSequence([20, 22.5])
     let dependencies = makeDependencies(
         process: { _, _, progress in
             await progress(.extracting)
@@ -96,7 +144,9 @@ import HealthDataImporterCore
             return makeValidatedImport()
         },
         archiveCalls: archiveCalls,
-        stopCalls: stops
+        stopCalls: stops,
+        uptime: { uptime.next() },
+        recordTelemetry: { telemetry.append($0) }
     )
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
 
@@ -104,10 +154,13 @@ import HealthDataImporterCore
     await waitUntil { if case .extracting = viewModel.state { true } else { false } }
     viewModel.cancelImport()
     await viewModel.waitForCurrentImport()
+    await waitUntil { stops.value == 1 }
 
     #expect(viewModel.state == .cancelled)
     #expect(archiveCalls.value == 0)
     #expect(stops.value == 1)
+    #expect(telemetry.values.map(\.outcome) == [.cancelled])
+    #expect(telemetry.values.first?.durationMilliseconds == 2_500)
 }
 
 @MainActor
@@ -364,6 +417,10 @@ private func makeDependencies(
     archiveCalls: LockedCounter = LockedCounter(),
     startCalls: LockedCounter = LockedCounter(),
     stopCalls: LockedCounter = LockedCounter(),
+    importTimeout: Duration = .seconds(300),
+    sleep: @escaping ImportViewModelDependencies.TimeoutSleeper = { try await Task.sleep(for: $0) },
+    uptime: @escaping ImportViewModelDependencies.UptimeProvider = { ProcessInfo.processInfo.systemUptime },
+    recordTelemetry: @escaping ImportViewModelDependencies.TelemetryRecorder = { _ in },
     scanner: @escaping ImportViewModelDependencies.StoredFileScanner = {
         ImportedFileListing(files: [], issues: [])
     }
@@ -379,7 +436,11 @@ private func makeDependencies(
             startCalls.increment()
             return true
         },
-        stopSecurityScopedAccess: { _ in stopCalls.increment() }
+        stopSecurityScopedAccess: { _ in stopCalls.increment() },
+        importTimeout: importTimeout,
+        sleep: sleep,
+        uptime: uptime,
+        recordTelemetry: recordTelemetry
     )
 }
 

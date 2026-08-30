@@ -1,4 +1,5 @@
 import Foundation
+import HealthDataImporterAppSupport
 import HealthDataImporterCore
 
 let appSupportTestConfiguration = LLMConfiguration(
@@ -135,6 +136,60 @@ final class LockedCounter: @unchecked Sendable {
 
     func increment() {
         lock.withLock { storage += 1 }
+    }
+}
+
+final class LockedTelemetryEvents: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [ImportTelemetryEvent] = []
+
+    var values: [ImportTelemetryEvent] {
+        lock.withLock { storage }
+    }
+
+    func append(_ event: ImportTelemetryEvent) {
+        lock.withLock { storage.append(event) }
+    }
+}
+
+final class LockedUptimeSequence: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [TimeInterval]
+
+    init(_ values: [TimeInterval]) {
+        self.values = values
+    }
+
+    func next() -> TimeInterval {
+        lock.withLock {
+            guard values.count > 1 else {
+                return values.first ?? 0
+            }
+            return values.removeFirst()
+        }
+    }
+}
+
+actor AsyncSignal {
+    private var isSignaled = false
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func wait() async {
+        guard !isSignaled else {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+        }
+    }
+
+    func signal() {
+        guard !isSignaled else {
+            return
+        }
+        isSignaled = true
+        continuation?.resume()
+        continuation = nil
     }
 }
 

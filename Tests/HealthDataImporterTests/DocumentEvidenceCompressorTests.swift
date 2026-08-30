@@ -117,6 +117,52 @@ struct DocumentEvidenceCompressorTests {
     }
 #endif
 
+    @Test func appleFoundationInputBudgetRetainsClinicalEvidenceAndMarksTruncation() {
+        let source = longClinicalDocument()
+            + String(repeating: "\nAdministrative text without clinical evidence.", count: 300)
+        let document = ImportedDocument(
+            url: URL(fileURLWithPath: "/tmp/report.pdf"),
+            fileName: "TOKEN_FILENAME",
+            documentType: "pdf",
+            text: source,
+            originalCharacterCount: source.count,
+            visibleCharacterCount: source.count,
+            wasTruncated: false,
+            securityScanText: source
+        )
+
+        let prepared = AppleFoundationInputBudget.prepare(document)
+
+        #expect(prepared.text.count <= AppleFoundationInputBudget.maximumDocumentCharacters)
+        #expect(prepared.wasTruncated)
+        #expect(prepared.compressionMetadata.wasCompressed)
+        #expect(prepared.text.contains("Patient name Alex Sample"))
+        #expect(prepared.text.contains("Report date 5 July 2026"))
+        #expect(prepared.text.contains("Weight 72.5 kg"))
+        #expect(prepared.securityScanText == source)
+    }
+
+    @Test func appleFoundationInputBudgetLeavesBoundarySizedEvidenceUntouched() {
+        let source = String(
+            repeating: "x",
+            count: AppleFoundationInputBudget.maximumDocumentCharacters
+        )
+        let document = ImportedDocument(
+            url: URL(fileURLWithPath: "/tmp/report.pdf"),
+            fileName: "TOKEN_FILENAME",
+            documentType: "pdf",
+            text: source,
+            originalCharacterCount: source.count,
+            visibleCharacterCount: source.count,
+            wasTruncated: false
+        )
+
+        let prepared = AppleFoundationInputBudget.prepare(document)
+
+        #expect(prepared.text == source)
+        #expect(!prepared.wasTruncated)
+    }
+
     private func longClinicalDocument() -> String {
         let pageOneContext = String(repeating: "Relevant patient context without measurements. ", count: 12)
         let omittedAdministrativeText = String(

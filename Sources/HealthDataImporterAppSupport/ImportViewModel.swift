@@ -90,25 +90,54 @@ public struct ImportViewModelDependencies: Sendable {
     public typealias StoredFileScanner = @Sendable () async throws -> ImportedFileListing
     public typealias SecurityScopeStarter = @Sendable (URL) -> Bool
     public typealias SecurityScopeStopper = @Sendable (URL) -> Void
+    public typealias TimeoutSleeper = @Sendable (Duration) async throws -> Void
+    public typealias UptimeProvider = @Sendable () -> TimeInterval
+    public typealias TelemetryRecorder = @Sendable (ImportTelemetryEvent) -> Void
 
     let process: Processor
     let archive: Archiver
     let scanStoredFiles: StoredFileScanner
     let startSecurityScopedAccess: SecurityScopeStarter
     let stopSecurityScopedAccess: SecurityScopeStopper
+    let importTimeout: Duration
+    let sleep: TimeoutSleeper
+    let uptime: UptimeProvider
+    let recordTelemetry: TelemetryRecorder
 
     public init(
         process: @escaping Processor,
         archive: @escaping Archiver,
         scanStoredFiles: @escaping StoredFileScanner,
         startSecurityScopedAccess: @escaping SecurityScopeStarter,
-        stopSecurityScopedAccess: @escaping SecurityScopeStopper
+        stopSecurityScopedAccess: @escaping SecurityScopeStopper,
+        importTimeout: Duration = .seconds(300),
+        sleep: @escaping TimeoutSleeper = { try await Task.sleep(for: $0) },
+        uptime: @escaping UptimeProvider = { ProcessInfo.processInfo.systemUptime },
+        recordTelemetry: @escaping TelemetryRecorder = { _ in }
     ) {
         self.process = process
         self.archive = archive
         self.scanStoredFiles = scanStoredFiles
         self.startSecurityScopedAccess = startSecurityScopedAccess
         self.stopSecurityScopedAccess = stopSecurityScopedAccess
+        self.importTimeout = importTimeout
+        self.sleep = sleep
+        self.uptime = uptime
+        self.recordTelemetry = recordTelemetry
+    }
+
+    public func recordingTelemetry(with recorder: @escaping TelemetryRecorder) -> Self {
+        ImportViewModelDependencies(
+            process: process,
+            archive: archive,
+            scanStoredFiles: scanStoredFiles,
+            startSecurityScopedAccess: startSecurityScopedAccess,
+            stopSecurityScopedAccess: stopSecurityScopedAccess,
+            importTimeout: importTimeout,
+            sleep: sleep,
+            uptime: uptime,
+            recordTelemetry: recorder
+        )
     }
 
     public static let live = ImportViewModelDependencies(
@@ -148,6 +177,8 @@ public final class ImportViewModel {
     @ObservationIgnored private let dependencies: ImportViewModelDependencies
     @ObservationIgnored private var activeOperationID: UUID?
     @ObservationIgnored private var importTask: Task<Void, Never>?
+    @ObservationIgnored private var importStartedAt: TimeInterval?
+    @ObservationIgnored private var lastProcessingStage = ImportProcessingStage.reading.rawValue
 
     public init(
         configuration: LLMConfiguration,
@@ -215,6 +246,8 @@ public final class ImportViewModel {
 
         let operationID = UUID()
         activeOperationID = operationID
+        importStartedAt = dependencies.uptime()
+        lastProcessingStage = ImportProcessingStage.reading.rawValue
         state = .reading(fileName: url.lastPathComponent)
         importTask = Task { [weak self] in
             await self?.performImport(at: url, operationID: operationID)
@@ -225,6 +258,7 @@ public final class ImportViewModel {
         guard state.isProcessing else {
             return
         }
+        recordTerminalOutcome(.cancelled)
         activeOperationID = nil
         importTask?.cancel()
         state = .cancelled
@@ -256,17 +290,8 @@ public final class ImportViewModel {
     }
 
     private func performImport(at url: URL, operationID: UUID) async {
-        let accessGranted = dependencies.startSecurityScopedAccess(url)
-        defer {
-            if accessGranted {
-                dependencies.stopSecurityScopedAccess(url)
-            }
-        }
-
         do {
-            let processed = try await dependencies.process(url, configuration) { [weak self] stage in
-                await self?.apply(stage, fileName: url.lastPathComponent, operationID: operationID)
-            }
+            let processed = try await processWithDeadline(at: url, operationID: operationID)
             try Task.checkCancellation()
             guard activeOperationID == operationID else {
                 return
@@ -284,14 +309,29 @@ public final class ImportViewModel {
             }
 
             state = .completed(presentation)
+            recordTerminalOutcome(.succeeded)
             activeOperationID = nil
             importTask = nil
             await refreshStoredFiles()
+        } catch let error as ImportDeadlineExceeded {
+            guard activeOperationID == operationID else {
+                return
+            }
+            state = .failed(
+                ImportWorkflowFailure(
+                    title: "Import timed out",
+                    message: error.localizedDescription
+                )
+            )
+            recordTerminalOutcome(.timedOut)
+            activeOperationID = nil
+            importTask = nil
         } catch is CancellationError {
             guard activeOperationID == operationID else {
                 return
             }
             state = .cancelled
+            recordTerminalOutcome(.cancelled)
             activeOperationID = nil
             importTask = nil
         } catch {
@@ -304,6 +344,7 @@ public final class ImportViewModel {
                     message: error.localizedDescription
                 )
             )
+            recordTerminalOutcome(.failed)
             activeOperationID = nil
             importTask = nil
         }
@@ -317,6 +358,7 @@ public final class ImportViewModel {
         guard activeOperationID == operationID else {
             return
         }
+        lastProcessingStage = stage.rawValue
         switch stage {
         case .reading:
             state = .reading(fileName: fileName)
@@ -327,5 +369,82 @@ public final class ImportViewModel {
         case .validatingResults:
             state = .validatingResults(fileName: fileName)
         }
+    }
+
+    private func processWithDeadline(at url: URL, operationID: UUID) async throws -> ProcessedImport {
+        let race = ImportDeadlineRace()
+        let process = dependencies.process
+        let startSecurityScopedAccess = dependencies.startSecurityScopedAccess
+        let stopSecurityScopedAccess = dependencies.stopSecurityScopedAccess
+        let configuration = configuration
+        let fileName = url.lastPathComponent
+        let viewModel = self
+        let processingTask = Task.detached(priority: .userInitiated) {
+            let accessGranted = startSecurityScopedAccess(url)
+            defer {
+                if accessGranted {
+                    stopSecurityScopedAccess(url)
+                }
+            }
+            do {
+                let processed = try await process(url, configuration) { stage in
+                    await viewModel.apply(stage, fileName: fileName, operationID: operationID)
+                }
+                await race.resolve(.processed(processed))
+            } catch is CancellationError {
+                await race.resolve(.cancelled)
+            } catch {
+                await race.resolve(.failed(error))
+            }
+        }
+        let timeout = dependencies.importTimeout
+        let sleep = dependencies.sleep
+        let timeoutTask = Task.detached {
+            do {
+                try await sleep(timeout)
+                await race.resolve(.timedOut)
+            } catch {
+                // Cancellation means processing completed before the deadline.
+            }
+        }
+
+        let outcome = await withTaskCancellationHandler {
+            await race.wait()
+        } onCancel: {
+            processingTask.cancel()
+            timeoutTask.cancel()
+            Task {
+                await race.resolve(.cancelled)
+            }
+        }
+        processingTask.cancel()
+        timeoutTask.cancel()
+
+        switch outcome {
+        case .processed(let processed):
+            return processed
+        case .failed(let error):
+            throw error
+        case .cancelled:
+            throw CancellationError()
+        case .timedOut:
+            throw ImportDeadlineExceeded(timeoutSeconds: Int(timeout.components.seconds))
+        }
+    }
+
+    private func recordTerminalOutcome(_ outcome: ImportTerminalOutcome) {
+        guard let importStartedAt else {
+            return
+        }
+        let elapsed = max(0, dependencies.uptime() - importStartedAt)
+        dependencies.recordTelemetry(
+            ImportTelemetryEvent(
+                outcome: outcome,
+                durationMilliseconds: Int64((elapsed * 1_000).rounded()),
+                lastStage: lastProcessingStage,
+                provider: configuration.provider.rawValue
+            )
+        )
+        self.importStartedAt = nil
     }
 }

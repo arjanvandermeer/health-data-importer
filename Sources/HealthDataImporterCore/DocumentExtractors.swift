@@ -102,16 +102,21 @@ struct PDFDocumentExtractor: DocumentExtracting {
     let supportedPlatforms: Set<DocumentPlatform> = [.macOS, .iOS]
 
     func extractText(from url: URL) throws -> String {
+        try Task.checkCancellation()
         guard let document = PDFDocument(url: url) else {
             throw ImportError.unreadablePDF(url.lastPathComponent)
         }
 
-        return (0..<document.pageCount).compactMap { index in
+        var pages: [String] = []
+        pages.reserveCapacity(document.pageCount)
+        for index in 0..<document.pageCount {
+            try Task.checkCancellation()
             guard let page = document.page(at: index), let text = page.string else {
-                return nil
+                continue
             }
-            return "Page \(index + 1)\n\(text)"
-        }.joined(separator: "\n\n")
+            pages.append("Page \(index + 1)\n\(text)")
+        }
+        return pages.joined(separator: "\n\n")
     }
 }
 
@@ -122,7 +127,9 @@ struct HTMLDocumentExtractor: DocumentExtracting {
     let supportedPlatforms: Set<DocumentPlatform> = [.macOS, .iOS]
 
     func extractText(from url: URL) throws -> String {
+        try Task.checkCancellation()
         let data = try Data(contentsOf: url)
+        try Task.checkCancellation()
         let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
             .documentType: NSAttributedString.DocumentType.html,
             .characterEncoding: String.Encoding.utf8.rawValue
