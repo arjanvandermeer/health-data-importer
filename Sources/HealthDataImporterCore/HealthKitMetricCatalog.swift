@@ -76,6 +76,31 @@ struct HealthKitMetricCatalog: Sendable {
         mappingByAlias[Self.normalizeName(name)]
     }
 
+    func mappingForCompositeAliases(for name: String) -> HealthKitMetricMapping? {
+        guard mapping(for: name) == nil else {
+            return nil
+        }
+
+        let components = name
+            .split { character in
+                character == "," || character == "/" || character == ";" || character == "|"
+            }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard components.count > 1 else {
+            return nil
+        }
+
+        let componentMappings = components.compactMap(mapping(for:))
+        guard componentMappings.count == components.count,
+              let first = componentMappings.first,
+              componentMappings.allSatisfy({ $0.healthKitIdentifier == first.healthKitIdentifier }) else {
+            return nil
+        }
+
+        return first
+    }
+
     func aliases(for name: String) -> [String] {
         mapping(for: name)?.matchingNames ?? [name]
     }
@@ -112,6 +137,11 @@ struct HealthKitMetricCatalog: Sendable {
         return """
         Current deterministic Apple Health mapping names (generated from healthkit-metrics.json):
         \(mappedNames)
+
+        Canonical observation-name rules:
+        - Output exactly one listed name for each mapped observation.
+        - When a mapping lists multiple names, prefer the first name.
+        - Never combine aliases into a comma-, slash-, semicolon-, or pipe-separated name.
 
         Deterministic appleHealthCategory mapping (generated from healthkit-metrics.json):
         \(categoryMappings)

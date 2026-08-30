@@ -20,6 +20,24 @@ import Testing
     #expect(workflow.contains("SKIPPED: Apple Foundation live parity"))
 }
 
+@Test func pullRequestReviewUsesEventsWithoutContinuousScheduledPolling() throws {
+    let repositoryRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let workflow = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent(".github/workflows/openrouter-pr-review.yml"),
+        encoding: .utf8
+    )
+
+    #expect(workflow.contains("pull_request_target:"))
+    #expect(workflow.contains("types: [opened, reopened, synchronize, ready_for_review]"))
+    #expect(workflow.contains("cron: \"13 2 * * *\""))
+    #expect(!workflow.contains("cron: \"7,22,37,52 * * * *\""))
+    #expect(!workflow.contains("name: Dispatch unreviewed pull request heads"))
+}
+
 @Test func iosProjectConsumesTheLocalCorePackageWithoutMirroredSources() throws {
     let repositoryRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
