@@ -126,3 +126,58 @@ import Testing
     #expect(providerSource.contains("GenerationOptions(samplingMode: .greedy"))
     #expect(providerSource.contains("GenerationOptions(sampling: .greedy"))
 }
+
+@Test func iosArchiveConfigurationContainsAppStoreMetadataAndIcon() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let project = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS.xcodeproj/project.pbxproj"),
+        encoding: .utf8
+    )
+    let iconData = try Data(
+        contentsOf: repositoryRoot.appendingPathComponent(
+            "iOS/HealthDataImporterIOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+        )
+    )
+
+    #expect(project.contains("INFOPLIST_KEY_NSHealthShareUsageDescription"))
+    #expect(project.contains("INFOPLIST_KEY_NSHealthUpdateUsageDescription"))
+    #expect(project.contains("INFOPLIST_KEY_CFBundleIconName = AppIcon;"))
+    #expect(project.components(separatedBy: "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;").count == 3)
+    #expect(project.contains("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;"))
+    #expect(project.components(separatedBy: "CURRENT_PROJECT_VERSION = 6;").count == 3)
+    #expect(pngDimensions(iconData) == [1024, 1024])
+}
+
+@Test func iosReleaseEntitlementsUseProductionICloudContainer() throws {
+    let entitlements = try String(
+        contentsOf: workflowRepositoryRoot().appendingPathComponent(
+            "iOS/HealthDataImporterIOS/HealthDataImporterIOSRelease.entitlements"
+        ),
+        encoding: .utf8
+    )
+
+    #expect(entitlements.contains("<key>com.apple.developer.icloud-container-environment</key>"))
+    #expect(entitlements.contains("<string>Production</string>"))
+    #expect(entitlements.contains("<string>iCloud.com.arjanvandermeer.health-data-importer</string>"))
+    #expect(!entitlements.contains("<key>aps-environment</key>"))
+    #expect(!entitlements.contains("com.apple.developer.healthkit.recalibrate-estimates"))
+}
+
+private func workflowRepositoryRoot() -> URL {
+    URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+}
+
+private func pngDimensions(_ data: Data) -> [UInt32]? {
+    guard data.count >= 24,
+          Array(data.prefix(8)) == [137, 80, 78, 71, 13, 10, 26, 10] else {
+        return nil
+    }
+
+    let width = data[16..<20].reduce(UInt32.zero) { ($0 << 8) | UInt32($1) }
+    let height = data[20..<24].reduce(UInt32.zero) { ($0 << 8) | UInt32($1) }
+    return [width, height]
+}
