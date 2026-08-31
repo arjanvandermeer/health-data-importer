@@ -1,7 +1,6 @@
 name: Quality gate
 
 on:
-  pull_request:
   push:
     branches: [main]
 
@@ -13,8 +12,9 @@ permissions:
   contents: read
 
 jobs:
-  quality:
-    runs-on: macos-latest
+  portable-quality:
+    name: Portable quality
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -26,9 +26,37 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: Backend/openrouter-worker/package-lock.json
+      - name: Run portable repository quality checks
+        env:
+          QUALITY_SCOPE: portable
+          COVERAGE_DIFF_BASE: ${{ github.event.before }}
+        run: ./scripts/quality-gate.sh
+
+  apple-quality:
+    name: Apple quality
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
       - name: Select newest Xcode
         run: sudo xcode-select -s /Applications/Xcode.app
-      - name: Run repository quality gate
+      - name: Cache Swift and Xcode package downloads
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ${{ runner.temp }}/xcode-source-packages
+          key: apple-packages-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved', 'iOS/HealthDataImporterIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: apple-packages-${{ runner.os }}-
+      - name: Run Apple repository quality checks
         env:
-          COVERAGE_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          QUALITY_SCOPE: apple
+          COVERAGE_DIFF_BASE: ${{ github.event.before }}
+          XCODE_SOURCE_PACKAGES_PATH: ${{ runner.temp }}/xcode-source-packages
         run: ./scripts/quality-gate.sh

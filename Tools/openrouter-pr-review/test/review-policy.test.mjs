@@ -588,9 +588,23 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
     "utf8"
   );
   assert.match(workflow, /pull_request_target:/);
-  const validate = workflow.slice(workflow.indexOf("  validate:"), workflow.indexOf("  review:"));
+  const portable = workflow.slice(
+    workflow.indexOf("  validate-portable:"),
+    workflow.indexOf("  validate-apple:")
+  );
+  const apple = workflow.slice(workflow.indexOf("  validate-apple:"), workflow.indexOf("  review:"));
+  const validate = portable + apple;
   const review = workflow.slice(workflow.indexOf("  review:"));
-  assert.match(validate, /name: PR review preflight/);
+  assert.match(portable, /name: PR portable preflight/);
+  assert.match(portable, /runs-on: ubuntu-latest/);
+  assert.match(portable, /QUALITY_SCOPE: portable/);
+  assert.match(apple, /name: PR Apple preflight/);
+  assert.match(apple, /runs-on: macos-latest/);
+  assert.match(apple, /needs\.prepare\.outputs\.apple_required == 'true'/);
+  assert.match(apple, /QUALITY_SCOPE: apple/);
+  assert.match(apple, /actions\/cache\/restore@0400d5f644dc74513175e3cd8d07132dd4860809/);
+  assert.doesNotMatch(apple, /actions\/cache@/);
+  assert.match(apple, /XCODE_SOURCE_PACKAGES_PATH:/);
   assert.match(validate, /permissions:\n      contents: read/);
   assert.match(validate, /ref: \$\{\{ needs\.prepare\.outputs\.head_sha \}\}/);
   assert.match(validate, /path: candidate/);
@@ -600,6 +614,24 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
   assert.match(validate, /run: \.\/trusted\/scripts\/quality-gate\.sh/);
   assert.match(validate, /persist-credentials: false/);
   assert.doesNotMatch(validate, /OPENROUTER|pull-requests: write|issues: write/);
+  assert.match(
+    workflow,
+    /github\.event_name == 'workflow_dispatch' \|\| github\.event\.pull_request\.draft == false/
+  );
+  assert.match(workflow, /cron: "7 3 \* \* \*"/);
+  assert.doesNotMatch(workflow, /7,22,37,52/);
+  assert.match(workflow, /classify-ci-change-scope\.mjs/);
+  assert.match(workflow, /REPOSITORY_OWNER: \$\{\{ github\.repository_owner \}\}/);
+  assert.match(workflow, /author_login=.*\.user\.login/);
+  assert.match(workflow, /author_type=.*\.user\.type/);
+  assert.match(workflow, /author_login.*REPOSITORY_OWNER.*author_type.*User/);
+  assert.match(workflow, /review_allowed=\$review_allowed/);
+  assert.doesNotMatch(validate, /needs\.prepare\.outputs\.review_allowed/);
+  const quality = workflow.slice(workflow.indexOf("  quality:"), workflow.indexOf("  review:"));
+  assert.match(quality, /name: PR quality/);
+  assert.doesNotMatch(quality, /REVIEW_ALLOWED|review_allowed/);
+  assert.match(quality, /\[\[ "\$PORTABLE_RESULT" == "success" \]\]/);
+  assert.match(quality, /\[\[ "\$APPLE_RESULT" == "success" \]\]/);
   assert.match(review, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.match(
     review,
@@ -616,6 +648,9 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
   assert.doesNotMatch(review, /OPENROUTER_API_KEY:.*OPENROUTER_GITHUBPR_APIKEY_NOFILTERING/);
   assert.doesNotMatch(review, /secrets\.OPENROUTER_GITHUBPR_APIKEY \}\}/);
   assert.doesNotMatch(review, /ref: \$\{\{ needs\.prepare\.outputs\.head_sha \}\}/);
+  assert.match(review, /needs: \[prepare, validate-portable, validate-apple, quality\]/);
+  assert.match(review, /needs\.prepare\.outputs\.review_allowed == 'true'/);
+  assert.match(review, /TRUSTED_QUALITY_RESULT: \$\{\{ needs\.quality\.result \}\}/);
   assert.doesNotMatch(workflow, /merge pull request|gh pr merge|git push/i);
 
   const runner = await readFile(
@@ -651,7 +686,24 @@ test("quality gate supports a trusted script validating a separate candidate che
   assert.match(gate, /node "\$gate_root\/scripts\/check-coverage\.mjs"/);
   assert.match(gate, /bash "\$gate_root\/scripts\/credential-scan\.sh"/);
   assert.match(gate, /npm --prefix "\$gate_root\/Tools\/openrouter-pr-review" test/);
+  assert.match(gate, /QUALITY_SCOPE:-all/);
+  assert.match(gate, /run_apple_checks/);
+  assert.match(gate, /run_portable_checks/);
+  assert.match(gate, /-clonedSourcePackagesDirPath/);
   assert.doesNotMatch(gate, /npm --prefix Tools\/openrouter-pr-review test/);
+});
+
+test("main and pull request workflows avoid duplicate macOS quality gates", async () => {
+  const continuousIntegration = await readFile(
+    new URL("../../../.github/workflows/ci.yml", import.meta.url),
+    "utf8"
+  );
+  assert.doesNotMatch(continuousIntegration, /\n  pull_request:/);
+  assert.match(continuousIntegration, /portable-quality:[\s\S]*runs-on: ubuntu-latest/);
+  assert.match(continuousIntegration, /apple-quality:[\s\S]*runs-on: macos-latest/);
+  assert.match(continuousIntegration, /QUALITY_SCOPE: portable/);
+  assert.match(continuousIntegration, /QUALITY_SCOPE: apple/);
+  assert.match(continuousIntegration, /actions\/cache@0400d5f644dc74513175e3cd8d07132dd4860809/);
 });
 
 test("fresh in-progress labeling prevents premature reopening", () => {
