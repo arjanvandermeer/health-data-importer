@@ -626,12 +626,10 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
   assert.match(workflow, /author_type=.*\.user\.type/);
   assert.match(workflow, /author_login.*REPOSITORY_OWNER.*author_type.*User/);
   assert.match(workflow, /review_allowed=\$review_allowed/);
-  assert.match(portable, /needs\.prepare\.outputs\.review_allowed == 'true'/);
-  assert.match(apple, /needs\.prepare\.outputs\.review_allowed == 'true'/);
+  assert.doesNotMatch(validate, /needs\.prepare\.outputs\.review_allowed/);
   const quality = workflow.slice(workflow.indexOf("  quality:"), workflow.indexOf("  review:"));
   assert.match(quality, /name: PR quality/);
-  assert.match(quality, /REVIEW_ALLOWED: \$\{\{ needs\.prepare\.outputs\.review_allowed \}\}/);
-  assert.match(quality, /\[\[ "\$REVIEW_ALLOWED" == "true" \]\]/);
+  assert.doesNotMatch(quality, /REVIEW_ALLOWED|review_allowed/);
   assert.match(quality, /\[\[ "\$PORTABLE_RESULT" == "success" \]\]/);
   assert.match(quality, /\[\[ "\$APPLE_RESULT" == "success" \]\]/);
   assert.match(review, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);

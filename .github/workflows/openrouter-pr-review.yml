@@ -110,7 +110,7 @@ jobs:
 
   validate-portable:
     name: PR portable preflight
-    if: needs.prepare.result == 'success' && needs.prepare.outputs.review_allowed == 'true'
+    if: needs.prepare.result == 'success'
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -145,7 +145,7 @@ jobs:
 
   validate-apple:
     name: PR Apple preflight
-    if: needs.prepare.result == 'success' && needs.prepare.outputs.review_allowed == 'true' && needs.prepare.outputs.apple_required == 'true'
+    if: needs.prepare.result == 'success' && needs.prepare.outputs.apple_required == 'true'
     needs: prepare
     runs-on: macos-latest
     timeout-minutes: 30
@@ -198,13 +198,11 @@ jobs:
     steps:
       - name: Enforce trusted PR validation results
         env:
-          REVIEW_ALLOWED: ${{ needs.prepare.outputs.review_allowed }}
           APPLE_REQUIRED: ${{ needs.prepare.outputs.apple_required }}
           PORTABLE_RESULT: ${{ needs.validate-portable.result }}
           APPLE_RESULT: ${{ needs.validate-apple.result }}
         run: |
           set -euo pipefail
-          [[ "$REVIEW_ALLOWED" == "true" ]]
           [[ "$PORTABLE_RESULT" == "success" ]]
           if [[ "$APPLE_REQUIRED" == "true" ]]; then
             [[ "$APPLE_RESULT" == "success" ]]
