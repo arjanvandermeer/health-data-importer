@@ -139,7 +139,7 @@ that mapping is performed and validated by Swift code after extraction.
 The iOS target includes Sentry crash reporting through the project's public
 client ingestion DSN. Error events, performance traces, and trace-based profiles
 are sampled at 100% in both development and production as an initial
-observability baseline. Release
+observability baseline. Revisit these rates before broad production rollout. Release
 health, crash handling, app-hang and watchdog detection, MetricKit, app-start
 tracing, time-to-full-display, SwiftUI screen transactions, user actions,
 network and file-I/O spans, and failed-request capture are enabled.

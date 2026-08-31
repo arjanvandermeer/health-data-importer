@@ -176,6 +176,7 @@ import Testing
     #expect(readme.contains("Session Replay is intentionally disabled"))
     #expect(readme.contains("Routine launches, successful or cancelled imports, and button activity use"))
     #expect(readme.contains("imports create error events"))
+    #expect(readme.contains("Revisit these rates before broad production rollout"))
 }
 
 @Test func appleFoundationGenerationOptionsSupportXcode26AndXcode27() throws {
