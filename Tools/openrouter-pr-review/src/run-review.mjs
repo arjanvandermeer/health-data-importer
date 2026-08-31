@@ -29,6 +29,7 @@ const openRouter = configuration.sweepOnly
       apiKey: configuration.openRouterAPIKey,
       model: configuration.openRouterModel,
       repository: configuration.repository,
+      maximumOutputTokens: configuration.maximumOutputTokens,
     });
 
 const pullRequests = configuration.sweepOnly
@@ -276,7 +277,12 @@ async function requestModelReview({ input, number, headSHA, requiredChecks }) {
       number,
       headSHA,
       reason: "OpenRouter review infrastructure",
-      details: `OpenRouter could not produce a trustworthy structured review (${error.category}${error.status ? `, HTTP ${error.status}` : ""}). The provider failure was not interpreted as approval or rejection.`,
+      details: `OpenRouter could not produce a trustworthy structured review (${[
+        error.category,
+        error.reason,
+        error.status ? `HTTP ${error.status}` : null,
+        error.finishReason ? `finish_reason=${error.finishReason}` : null,
+      ].filter(Boolean).join(", ")}). The provider failure was not interpreted as approval or rejection.`,
       requiredChecks,
     });
     return null;
@@ -405,6 +411,7 @@ function loadConfiguration(environment) {
     maximumCheckWaitSeconds: positiveInteger(environment.MAX_CHECK_WAIT_SECONDS, 1_500),
     checkPollSeconds: positiveInteger(environment.CHECK_POLL_SECONDS, 20),
     maximumDiffCharacters: positiveInteger(environment.MAX_DIFF_CHARACTERS, 180_000),
+    maximumOutputTokens: positiveInteger(environment.MAX_OUTPUT_TOKENS, 20_000),
     sweepStaleIssues: environment.SWEEP_STALE_ISSUES === "1",
     sweepOnly,
     staleDays: positiveInteger(environment.STALE_DAYS, 7),

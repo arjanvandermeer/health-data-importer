@@ -34,6 +34,7 @@ maintainer or separate merge automation remains responsible for merging.
 | `OPENROUTER_REVIEW_ENDPOINT` | `https://openrouter.ai/api/v1/chat/completions` | OpenRouter-compatible chat-completions endpoint |
 | `OPENROUTER_REVIEW_MODEL` | `google/gemini-3.6-flash` | Model or OpenRouter router slug |
 | `OPENROUTER_REVIEW_MAX_DIFF_CHARACTERS` | `180000` | Maximum diff characters sent for review |
+| `OPENROUTER_REVIEW_MAX_OUTPUT_TOKENS` | `20000` | Completion budget for the required structured review and acceptance-criterion evidence |
 
 The default pins reviews to Gemini 3.6 Flash so review behavior does not change
 when OpenRouter adjusts automatic routing. Set `OPENROUTER_REVIEW_MODEL` to use
@@ -110,6 +111,8 @@ secret is present, Actions approvals are enabled, and the workflow run has not
 been blocked by an environment or organization policy. Missing OpenRouter
 configuration, network failures, malformed model output, and provider or
 prompt-injection guardrail refusals produce neutral `REVIEW_BLOCKED` comments.
-They no longer crash the job or masquerade as approval/rejection. Use manual
+Safe reason codes distinguish truncated, missing, malformed JSON, and
+schema-invalid responses without logging model output. They no longer crash the
+job or masquerade as approval/rejection. Use manual
 workflow dispatch after correcting the failure; security-focused diffs that a
 provider still refuses require human review.

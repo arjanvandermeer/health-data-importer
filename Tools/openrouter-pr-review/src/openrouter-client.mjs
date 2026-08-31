@@ -76,21 +76,38 @@ const reviewSchema = {
 };
 
 export class OpenRouterReviewError extends Error {
-  constructor(message, { category, status = null, retryable = false, cause } = {}) {
+  constructor(message, {
+    category,
+    status = null,
+    retryable = false,
+    reason = null,
+    finishReason = null,
+    cause,
+  } = {}) {
     super(message, cause ? { cause } : undefined);
     this.name = "OpenRouterReviewError";
     this.category = category ?? "provider_unknown";
     this.status = status;
     this.retryable = retryable;
+    this.reason = reason;
+    this.finishReason = finishReason;
   }
 }
 
 export class OpenRouterClient {
-  constructor({ endpoint, apiKey, model, repository, fetchImplementation = fetch }) {
+  constructor({
+    endpoint,
+    apiKey,
+    model,
+    repository,
+    maximumOutputTokens = 20_000,
+    fetchImplementation = fetch,
+  }) {
     this.endpoint = endpoint;
     this.apiKey = apiKey;
     this.model = model;
     this.repository = repository;
+    this.maximumOutputTokens = maximumOutputTokens;
     this.fetchImplementation = fetchImplementation;
   }
 
@@ -98,7 +115,7 @@ export class OpenRouterClient {
     const response = await this.#requestWithRetry({
       model: this.model,
       temperature: 0,
-      max_tokens: 8_000,
+      max_tokens: this.maximumOutputTokens,
       provider: { require_parameters: true },
       response_format: {
         type: "json_schema",
@@ -123,10 +140,21 @@ export class OpenRouterClient {
         cause: error,
       });
     }
-    const content = payload?.choices?.[0]?.message?.content;
+    const choice = payload?.choices?.[0];
+    const finishReason = typeof choice?.finish_reason === "string" ? choice.finish_reason : null;
+    if (finishReason === "length") {
+      throw new OpenRouterReviewError("OpenRouter truncated the structured review at the output-token limit.", {
+        category: "provider_response",
+        reason: "output_truncated",
+        finishReason,
+      });
+    }
+    const content = choice?.message?.content;
     if (typeof content !== "string" || content.trim() === "") {
       throw new OpenRouterReviewError(`OpenRouter returned no review content: ${JSON.stringify(payload).slice(0, 1_000)}`, {
         category: "provider_response",
+        reason: "missing_content",
+        finishReason,
       });
     }
 
@@ -136,6 +164,8 @@ export class OpenRouterClient {
     } catch (error) {
       throw new OpenRouterReviewError(`OpenRouter returned invalid JSON: ${error.message}`, {
         category: "provider_response",
+        reason: "invalid_json",
+        finishReason,
         cause: error,
       });
     }
@@ -147,6 +177,8 @@ export class OpenRouterClient {
     } catch (error) {
       throw new OpenRouterReviewError(`OpenRouter returned an invalid review: ${error.message}`, {
         category: "provider_response",
+        reason: "invalid_review",
+        finishReason,
         cause: error,
       });
     }
@@ -219,6 +251,8 @@ The changedLineRanges field is workflow-generated location metadata. Every path 
 When citationCorrection is present, it is workflow-generated feedback that the previous review cited lines outside changedLineRanges. Return a complete fresh review, preserve any substantive findings, and replace every listed invalid citation with precise evidence from changedLineRanges. Do not repeat the rejected locations.
 
 Return exactly one criterionAssessments entry for every acceptanceCriteria item in the user input, preserving its id. Mark it SATISFIED only when the supplied diff contains both precise implementation evidence and precise regression-test evidence. Return exactly one priorFindingAssessments entry for every priorFindings item, preserving its id. Mark it RESOLVED only with precise evidence in the current diff. Do not omit, rename, or invent assessment ids.
+
+Be concise. Keep summaries, rationales, evidence descriptions, and recommendations brief while preserving exact paths, lines, criterion ids, and substantive findings.
 
 Set blocking=true for anything that can cause incorrect behavior, security or privacy exposure, data loss, broken contracts, failed acceptance criteria, missing durable regression coverage, stale required documentation, or unsafe deployment. Choose APPROVE only when no blocking findings exist, every acceptance criterion is satisfied with implementation and test evidence, and every prior finding is resolved with evidence. You are advising a deterministic policy layer; you cannot override CI, issue-link, stale-SHA, diff-completeness, acceptance-criteria, or prior-finding gates.`;
 
