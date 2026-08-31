@@ -432,6 +432,7 @@ test("OpenRouter request uses strict structured output and authoritative changed
   const result = await client.review({ diff: "untrusted", changedLineRanges, citationCorrection });
 
   assert.equal(requestBody.model, "openrouter/auto");
+  assert.equal(requestBody.max_tokens, 20_000);
   assert.equal(requestBody.response_format.type, "json_schema");
   assert.equal(requestBody.response_format.json_schema.strict, true);
   assert.ok(requestBody.response_format.json_schema.schema.required.includes("criterionAssessments"));
@@ -442,8 +443,88 @@ test("OpenRouter request uses strict structured output and authoritative changed
   assert.deepEqual(modelInput.citationCorrection, citationCorrection);
   assert.match(requestBody.messages[0].content, /authoritative new-file line numbers/);
   assert.match(requestBody.messages[0].content, /complete fresh review/);
+  assert.match(requestBody.messages[0].content, /Be concise/);
   assert.equal(result.model, "provider/review-model");
   assert.equal(result.review.decision, "APPROVE");
+});
+
+test("OpenRouter output budget is configurable for evidence-heavy reviews", async () => {
+  let requestBody;
+  const client = new OpenRouterClient({
+    endpoint: "https://openrouter.example/v1/chat/completions",
+    apiKey: "test-key",
+    model: "provider/model",
+    repository: "owner/repository",
+    maximumOutputTokens: 24_000,
+    fetchImplementation: async (_url, request) => {
+      requestBody = JSON.parse(request.body);
+      return Response.json({
+        choices: [{ finish_reason: "stop", message: { content: JSON.stringify(validReview()) } }],
+      });
+    },
+  });
+
+  await client.review({
+    acceptanceCriteria: Array.from({ length: 20 }, (_, index) => ({ id: `${index}` })),
+  });
+  assert.equal(requestBody.max_tokens, 24_000);
+});
+
+test("OpenRouter classifies token-limited structured output without logging content", async () => {
+  const client = new OpenRouterClient({
+    endpoint: "https://openrouter.example/v1/chat/completions",
+    apiKey: "test-key",
+    model: "provider/model",
+    repository: "owner/repository",
+    fetchImplementation: async () => Response.json({
+      choices: [{
+        finish_reason: "length",
+        message: { content: "sensitive partial model output" },
+      }],
+    }),
+  });
+
+  await assert.rejects(
+    () => client.review({ diff: "untrusted" }),
+    (error) => error instanceof OpenRouterReviewError
+      && error.category === "provider_response"
+      && error.reason === "output_truncated"
+      && error.finishReason === "length"
+      && !error.message.includes("sensitive partial model output")
+  );
+});
+
+test("OpenRouter reports distinct safe reasons for unusable structured responses", async () => {
+  const cases = [
+    {
+      expectedReason: "missing_content",
+      payload: { choices: [{ finish_reason: "stop", message: { content: "" } }] },
+    },
+    {
+      expectedReason: "invalid_json",
+      payload: { choices: [{ finish_reason: "stop", message: { content: "not-json" } }] },
+    },
+    {
+      expectedReason: "invalid_review",
+      payload: { choices: [{ finish_reason: "stop", message: { content: "{}" } }] },
+    },
+  ];
+
+  for (const testCase of cases) {
+    const client = new OpenRouterClient({
+      endpoint: "https://openrouter.example/v1/chat/completions",
+      apiKey: "test-key",
+      model: "provider/model",
+      repository: "owner/repository",
+      fetchImplementation: async () => Response.json(testCase.payload),
+    });
+    await assert.rejects(
+      () => client.review({ diff: "untrusted" }),
+      (error) => error instanceof OpenRouterReviewError
+        && error.category === "provider_response"
+        && error.reason === testCase.expectedReason
+    );
+  }
 });
 
 test("OpenRouter does not retry permanent client errors", async () => {
@@ -528,6 +609,10 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
     review,
     /OPENROUTER_REVIEW_MODEL: \$\{\{ vars\.OPENROUTER_REVIEW_MODEL \|\| 'google\/gemini-3\.6-flash' \}\}/
   );
+  assert.match(
+    review,
+    /MAX_OUTPUT_TOKENS: \$\{\{ vars\.OPENROUTER_REVIEW_MAX_OUTPUT_TOKENS \|\| '20000' \}\}/
+  );
   assert.doesNotMatch(review, /OPENROUTER_API_KEY:.*OPENROUTER_GITHUBPR_APIKEY_NOFILTERING/);
   assert.doesNotMatch(review, /secrets\.OPENROUTER_GITHUBPR_APIKEY \}\}/);
   assert.doesNotMatch(review, /ref: \$\{\{ needs\.prepare\.outputs\.head_sha \}\}/);
@@ -552,6 +637,9 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
     runner,
     /environment\.OPENROUTER_REVIEW_MODEL \|\| DEFAULT_OPENROUTER_REVIEW_MODEL/
   );
+  assert.match(runner, /maximumOutputTokens: positiveInteger\(environment\.MAX_OUTPUT_TOKENS, 20_000\)/);
+  assert.match(runner, /error\.reason/);
+  assert.match(runner, /error\.finishReason/);
 });
 
 test("quality gate supports a trusted script validating a separate candidate checkout", async () => {
