@@ -321,19 +321,6 @@
 				DEVELOPMENT_TEAM = RH3P6FM765;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = HealthDataImporterIOS/Info.plist;
-				INFOPLIST_KEY_CFBundleIconName = AppIcon;
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_CFBundleDisplayName = "Health Importer";
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Select health documents to extract Apple Health data.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Compare the patient's date of birth with the active Apple Health profile before accepting imported data.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Health Report Importer does not currently write data to Apple Health. Any future write operation will require your separate confirmation.";
-				INFOPLIST_KEY_SentryDSN = "$(SENTRY_DSN)";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -357,19 +344,6 @@
 				DEVELOPMENT_TEAM = RH3P6FM765;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = HealthDataImporterIOS/Info.plist;
-				INFOPLIST_KEY_CFBundleIconName = AppIcon;
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_CFBundleDisplayName = "Health Importer";
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Select health documents to extract Apple Health data.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Compare the patient's date of birth with the active Apple Health profile before accepting imported data.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Health Report Importer does not currently write data to Apple Health. Any future write operation will require your separate confirmation.";
-				INFOPLIST_KEY_SentryDSN = "$(SENTRY_DSN)";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

@@ -136,7 +136,6 @@ import Testing
 
     #expect(project.contains("sentry-cocoa.git"))
     #expect(project.contains("version = 9.24.0"))
-    #expect(project.contains("INFOPLIST_KEY_SentryDSN = \"$(SENTRY_DSN)\""))
     #expect(project.components(separatedBy: "INFOPLIST_FILE = HealthDataImporterIOS/Info.plist;").count == 3)
     let infoPlist = try String(
         contentsOf: repositoryRoot.appendingPathComponent("iOS/HealthDataImporterIOS/Info.plist"),
@@ -144,6 +143,8 @@ import Testing
     )
     #expect(infoPlist.contains("<key>GitCommitSHA</key>"))
     #expect(infoPlist.contains("<string>$(CI_COMMIT)</string>"))
+    #expect(infoPlist.contains("<key>SentryDSN</key>"))
+    #expect(infoPlist.contains("<string>$(SENTRY_DSN)</string>"))
     #expect(app.contains("SentryImportTelemetry.start()"))
     #expect(home.contains("recordingTelemetry(with: SentryImportTelemetry.recorder)"))
     #expect(home.contains("Text(AppBuildIdentity.displayName)"))
@@ -216,17 +217,24 @@ import Testing
             .appendingPathComponent("iOS/HealthDataImporterIOS.xcodeproj/project.pbxproj"),
         encoding: .utf8
     )
+    let infoPlist = try String(
+        contentsOf: repositoryRoot.appendingPathComponent("iOS/HealthDataImporterIOS/Info.plist"),
+        encoding: .utf8
+    )
     let iconData = try Data(
         contentsOf: repositoryRoot.appendingPathComponent(
             "iOS/HealthDataImporterIOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
         )
     )
 
-    #expect(project.contains("INFOPLIST_KEY_NSHealthShareUsageDescription"))
-    #expect(project.contains("INFOPLIST_KEY_NSHealthUpdateUsageDescription"))
-    #expect(project.contains("INFOPLIST_KEY_CFBundleIconName = AppIcon;"))
+    #expect(infoPlist.contains("<key>NSHealthShareUsageDescription</key>"))
+    #expect(infoPlist.contains("<key>NSHealthUpdateUsageDescription</key>"))
+    #expect(infoPlist.contains("<key>CFBundleIconName</key>"))
+    #expect(infoPlist.contains("<string>AppIcon</string>"))
+    #expect(infoPlist.contains("<key>ITSAppUsesNonExemptEncryption</key>"))
+    #expect(infoPlist.contains("<false/>"))
     #expect(project.components(separatedBy: "GENERATE_INFOPLIST_FILE = NO;").count == 3)
-    #expect(project.components(separatedBy: "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;").count == 3)
+    #expect(!project.contains("INFOPLIST_KEY_"))
     #expect(project.contains("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;"))
     #expect(project.components(separatedBy: "CURRENT_PROJECT_VERSION = 6;").count == 3)
     #expect(pngDimensions(iconData) == [1024, 1024])
