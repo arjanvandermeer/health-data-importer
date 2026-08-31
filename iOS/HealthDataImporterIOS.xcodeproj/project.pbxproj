@@ -13,7 +13,7 @@
 		100000000000000000000004 /* SentryImportTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000004 /* SentryImportTelemetry.swift */; };
 		100000000000000000000019 /* HealthDataImporterCore in Frameworks */ = {isa = PBXBuildFile; productRef = B00000000000000000000001 /* HealthDataImporterCore */; };
 		10000000000000000000001A /* HealthDataImporterAppSupport in Frameworks */ = {isa = PBXBuildFile; productRef = B00000000000000000000002 /* HealthDataImporterAppSupport */; };
-		10000000000000000000001B /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = B00000000000000000000003 /* Sentry */; };
+		10000000000000000000001B /* SentrySwiftUI in Frameworks */ = {isa = PBXBuildFile; productRef = B00000000000000000000003 /* SentrySwiftUI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -33,7 +33,7 @@
 			files = (
 				100000000000000000000019 /* HealthDataImporterCore in Frameworks */,
 				10000000000000000000001A /* HealthDataImporterAppSupport in Frameworks */,
-				10000000000000000000001B /* Sentry in Frameworks */,
+				10000000000000000000001B /* SentrySwiftUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -88,7 +88,7 @@
 			packageProductDependencies = (
 				B00000000000000000000001 /* HealthDataImporterCore */,
 				B00000000000000000000002 /* HealthDataImporterAppSupport */,
-				B00000000000000000000003 /* Sentry */,
+				B00000000000000000000003 /* SentrySwiftUI */,
 			);
 			productName = HealthDataImporterIOS;
 			productReference = 200000000000000000000011 /* HealthDataImporterIOS.app */;
@@ -184,10 +184,10 @@
 			package = A00000000000000000000001 /* XCLocalSwiftPackageReference ".." */;
 			productName = HealthDataImporterAppSupport;
 		};
-		B00000000000000000000003 /* Sentry */ = {
+		B00000000000000000000003 /* SentrySwiftUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = A00000000000000000000002 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
-			productName = Sentry;
+			productName = SentrySwiftUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 
@@ -325,7 +325,6 @@
 				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Select health documents to extract Apple Health data.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Compare the patient's date of birth with the active Apple Health profile before accepting imported data.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Health Report Importer does not currently write data to Apple Health. Any future write operation will require your separate confirmation.";
-				INFOPLIST_KEY_SentryDSN = "$(SENTRY_DSN)";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -360,7 +359,6 @@
 				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Select health documents to extract Apple Health data.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Compare the patient's date of birth with the active Apple Health profile before accepting imported data.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Health Report Importer does not currently write data to Apple Health. Any future write operation will require your separate confirmation.";
-				INFOPLIST_KEY_SentryDSN = "$(SENTRY_DSN)";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

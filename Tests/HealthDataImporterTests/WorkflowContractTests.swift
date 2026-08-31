@@ -133,20 +133,50 @@ import Testing
             .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
         encoding: .utf8
     )
+    let readme = try String(
+        contentsOf: repositoryRoot.appendingPathComponent("README.md"),
+        encoding: .utf8
+    )
 
     #expect(project.contains("sentry-cocoa.git"))
     #expect(project.contains("version = 9.24.0"))
-    #expect(project.contains("INFOPLIST_KEY_SentryDSN = \"$(SENTRY_DSN)\""))
+    #expect(project.contains("productName = SentrySwiftUI"))
+    #expect(!project.contains("INFOPLIST_KEY_SentryDSN"))
     #expect(app.contains("SentryImportTelemetry.start()"))
-    #expect(home.contains("recordingTelemetry(with: SentryImportTelemetry.record)"))
+    #expect(home.contains("SentryImportTelemetry.record(telemetry)"))
+    #expect(home.contains("import SentrySwiftUI"))
+    #expect(home.contains(".sentryTrace(\"Import Home\", waitForFullDisplay: true)"))
+    #expect(home.contains("SentrySDK.reportFullyDisplayed()"))
+    #expect(home.contains("SentryImportTelemetry.recordAction(\"select_health_document\")"))
     #expect(telemetry.contains("options.sendDefaultPii = false"))
+    #expect(telemetry.contains("private static let dsn = \"https://"))
     #expect(telemetry.contains("options.attachScreenshot = false"))
     #expect(telemetry.contains("options.attachViewHierarchy = false"))
     #expect(telemetry.contains("options.enableMemoryIntrospection = false"))
+    #expect(telemetry.contains("options.sampleRate = 1.0"))
+    #expect(telemetry.contains("options.tracesSampleRate = 1.0"))
+    #expect(telemetry.contains("options.enableAutoSessionTracking = true"))
+    #expect(telemetry.contains("options.enableAppHangTracking = true"))
+    #expect(telemetry.contains("options.enableWatchdogTerminationTracking = true"))
+    #expect(telemetry.contains("options.enableMetricKit = true"))
+    #expect(telemetry.contains("options.enableTimeToFullDisplayTracing = true"))
+    #expect(telemetry.contains("options.enableCaptureFailedRequests = true"))
+    #expect(telemetry.contains("options.configureProfiling"))
+    #expect(telemetry.contains("SentrySDK.startTransaction"))
+    #expect(telemetry.contains("operation: \"health.import\""))
+    #expect(telemetry.contains("operation: \"ui.action\""))
+    #expect(telemetry.contains("guard telemetry.outcome == .failed || telemetry.outcome == .timedOut else"))
+    #expect(telemetry.contains("SentryMessage(formatted: \"Health document import failed\")"))
+    #expect(!telemetry.contains("health_import_finished"))
+    #expect(!telemetry.contains("SentrySDK.capture(message:"))
     #expect(!telemetry.contains("fileName"))
     #expect(!telemetry.contains("document.text"))
     #expect(!telemetry.contains("patient"))
     #expect(!telemetry.contains("observations"))
+    #expect(readme.contains("Session Replay is intentionally disabled"))
+    #expect(readme.contains("Routine launches, successful or cancelled imports, and button activity use"))
+    #expect(readme.contains("imports create error events"))
+    #expect(readme.contains("Revisit these rates before broad production rollout"))
 }
 
 @Test func appleFoundationGenerationOptionsSupportXcode26AndXcode27() throws {
