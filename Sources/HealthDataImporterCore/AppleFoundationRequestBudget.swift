@@ -12,6 +12,19 @@ struct AppleFoundationPreparedRequest: Sendable {
 }
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
+protocol AppleFoundationTokenCounting: Sendable {
+    var contextSize: Int { get }
+    func tokenCount(for prompt: FoundationModels.Prompt) async throws -> Int
+    func tokenCount(for instructions: Instructions) async throws -> Int
+    func tokenCount(for schema: GenerationSchema) async throws -> Int
+}
+
+#if compiler(>=6.3)
+@available(iOS 26.4, macOS 26.4, visionOS 26.4, *)
+extension SystemLanguageModel: AppleFoundationTokenCounting {}
+#endif
+
+@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 enum AppleFoundationRequestBudgetError: LocalizedError, Equatable {
     case fixedRequestExceedsContext(contextSize: Int, requiredTokens: Int)
     case documentCannotFit(contextSize: Int, requiredTokens: Int)
@@ -31,41 +44,51 @@ enum AppleFoundationRequestBudget {
     static func prepare(
         document: ImportedDocument,
         instructions: String,
-        model: SystemLanguageModel
+        model: SystemLanguageModel,
+        tokenCounter: (any AppleFoundationTokenCounting)? = nil
     ) async throws -> AppleFoundationPreparedRequest {
 #if compiler(>=6.3)
         if #available(iOS 26.4, macOS 26.4, visionOS 26.4, *) {
-            let instructionTokens = try await model.tokenCount(
-                for: Instructions(instructions)
-            )
-            let schemaTokens = try await model.tokenCount(
-                for: AppleFoundationMetadataExtraction.generationSchema
-            )
-            let fixedTokens = instructionTokens
-                + schemaTokens
-                + AppleFoundationInputBudget.reservedResponseTokens
-                + AppleFoundationInputBudget.safetyMarginTokens
-            guard fixedTokens < model.contextSize else {
-                throw AppleFoundationRequestBudgetError.fixedRequestExceedsContext(
-                    contextSize: model.contextSize,
-                    requiredTokens: fixedTokens
-                )
-            }
-
-            return try await prepareMeasured(
+            return try await prepareTokenCounted(
                 document: document,
-                contextSize: model.contextSize,
-                fixedTokens: fixedTokens
-            ) { userPrompt in
-                try await model.tokenCount(for: FoundationModels.Prompt(userPrompt))
-            }
+                instructions: instructions,
+                counter: tokenCounter ?? model
+            )
         }
 #endif
 
-        return try await prepareFallback(
-            document: document,
-            instructions: instructions
+        return try await prepareFallback(document: document, instructions: instructions)
+    }
+
+    static func prepareTokenCounted(
+        document: ImportedDocument,
+        instructions: String,
+        counter: any AppleFoundationTokenCounting
+    ) async throws -> AppleFoundationPreparedRequest {
+        let instructionTokens = try await counter.tokenCount(
+            for: Instructions(instructions)
         )
+        let schemaTokens = try await counter.tokenCount(
+            for: AppleFoundationMetadataExtraction.generationSchema
+        )
+        let fixedTokens = instructionTokens
+            + schemaTokens
+            + AppleFoundationInputBudget.reservedResponseTokens
+            + AppleFoundationInputBudget.safetyMarginTokens
+        guard fixedTokens < counter.contextSize else {
+            throw AppleFoundationRequestBudgetError.fixedRequestExceedsContext(
+                contextSize: counter.contextSize,
+                requiredTokens: fixedTokens
+            )
+        }
+
+        return try await prepareMeasured(
+            document: document,
+            contextSize: counter.contextSize,
+            fixedTokens: fixedTokens
+        ) { userPrompt in
+            try await counter.tokenCount(for: FoundationModels.Prompt(userPrompt))
+        }
     }
 
     static func prepareMeasured(

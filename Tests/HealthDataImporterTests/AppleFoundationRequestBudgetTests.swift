@@ -6,21 +6,82 @@ import Testing
 import FoundationModels
 
 struct AppleFoundationRequestBudgetTests {
-    @Test func availableSystemModelTokenizerMeasuresTheCompleteRequest() async throws {
-#if compiler(>=6.3)
-        guard #available(iOS 26.4, macOS 26.4, visionOS 26.4, *) else { return }
+    @Test func productionBudgetSelectorUsesInjectedTokensOrTheLegacyFallback() async throws {
+        guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
         let model = SystemLanguageModel.default
-        guard model.isAvailable else { return }
+        let document = requestBudgetDocument(text: "Height 178 cm")
+#if compiler(>=6.3)
+        if #available(iOS 26.4, macOS 26.4, visionOS 26.4, *) {
+            let prepared = try await AppleFoundationRequestBudget.prepare(
+                document: document,
+                instructions: "Extract.",
+                model: model,
+                tokenCounter: StubAppleFoundationTokenCounter(
+                    contextSize: 4_096,
+                    instructionTokens: 100,
+                    schemaTokens: 500,
+                    promptTokens: 400
+                )
+            )
+            #expect(prepared.measuredInputTokens != nil)
+            return
+        }
+#endif
 
         let prepared = try await AppleFoundationRequestBudget.prepare(
-            document: requestBudgetDocument(text: "Height 178 cm"),
-            instructions: "Extract only source-backed health metadata.",
+            document: document,
+            instructions: "Extract.",
             model: model
         )
+        #expect(prepared.measuredInputTokens == nil)
+    }
 
-        #expect(prepared.measuredInputTokens != nil)
-        #expect(prepared.measuredInputTokens.orZero <= model.contextSize)
+    @Test func tokenCounterMeasuresTheCompleteRequestWithoutRequiringAppleIntelligence() async throws {
+#if compiler(>=6.3)
+        guard #available(iOS 26.4, macOS 26.4, visionOS 26.4, *) else { return }
+        let counter = StubAppleFoundationTokenCounter(
+            contextSize: 4_096,
+            instructionTokens: 120,
+            schemaTokens: 640,
+            promptTokens: 500
+        )
+
+        let prepared = try await AppleFoundationRequestBudget.prepareTokenCounted(
+            document: requestBudgetDocument(text: "Height 178 cm"),
+            instructions: "Extract only source-backed health metadata.",
+            counter: counter
+        )
+
+        #expect(
+            prepared.measuredInputTokens
+                == 120
+                    + 640
+                    + AppleFoundationInputBudget.reservedResponseTokens
+                    + AppleFoundationInputBudget.safetyMarginTokens
+                    + 500
+        )
+        #expect(prepared.measuredInputTokens.orZero <= counter.contextSize)
         #expect(prepared.document.text == "Height 178 cm")
+#endif
+    }
+
+    @Test func tokenCounterRejectsFixedContentThatConsumesTheContext() async {
+#if compiler(>=6.3)
+        guard #available(iOS 26.4, macOS 26.4, visionOS 26.4, *) else { return }
+        let counter = StubAppleFoundationTokenCounter(
+            contextSize: 4_096,
+            instructionTokens: 2_000,
+            schemaTokens: 1_000,
+            promptTokens: 1
+        )
+
+        await #expect(throws: AppleFoundationRequestBudgetError.self) {
+            try await AppleFoundationRequestBudget.prepareTokenCounted(
+                document: requestBudgetDocument(text: "Height 178 cm"),
+                instructions: "Extract.",
+                counter: counter
+            )
+        }
 #endif
     }
 
@@ -168,5 +229,25 @@ struct AppleFoundationRequestBudgetTests {
 
 private extension Optional where Wrapped == Int {
     var orZero: Int { self ?? 0 }
+}
+
+@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
+private struct StubAppleFoundationTokenCounter: AppleFoundationTokenCounting {
+    let contextSize: Int
+    let instructionTokens: Int
+    let schemaTokens: Int
+    let promptTokens: Int
+
+    func tokenCount(for prompt: FoundationModels.Prompt) async throws -> Int {
+        promptTokens
+    }
+
+    func tokenCount(for instructions: Instructions) async throws -> Int {
+        instructionTokens
+    }
+
+    func tokenCount(for schema: GenerationSchema) async throws -> Int {
+        schemaTokens
+    }
 }
 #endif

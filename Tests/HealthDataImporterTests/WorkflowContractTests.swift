@@ -170,7 +170,8 @@ import Testing
         encoding: .utf8
     )
     #expect(budgetSource.contains("#if compiler(>=6.3)"))
-    #expect(budgetSource.contains("model.tokenCount"))
+    #expect(budgetSource.contains("extension SystemLanguageModel: AppleFoundationTokenCounting"))
+    #expect(budgetSource.contains("counter.tokenCount"))
     #expect(budgetSource.contains("prepareFallback("))
 }
 
