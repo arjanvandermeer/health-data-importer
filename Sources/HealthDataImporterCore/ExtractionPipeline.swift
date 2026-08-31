@@ -18,7 +18,10 @@ struct ExtractionPipeline: Sendable {
         let prompt = try PromptResolver.resolve(for: configuration)
         let tokenizer = try DocumentTokenizer()
         let locallyInferredDate = DocumentDateInferrer.inferPrimaryDate(from: document.text)
-        let tokenized = try tokenizer.tokenizeDocument(fileName: document.fileName, text: document.text)
+        let tokenized = try tokenizer.tokenizeDocument(
+            fileName: document.modelFacingFileName,
+            text: document.text
+        )
         let tokenizedDocument = document.replacing(
             fileName: tokenized.tokenizedFileName,
             text: tokenized.tokenizedText
