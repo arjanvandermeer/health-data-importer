@@ -8,6 +8,10 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
     public let uploadedAt: Date
     public let storedFileName: String
     public let contentSHA256: String?
+    public let processedOutput: String?
+    public let originalRemovedAt: Date?
+
+    public var hasOriginal: Bool { originalRemovedAt == nil }
 
     public init(
         id: UUID,
@@ -15,7 +19,9 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
         documentDate: String?,
         uploadedAt: Date,
         storedFileName: String,
-        contentSHA256: String? = nil
+        contentSHA256: String? = nil,
+        processedOutput: String? = nil,
+        originalRemovedAt: Date? = nil
     ) {
         self.id = id
         self.fileName = fileName
@@ -23,6 +29,8 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
         self.uploadedAt = uploadedAt
         self.storedFileName = storedFileName
         self.contentSHA256 = contentSHA256
+        self.processedOutput = processedOutput
+        self.originalRemovedAt = originalRemovedAt
     }
 }
 
@@ -64,7 +72,11 @@ public enum ImportArchiveCoordinator {
         originalFileURL: URL
     ) -> ArchivedImportResult {
         archive(processedImport, originalFileURL: originalFileURL) { fileURL, documentDate in
-            try ImportedFileStore().store(fileAt: fileURL, documentDate: documentDate)
+            try ImportedFileStore().store(
+                fileAt: fileURL,
+                documentDate: documentDate,
+                processedOutput: processedImport.output
+            )
         }
     }
 
@@ -140,7 +152,12 @@ public struct ImportedFileStore: @unchecked Sendable {
         try fileManager.createDirectory(at: self.rootURL, withIntermediateDirectories: true)
     }
 
-    public func store(fileAt sourceURL: URL, documentDate: String?, uploadedAt: Date = Date()) throws -> StoredImportedFile {
+    public func store(
+        fileAt sourceURL: URL,
+        documentDate: String?,
+        uploadedAt: Date = Date(),
+        processedOutput: String? = nil
+    ) throws -> StoredImportedFile {
         try withOperationLock {
             let id = UUID()
             let safeName = Self.sanitizedFileName(sourceURL.lastPathComponent)
@@ -155,7 +172,8 @@ public struct ImportedFileStore: @unchecked Sendable {
                     documentDate: documentDate,
                     uploadedAt: uploadedAt,
                     storedFileName: storedFileName,
-                    contentSHA256: try digest(at: destination)
+                    contentSHA256: try digest(at: destination),
+                    processedOutput: processedOutput
                 )
                 try writeMetadata(record)
                 return record
@@ -197,7 +215,7 @@ public struct ImportedFileStore: @unchecked Sendable {
                 files.append(record)
 
                 let storedURL = try containedFileURL(named: record.storedFileName, within: rootURL)
-                if !fileManager.fileExists(atPath: storedURL.path) {
+                if record.hasOriginal && !fileManager.fileExists(atPath: storedURL.path) {
                     issues.append(
                         ImportedFileStoreIssue(
                             metadataFileName: metadataURL.lastPathComponent,
@@ -228,6 +246,9 @@ public struct ImportedFileStore: @unchecked Sendable {
     public func fileURL(for id: UUID) throws -> URL {
         try withOperationLock {
             let record = try record(for: id)
+            guard record.hasOriginal else {
+                throw ImportedFileStoreError.fileMissing(record.fileName)
+            }
             let url = try containedFileURL(named: record.storedFileName, within: rootURL)
             guard fileManager.fileExists(atPath: url.path) else {
                 throw ImportedFileStoreError.fileMissing(record.fileName)
@@ -241,6 +262,9 @@ public struct ImportedFileStore: @unchecked Sendable {
     public func retrieve(id: UUID, to destinationURL: URL) throws -> URL {
         try withOperationLock {
             let record = try record(for: id)
+            guard record.hasOriginal else {
+                throw ImportedFileStoreError.fileMissing(record.fileName)
+            }
             let finalURL = destinationURL.hasDirectoryPath
                 ? try containedFileURL(named: record.fileName, within: destinationURL)
                 : destinationURL
@@ -265,6 +289,39 @@ public struct ImportedFileStore: @unchecked Sendable {
     }
 
     public func delete(id: UUID) throws {
+        try deleteHealthData(id: id)
+    }
+
+    public func removeOriginal(id: UUID, removedAt: Date = Date()) throws {
+        try withOperationLock {
+            let record = try record(for: id)
+            guard record.hasOriginal else {
+                return
+            }
+            let fileURL = try containedFileURL(named: record.storedFileName, within: rootURL)
+            let updatedRecord = StoredImportedFile(
+                id: record.id,
+                fileName: record.fileName,
+                documentDate: record.documentDate,
+                uploadedAt: record.uploadedAt,
+                storedFileName: record.storedFileName,
+                contentSHA256: record.contentSHA256,
+                processedOutput: record.processedOutput,
+                originalRemovedAt: removedAt
+            )
+            try writeMetadata(updatedRecord)
+            do {
+                if fileManager.fileExists(atPath: fileURL.path) {
+                    try fileManager.removeItem(at: fileURL)
+                }
+            } catch {
+                try? writeMetadata(record)
+                throw error
+            }
+        }
+    }
+
+    public func deleteHealthData(id: UUID) throws {
         try withOperationLock {
             let record = try record(for: id)
             let fileURL = try containedFileURL(named: record.storedFileName, within: rootURL)

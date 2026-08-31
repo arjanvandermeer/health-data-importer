@@ -17,6 +17,8 @@ import HealthDataImporterCore
             .fields.first { $0.label == "Identifiers" }?.value == "Report ID: DHR-2026-0001"
     )
     #expect(result.metadataSections.first { $0.title == "Clinician" }?.fields.first?.value == "Dr. Demo Clinician")
+    #expect(result.documentTitle == "Report")
+    #expect(result.clinicianName == "Dr. Demo Clinician")
     #expect(result.observations(for: .accepted).map(\.name) == ["Height"])
     #expect(result.observations(for: .rejected).map(\.name) == ["Temperature"])
     #expect(result.observations(for: .unsupported).map(\.name) == ["Novel score"])
@@ -25,6 +27,46 @@ import HealthDataImporterCore
     #expect(result.warnings.contains("The source document was truncated before extraction."))
     #expect(result.warnings.contains("No active-user date of birth source is available."))
     #expect(result.warnings.contains("The original could not be archived."))
+}
+
+@Test func documentSummaryUsesArchivedMetadataAndOnlyAcceptedHealthValues() throws {
+    let stored = StoredImportedFile(
+        id: UUID(),
+        fileName: "annual_health_check.pdf",
+        documentDate: "2026-07-05",
+        uploadedAt: Date(timeIntervalSince1970: 1),
+        storedFileName: "stored.pdf",
+        processedOutput: makeValidatedImport().output
+    )
+
+    let result = try #require(ImportResultPresentation(storedFile: stored))
+
+    #expect(result.documentTitle == "Annual Health Check")
+    #expect(result.clinicianName == "Dr. Demo Clinician")
+    #expect(result.observationsForHealthSummary.map(\.name) == ["Height"])
+    #expect(result.observationsForHealthSummary.allSatisfy { $0.decision == .accepted })
+}
+
+@Test func archivedDocumentWithoutValidatedOutputHasNoSummaryPresentation() {
+    let stored = StoredImportedFile(
+        id: UUID(),
+        fileName: "legacy.pdf",
+        documentDate: nil,
+        uploadedAt: .distantPast,
+        storedFileName: "stored.pdf"
+    )
+
+    #expect(ImportResultPresentation(storedFile: stored) == nil)
+
+    let malformed = StoredImportedFile(
+        id: UUID(),
+        fileName: "malformed.pdf",
+        documentDate: nil,
+        uploadedAt: .distantPast,
+        storedFileName: "stored.pdf",
+        processedOutput: "{}"
+    )
+    #expect(ImportResultPresentation(storedFile: malformed) == nil)
 }
 
 @Test func structuredResultSurfacesNonBlockingPromptInjectionWarning() throws {
@@ -147,6 +189,7 @@ import HealthDataImporterCore
             fields: [ImportMetadataField(label: "Identifiers", value: "ABC")]
         )
     ])
+    #expect(result.documentTitle == "Health Document")
     #expect(result.warnings.isEmpty)
 }
 

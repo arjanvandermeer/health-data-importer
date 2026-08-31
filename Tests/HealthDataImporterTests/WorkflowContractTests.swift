@@ -86,6 +86,44 @@ import Testing
     #expect(!appSource.contains("Text(resultText)"))
 }
 
+@Test func iosImportWorkflowContainsTheApprovedFourScreenNavigationContract() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let appSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let uiTests = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOSUITests/HealthDataImporterIOSUITests.swift"),
+        encoding: .utf8
+    )
+    let project = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS.xcodeproj/project.pbxproj"),
+        encoding: .utf8
+    )
+
+    for screen in ["UploadScreen", "ProcessingScreen", "DocumentsScreen", "SummaryScreen"] {
+        #expect(appSource.contains("struct \(screen)"))
+    }
+    #expect(appSource.contains("Upload Health Document"))
+    #expect(appSource.contains("View Uploaded Documents"))
+    #expect(appSource.contains("Finding supported health data"))
+    #expect(appSource.contains("Remove All Health Data"))
+    #expect(appSource.contains("accessibilityReduceMotion"))
+    #expect(appSource.contains("viewModel.retryImport()"))
+    #expect(appSource.contains("Button(\"Cancel\", action: cancel)"))
+    #expect(appSource.contains("accessibilityIdentifier(\"cancel-upload\")"))
+    for screen in ["upload-screen", "processing-screen", "documents-screen", "summary-screen"] {
+        #expect(appSource.contains("accessibilityIdentifier(\"\(screen)\")"))
+        #expect(uiTests.contains("\"\(screen)\""))
+    }
+    #expect(uiTests.contains("XCTAttachment(screenshot: app.screenshot())"))
+    #expect(project.contains("HealthDataImporterIOSUITests.xctest"))
+    #expect(project.contains("com.apple.product-type.bundle.ui-testing"))
+}
+
 @Test func iosImportWorkflowAlwaysUsesTheOnDeviceAppleModel() throws {
     let repositoryRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
@@ -137,19 +175,34 @@ import Testing
         contentsOf: repositoryRoot.appendingPathComponent("README.md"),
         encoding: .utf8
     )
+    let infoPlist = try String(
+        contentsOf: repositoryRoot.appendingPathComponent("iOS/HealthDataImporterIOS/Info.plist"),
+        encoding: .utf8
+    )
 
     #expect(project.contains("sentry-cocoa.git"))
     #expect(project.contains("version = 9.24.0"))
     #expect(project.contains("productName = SentrySwiftUI"))
     #expect(!project.contains("INFOPLIST_KEY_SentryDSN"))
+    #expect(project.components(separatedBy: "INFOPLIST_FILE = HealthDataImporterIOS/Info.plist;").count == 3)
+    #expect(infoPlist.contains("<key>SentryDSN</key>"))
+    #expect(infoPlist.contains("<string>$(SENTRY_DSN)</string>"))
+    #expect(infoPlist.contains("<key>GitCommitSHA</key>"))
+    #expect(infoPlist.contains("<string>$(CI_COMMIT)</string>"))
     #expect(app.contains("SentryImportTelemetry.start()"))
-    #expect(home.contains("SentryImportTelemetry.record(telemetry)"))
+    #expect(home.contains("SentryImportTelemetry.recorder"))
+    #expect(home.contains("Text(AppBuildIdentity.displayName)"))
     #expect(home.contains("import SentrySwiftUI"))
     #expect(home.contains(".sentryTrace(\"Import Home\", waitForFullDisplay: true)"))
     #expect(home.contains("SentrySDK.reportFullyDisplayed()"))
     #expect(home.contains("SentryImportTelemetry.recordAction(\"select_health_document\")"))
     #expect(telemetry.contains("options.sendDefaultPii = false"))
-    #expect(telemetry.contains("private static let dsn = \"https://"))
+    #expect(telemetry.contains("object(forInfoDictionaryKey: \"SentryDSN\")"))
+    #expect(!telemetry.contains("private static let dsn = \"https://"))
+    #expect(telemetry.contains("static let recorder: @Sendable (ImportTelemetryEvent) -> Void"))
+    #expect(telemetry.contains("commit.unicodeScalars.allSatisfy(hexadecimal.contains)"))
+    #expect(telemetry.contains("\"app_build\": AppBuildIdentity.buildNumber"))
+    #expect(telemetry.contains("\"git_commit\": AppBuildIdentity.shortCommit ?? \"local\""))
     #expect(telemetry.contains("options.attachScreenshot = false"))
     #expect(telemetry.contains("options.attachViewHierarchy = false"))
     #expect(telemetry.contains("options.enableMemoryIntrospection = false"))
@@ -217,14 +270,54 @@ import Testing
             "iOS/HealthDataImporterIOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
         )
     )
+    let infoPlist = try String(
+        contentsOf: repositoryRoot.appendingPathComponent("iOS/HealthDataImporterIOS/Info.plist"),
+        encoding: .utf8
+    )
 
-    #expect(project.contains("INFOPLIST_KEY_NSHealthShareUsageDescription"))
-    #expect(project.contains("INFOPLIST_KEY_NSHealthUpdateUsageDescription"))
-    #expect(project.contains("INFOPLIST_KEY_CFBundleIconName = AppIcon;"))
-    #expect(project.components(separatedBy: "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;").count == 3)
+    #expect(infoPlist.contains("<key>NSHealthShareUsageDescription</key>"))
+    #expect(infoPlist.contains("<key>NSHealthUpdateUsageDescription</key>"))
+    #expect(infoPlist.contains("<key>CFBundleIconName</key>"))
+    #expect(infoPlist.contains("<string>AppIcon</string>"))
+    #expect(infoPlist.contains("<key>ITSAppUsesNonExemptEncryption</key>"))
+    #expect(infoPlist.contains("<false/>"))
+    #expect(project.components(separatedBy: "GENERATE_INFOPLIST_FILE = NO;").count == 3)
+    #expect(!project.contains("INFOPLIST_KEY_"))
     #expect(project.contains("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;"))
     #expect(project.components(separatedBy: "CURRENT_PROJECT_VERSION = 6;").count == 3)
     #expect(pngDimensions(iconData) == [1024, 1024])
+}
+
+@Test func iosAssetCatalogDefinesAccentColor() throws {
+    let accentColor = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/Assets.xcassets/AccentColor.colorset/Contents.json"),
+        encoding: .utf8
+    )
+
+    #expect(accentColor.contains("\"idiom\" : \"universal\""))
+    #expect(accentColor.contains("\"color-space\" : \"srgb\""))
+}
+
+@Test func repositoryIgnoresLocalWorktreeContainer() throws {
+    let gitignore = try String(
+        contentsOf: workflowRepositoryRoot().appendingPathComponent(".gitignore"),
+        encoding: .utf8
+    )
+
+    #expect(gitignore.components(separatedBy: .newlines).contains("/.worktrees/"))
+}
+
+@Test func qualityGateUsesAnIsolatedXcodeDerivedDataDirectory() throws {
+    let qualityGate = try String(
+        contentsOf: workflowRepositoryRoot().appendingPathComponent("scripts/quality-gate.sh"),
+        encoding: .utf8
+    )
+
+    #expect(qualityGate.contains("mktemp -d \"${TMPDIR:-/tmp}/health-data-importer-quality-derived-data.XXXXXX\""))
+    #expect(qualityGate.contains("trap cleanup EXIT"))
+    #expect(qualityGate.contains("temporary_paths+=(\"$derived_data\")"))
+    #expect(!qualityGate.contains("derived_data=\"${TMPDIR:-/tmp}/health-data-importer-quality-derived-data\""))
 }
 
 @Test func iosReleaseEntitlementsUseProductionICloudContainer() throws {

@@ -1,12 +1,21 @@
 import HealthDataImporterAppSupport
 import HealthDataImporterCore
+import QuickLook
 import Sentry
 import SentrySwiftUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum ImportRoute: Hashable {
+    case processing
+    case documents
+    case summary(UUID)
+}
+
 struct ImportHomeView: View {
     @State private var viewModel: ImportViewModel
+    @State private var path: [ImportRoute] = []
+    @State private var portraitAssetName: String
 
     init() {
         let configuration = LLMConfiguration(
@@ -15,126 +24,126 @@ struct ImportHomeView: View {
             model: "apple-foundation",
             apiKeySource: "on-device"
         )
-        let dependencies = ImportViewModelDependencies.live.recordingTelemetry { telemetry in
-            SentryImportTelemetry.record(telemetry)
-        }
+        let dependencies = ImportViewModelDependencies.live.recordingTelemetry(
+            with: SentryImportTelemetry.recorder
+        )
         _viewModel = State(
             initialValue: ImportViewModel(configuration: configuration, dependencies: dependencies)
+        )
+        _portraitAssetName = State(
+            initialValue: DoctorPortrait.assetNames.randomElement() ?? DoctorPortrait.assetNames[0]
         )
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    providerStatus
-
-                    Button {
-                        SentryImportTelemetry.recordAction("select_health_document")
-                        viewModel.beginSelection()
-                    } label: {
-                        Label("Select Health Document", systemImage: "doc.badge.plus")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(viewModel.state.isProcessing)
-
-                    if !viewModel.storedFiles.isEmpty {
-                        NavigationLink {
-                            StoredFilesView(files: viewModel.storedFiles)
-                        } label: {
-                            Label(
-                                "Imported Files (\(viewModel.storedFiles.count))",
-                                systemImage: "icloud.and.arrow.up"
-                            )
-                            .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                        .simultaneousGesture(TapGesture().onEnded {
-                            SentryImportTelemetry.recordAction("open_imported_files")
-                        })
-                    }
-
-                    workflowStatus
-
-                    if let storageWarning = viewModel.storageWarning {
-                        StatusMessageView(
-                            title: "Archive notice",
-                            message: storageWarning,
-                            systemImage: "exclamationmark.icloud",
-                            color: .orange
-                        )
-                    }
+        NavigationStack(path: $path) {
+            UploadScreen(
+                providerCapability: viewModel.providerCapability,
+                portraitAssetName: portraitAssetName,
+                hasDocuments: !viewModel.storedFiles.isEmpty,
+                storageWarning: viewModel.storageWarning,
+                cancel: {
+                    SentryImportTelemetry.recordAction("cancel_upload")
+                    viewModel.cancelSelection()
+                    path = []
+                },
+                selectDocument: {
+                    SentryImportTelemetry.recordAction("select_health_document")
+                    viewModel.beginSelection()
+                },
+                viewDocuments: {
+                    SentryImportTelemetry.recordAction("open_imported_files")
+                    path.append(.documents)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
+            )
+            .navigationDestination(for: ImportRoute.self) { route in
+                destination(for: route)
             }
-            .navigationTitle("Health Importer")
-            .task {
-                await viewModel.refreshStoredFiles()
-                SentrySDK.reportFullyDisplayed()
-            }
-            .navigationDestination(isPresented: resultDestination) {
-                if let result = viewModel.state.completedResult {
-                    ImportResultView(result: result)
-                }
-            }
-            .fileImporter(
-                isPresented: filePickerPresentation,
-                allowedContentTypes: [.pdf, .html],
-                allowsMultipleSelection: false
-            ) { result in
-                SentryImportTelemetry.recordAction("file_picker_completed")
-                viewModel.handleFileSelection(result)
-            }
+        }
+        .task {
+            await viewModel.refreshStoredFiles()
+            SentrySDK.reportFullyDisplayed()
+        }
+        .onChange(of: viewModel.state) { _, state in
+            updateNavigation(for: state)
+        }
+        .fileImporter(
+            isPresented: filePickerPresentation,
+            allowedContentTypes: [.pdf, .html],
+            allowsMultipleSelection: false
+        ) { result in
+            SentryImportTelemetry.recordAction("file_picker_completed")
+            viewModel.handleFileSelection(result)
         }
         .sentryTrace("Import Home", waitForFullDisplay: true)
     }
 
-    private var providerStatus: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(
-                viewModel.providerCapability.name,
-                systemImage: viewModel.providerCapability.name == "OpenRouter" ? "network" : "apple.logo"
+    @ViewBuilder
+    private func destination(for route: ImportRoute) -> some View {
+        switch route {
+        case .processing:
+            ProcessingScreen(
+                state: viewModel.state,
+                canRetry: viewModel.canRetry,
+                retry: {
+                    SentryImportTelemetry.recordAction("retry_import")
+                    viewModel.retryImport()
+                },
+                cancel: cancelProcessing
             )
-            .font(.headline)
-            Text(viewModel.providerCapability.detail)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+        case .documents:
+            DocumentsScreen(
+                files: viewModel.storedFiles,
+                storageWarning: viewModel.storageWarning,
+                refresh: viewModel.refreshStoredFiles,
+                selectDocument: {
+                    SentryImportTelemetry.recordAction("open_imported_summary")
+                    path.append(.summary($0.id))
+                }
+            )
+        case .summary(let id):
+            if let file = viewModel.storedFiles.first(where: { $0.id == id }) {
+                SummaryScreen(
+                    file: file,
+                    recordChanged: {
+                        Task { await viewModel.refreshStoredFiles() }
+                    },
+                    recordDeleted: {
+                        if path.last == .summary(id) {
+                            path.removeLast()
+                        }
+                        Task { await viewModel.refreshStoredFiles() }
+                    }
+                )
+            } else {
+                ContentUnavailableView(
+                    "Document unavailable",
+                    systemImage: "doc.questionmark",
+                    description: Text("This imported document is no longer available.")
+                )
+            }
         }
-        .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder
-    private var workflowStatus: some View {
-        if let progressTitle = viewModel.state.progressTitle {
-            VStack(alignment: .leading, spacing: 12) {
-                ProgressView(progressTitle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button(role: .cancel) {
-                    SentryImportTelemetry.recordAction("cancel_import")
-                    viewModel.cancelImport()
-                } label: {
-                    Label("Cancel", systemImage: "xmark.circle")
-                }
-                .buttonStyle(.bordered)
+    private func updateNavigation(for state: ImportWorkflowState) {
+        if state.isProcessing {
+            if path.last != .processing {
+                path.append(.processing)
             }
-        } else if let failure = viewModel.state.failure {
-            StatusMessageView(
-                title: failure.title,
-                message: failure.message,
-                systemImage: "exclamationmark.triangle",
-                color: .red
-            )
-        } else if viewModel.state == .cancelled {
-            StatusMessageView(
-                title: "Import cancelled",
-                message: "No extracted result was archived.",
-                systemImage: "xmark.circle",
-                color: .secondary
-            )
+        } else if state.completedResult != nil {
+            path = [.documents]
+        } else if state == .cancelled {
+            path = []
+        }
+    }
+
+    private func cancelProcessing() {
+        SentryImportTelemetry.recordAction("cancel_import")
+        if viewModel.state.isProcessing {
+            viewModel.cancelImport()
+        } else {
+            viewModel.dismissFailure()
+            path = []
         }
     }
 
@@ -148,16 +157,568 @@ struct ImportHomeView: View {
             }
         )
     }
+}
 
-    private var resultDestination: Binding<Bool> {
-        Binding(
-            get: { viewModel.state.completedResult != nil },
-            set: { isPresented in
-                if !isPresented {
-                    viewModel.dismissResult()
+struct UploadScreen: View {
+    let providerCapability: ImportProviderCapability
+    let portraitAssetName: String
+    let hasDocuments: Bool
+    let storageWarning: String?
+    let cancel: () -> Void
+    let selectDocument: () -> Void
+    let viewDocuments: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text("Health Report Importer")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+
+                Image(portraitAssetName)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 260, height: 260)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Bring your health data together")
+                        .font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Upload a health document to securely extract the test date, clinician, and key results.")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                }
+
+                Button(action: selectDocument) {
+                    Label("Upload Health Document", systemImage: "doc.badge.plus")
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .accessibilityIdentifier("upload-health-document")
+
+                if hasDocuments {
+                    Button(action: viewDocuments) {
+                        Label("View Uploaded Documents", systemImage: "doc.on.doc")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .accessibilityIdentifier("view-uploaded-documents")
+                }
+
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: providerCapability.name == "OpenRouter" ? "network" : "apple.logo")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(providerCapability.name).font(.headline)
+                        Text(providerCapability.detail)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+
+                if let storageWarning {
+                    StatusMessageView(
+                        title: "Archive notice",
+                        message: storageWarning,
+                        systemImage: "exclamationmark.icloud",
+                        color: .orange
+                    )
+                }
+
+                Text(AppBuildIdentity.displayName)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .accessibilityLabel("Application \(AppBuildIdentity.displayName)")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+        }
+        .accessibilityIdentifier("upload-screen")
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Cancel", action: cancel)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("cancel-upload")
+            }
+        }
+    }
+}
+
+struct ProcessingScreen: View {
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+
+    let state: ImportWorkflowState
+    let canRetry: Bool
+    let retry: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                VStack(spacing: 12) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.system(size: 42))
+                        .foregroundStyle(.blue)
+                    Text("Reading your health document")
+                        .font(.title2.bold())
+                    Text("We are finding supported health data and preparing a validated summary.")
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(24)
+                .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .shadow(color: .black.opacity(0.08), radius: 12, y: 2)
+
+                if let failure = state.failure {
+                    failureCard(failure)
+                } else {
+                    VStack(spacing: 0) {
+                        ProcessingStepRow(
+                            title: "File received",
+                            status: .complete,
+                            reduceMotion: accessibilityReduceMotion
+                        )
+                        Divider().padding(.leading, 52)
+                        ProcessingStepRow(
+                            title: "Finding supported health data",
+                            status: supportedDataStatus,
+                            reduceMotion: accessibilityReduceMotion
+                        )
+                        Divider().padding(.leading, 52)
+                        ProcessingStepRow(
+                            title: "Preparing summary",
+                            status: summaryStatus,
+                            reduceMotion: accessibilityReduceMotion
+                        )
+                    }
+                    .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                    Label("Processed securely. Your document stays private.", systemImage: "lock.shield")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                }
+
+                if state.failure == nil {
+                    Button(role: .cancel, action: cancel) {
+                        Text("Cancel")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
                 }
             }
-        )
+            .padding(16)
+        }
+        .accessibilityIdentifier("processing-screen")
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Processing")
+        .navigationBarBackButtonHidden(state.isProcessing)
+        .interactiveDismissDisabled(state.isProcessing)
+    }
+
+    private var supportedDataStatus: ProcessingStepStatus {
+        switch state {
+        case .validatingResults, .completed:
+            .complete
+        case .failed:
+            .failed
+        default:
+            .active
+        }
+    }
+
+    private var summaryStatus: ProcessingStepStatus {
+        switch state {
+        case .validatingResults:
+            .active
+        case .completed:
+            .complete
+        case .failed:
+            .failed
+        default:
+            .pending
+        }
+    }
+
+    private func failureCard(_ failure: ImportWorkflowFailure) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            StatusMessageView(
+                title: failure.title,
+                message: failure.message,
+                systemImage: "exclamationmark.triangle",
+                color: .red
+            )
+            if canRetry {
+                Button(action: retry) {
+                    Label("Try Again", systemImage: "arrow.clockwise")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            Button(role: .cancel, action: cancel) {
+                Text("Cancel")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(16)
+        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+private enum ProcessingStepStatus {
+    case pending
+    case active
+    case complete
+    case failed
+}
+
+private struct ProcessingStepRow: View {
+    let title: String
+    let status: ProcessingStepStatus
+    let reduceMotion: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            statusIcon
+                .frame(width: 24, height: 24)
+            Text(title)
+                .font(.body.weight(status == .active ? .semibold : .regular))
+            Spacer(minLength: 12)
+        }
+        .frame(minHeight: 58)
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(accessibilityValue)
+    }
+
+    @ViewBuilder
+    private var statusIcon: some View {
+        switch status {
+        case .pending:
+            Image(systemName: "circle")
+                .foregroundStyle(.tertiary)
+        case .active:
+            ProgressView()
+                .controlSize(reduceMotion ? .small : .regular)
+        case .complete:
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+        case .failed:
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(.red)
+        }
+    }
+
+    private var accessibilityValue: String {
+        switch status {
+        case .pending: "Pending"
+        case .active: "In progress"
+        case .complete: "Complete"
+        case .failed: "Failed"
+        }
+    }
+}
+
+struct DocumentsScreen: View {
+    let files: [StoredImportedFile]
+    let storageWarning: String?
+    let refresh: () async -> Void
+    let selectDocument: (StoredImportedFile) -> Void
+
+    var body: some View {
+        List {
+            if let storageWarning {
+                Section {
+                    StatusMessageView(
+                        title: "Archive notice",
+                        message: storageWarning,
+                        systemImage: "exclamationmark.icloud",
+                        color: .orange
+                    )
+                }
+            }
+
+            Section {
+                ForEach(files) { file in
+                    Button {
+                        selectDocument(file)
+                    } label: {
+                        DocumentRow(file: file)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("document-\(file.id.uuidString)")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .accessibilityIdentifier("documents-screen")
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Documents")
+        .overlay {
+            if files.isEmpty {
+                ContentUnavailableView(
+                    "No Uploaded Documents",
+                    systemImage: "doc",
+                    description: Text("Uploaded health documents will appear here.")
+                )
+            }
+        }
+        .task { await refresh() }
+    }
+}
+
+private struct DocumentRow: View {
+    let file: StoredImportedFile
+
+    private var presentation: ImportResultPresentation? {
+        ImportResultPresentation(storedFile: file)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(presentation?.documentTitle ?? file.displayTitle)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(file.documentDate ?? file.uploadedAt.formatted(date: .abbreviated, time: .omitted))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if let clinicianName = presentation?.clinicianName {
+                    Text(clinicianName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(file.hasOriginal ? "Original available" : "Extracted data only")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 12)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .contentShape(Rectangle())
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+struct SummaryScreen: View {
+    @State private var file: StoredImportedFile
+    @State private var previewURL: URL?
+    @State private var errorMessage: String?
+    @State private var confirmation: RemovalConfirmation?
+
+    let recordChanged: () -> Void
+    let recordDeleted: () -> Void
+
+    init(
+        file: StoredImportedFile,
+        recordChanged: @escaping () -> Void,
+        recordDeleted: @escaping () -> Void
+    ) {
+        _file = State(initialValue: file)
+        self.recordChanged = recordChanged
+        self.recordDeleted = recordDeleted
+    }
+
+    private var presentation: ImportResultPresentation? {
+        ImportResultPresentation(storedFile: file)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                documentOverview
+
+                if let presentation, !presentation.observationsForHealthSummary.isEmpty {
+                    LazyVGrid(
+                        columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())],
+                        spacing: 12
+                    ) {
+                        ForEach(presentation.observationsForHealthSummary) { observation in
+                            HealthMetricCard(observation: observation)
+                        }
+                    }
+                } else {
+                    ContentUnavailableView(
+                        "No Validated Health Data",
+                        systemImage: "heart.text.square",
+                        description: Text("This document has no supported values that passed validation.")
+                    )
+                    .frame(minHeight: 220)
+                }
+
+                Button(role: .destructive) {
+                    confirmation = .healthData
+                } label: {
+                    Text("Remove All Health Data")
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .accessibilityIdentifier("remove-all-health-data")
+
+                if let errorMessage {
+                    StatusMessageView(
+                        title: "Action could not be completed",
+                        message: errorMessage,
+                        systemImage: "exclamationmark.triangle",
+                        color: .red
+                    )
+                }
+            }
+            .padding(16)
+        }
+        .accessibilityIdentifier("summary-screen")
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Summary")
+        .quickLookPreview($previewURL)
+        .confirmationDialog(
+            confirmation?.title ?? "",
+            isPresented: Binding(
+                get: { confirmation != nil },
+                set: { if !$0 { confirmation = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if confirmation == .original {
+                Button("Remove Original Document", role: .destructive, action: removeOriginal)
+            } else if confirmation == .healthData {
+                Button("Remove All Health Data", role: .destructive, action: removeHealthData)
+            }
+            Button("Cancel", role: .cancel) { confirmation = nil }
+        } message: {
+            Text(confirmation?.message ?? "")
+        }
+    }
+
+    private var documentOverview: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(presentation?.documentTitle ?? file.displayTitle)
+                .font(.title3.bold())
+            Text(documentDetails)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            if file.hasOriginal {
+                ViewThatFits {
+                    HStack(spacing: 20) { documentActionButtons }
+                    VStack(alignment: .leading, spacing: 10) { documentActionButtons }
+                }
+                Text("Removing this document also removes access to the original file.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var documentActionButtons: some View {
+        Button(action: viewOriginal) {
+            Label("View original", systemImage: "text.page.badge.magnifyingglass")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.blue)
+        .frame(minHeight: 44)
+
+        Button(role: .destructive) {
+            confirmation = .original
+        } label: {
+            Label("Remove document", systemImage: "trash")
+        }
+        .buttonStyle(.plain)
+        .frame(minHeight: 44)
+    }
+
+    private var documentDetails: String {
+        [
+            file.documentDate ?? file.uploadedAt.formatted(date: .abbreviated, time: .omitted),
+            presentation?.clinicianName
+        ]
+        .compactMap { $0 }
+        .joined(separator: " · ")
+    }
+
+    private func viewOriginal() {
+        SentryImportTelemetry.recordAction("view_original_document")
+        do {
+            previewURL = try ImportedFileStore().fileURL(for: file.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func removeOriginal() {
+        SentryImportTelemetry.recordAction("remove_original_document")
+        do {
+            let store = try ImportedFileStore()
+            try store.removeOriginal(id: file.id)
+            file = try store.list().first(where: { $0.id == file.id }) ?? file
+            confirmation = nil
+            recordChanged()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func removeHealthData() {
+        SentryImportTelemetry.recordAction("delete_imported_file")
+        do {
+            try ImportedFileStore().deleteHealthData(id: file.id)
+            confirmation = nil
+            recordDeleted()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct HealthMetricCard: View {
+    let observation: ImportObservationPresentation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(observation.name)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Text(observation.value ?? observation.canonicalValue ?? "—")
+                .font(.title.bold())
+                .minimumScaleFactor(0.65)
+                .lineLimit(1)
+            Text(unitAndStatus)
+                .font(.caption)
+                .foregroundStyle(.green)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+        .padding(16)
+        .background(.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(observation.displayValue ?? "Validated")
+    }
+
+    private var unitAndStatus: String {
+        let unit = observation.unit ?? observation.canonicalUnit
+        return [unit, "Validated"].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -183,242 +744,46 @@ private struct StatusMessageView: View {
     }
 }
 
-private struct ImportResultView: View {
-    let result: ImportResultPresentation
+private enum RemovalConfirmation: Hashable {
+    case original
+    case healthData
 
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
-                if !result.warnings.isEmpty {
-                    resultSection(title: "Warnings", systemImage: "exclamationmark.triangle", color: .orange) {
-                        ForEach(result.warnings, id: \.self) { warning in
-                            Label(warning, systemImage: "exclamationmark.circle")
-                                .font(.callout)
-                        }
-                    }
-                }
-
-                resultSection(title: "Validation", systemImage: "checkmark.shield", color: .green) {
-                    Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
-                        validationRow("Total", result.summary.total)
-                        validationRow("Accepted", result.summary.accepted)
-                        validationRow("Rejected", result.summary.rejected)
-                        validationRow("Unsupported", result.summary.unsupported)
-                    }
-                    LabeledContent("Identity", value: result.identityDecision)
-                }
-
-                ForEach(result.metadataSections) { section in
-                    resultSection(title: section.title, systemImage: section.systemImage, color: .blue) {
-                        ForEach(section.fields) { field in
-                            LabeledContent(field.label, value: field.value)
-                        }
-                    }
-                }
-
-                ForEach(ImportObservationDecision.allCases, id: \.self) { decision in
-                    let observations = result.observations(for: decision)
-                    if !observations.isEmpty {
-                        ObservationGroupView(decision: decision, observations: observations)
-                    }
-                }
-
-                DisclosureGroup("Raw JSON") {
-                    Text(result.rawJSON)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 8)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-        }
-        .navigationTitle("Extracted Data")
-        .navigationBarTitleDisplayMode(.inline)
-        .sentryTrace("Import Result")
-    }
-
-    private func validationRow(_ title: String, _ value: Int) -> some View {
-        GridRow {
-            Text(title).foregroundStyle(.secondary)
-            Text(value.formatted()).fontWeight(.semibold)
-        }
-    }
-
-    private func resultSection<Content: View>(
-        title: String,
-        systemImage: String,
-        color: Color,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(title, systemImage: systemImage)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(color)
-            Divider()
-            content()
-        }
-    }
-}
-
-private struct ObservationGroupView: View {
-    let decision: ImportObservationDecision
-    let observations: [ImportObservationPresentation]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("\(decision.title) (\(observations.count))", systemImage: decision.systemImage)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(decision.color)
-            Divider()
-            ForEach(observations) { observation in
-                ObservationRowView(observation: observation)
-                if observation.id != observations.last?.id {
-                    Divider()
-                }
-            }
-        }
-    }
-}
-
-private struct ObservationRowView: View {
-    let observation: ImportObservationPresentation
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(observation.name)
-                    .font(.headline)
-                Spacer(minLength: 12)
-                if let displayValue = observation.displayValue {
-                    Text(displayValue)
-                        .font(.headline)
-                        .multilineTextAlignment(.trailing)
-                }
-            }
-            if let date = observation.date {
-                LabeledContent("Date", value: date)
-            }
-            if let category = observation.category {
-                LabeledContent("Category", value: category)
-            }
-            if let canonicalValue = observation.canonicalValue {
-                LabeledContent(
-                    "Canonical value",
-                    value: [canonicalValue, observation.canonicalUnit].compactMap { $0 }.joined(separator: " ")
-                )
-            }
-            if let appleHealthKey = observation.appleHealthKey {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Apple Health key")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(appleHealthKey)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                }
-            }
-            if let sourceText = observation.sourceText {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Source")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(sourceText)
-                        .font(.callout)
-                        .textSelection(.enabled)
-                }
-            }
-            ForEach(observation.reasons, id: \.self) { reason in
-                Label(reason, systemImage: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private extension ImportMetadataSection {
-    var systemImage: String {
-        switch title {
-        case "Patient": "person.text.rectangle"
-        case "Clinician": "stethoscope"
-        case "Organization": "building.2"
-        case "Encounter": "calendar"
-        default: "doc.text"
-        }
-    }
-}
-
-private extension ImportObservationDecision {
-    var systemImage: String {
+    var title: String {
         switch self {
-        case .accepted: "checkmark.circle"
-        case .rejected: "xmark.circle"
-        case .unsupported: "questionmark.circle"
+        case .original: "Remove the original document?"
+        case .healthData: "Remove all imported health data?"
         }
     }
 
-    var color: Color {
+    var message: String {
         switch self {
-        case .accepted: .green
-        case .rejected: .red
-        case .unsupported: .orange
+        case .original:
+            "The validated summary will remain, but the original file cannot be viewed again."
+        case .healthData:
+            "This removes the extracted values and any stored original from Health Report Importer. Apple Health is not changed."
         }
     }
 }
 
-struct StoredFilesView: View {
-    @State private var files: [StoredImportedFile]
-    @State private var errorMessage: String?
+private enum DoctorPortrait {
+    static let assetNames = [
+        "DoctorFemaleSoutheastAsian",
+        "DoctorFemaleVietnamese",
+        "DoctorFemaleLatina",
+        "DoctorMaleBlack",
+        "DoctorMaleSouthAsian",
+        "DoctorMaleWhite",
+        "DoctorMaleMiddleEastern"
+    ]
+}
 
-    init(files: [StoredImportedFile]) {
-        _files = State(initialValue: files)
-    }
-
-    var body: some View {
-        List {
-            if let errorMessage {
-                Text(errorMessage).foregroundStyle(.red)
-            }
-            ForEach(files) { file in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(file.fileName).font(.headline)
-                    LabeledContent("Document date", value: file.documentDate ?? "Not found")
-                    LabeledContent("Uploaded", value: file.uploadedAt.formatted(date: .abbreviated, time: .shortened))
-                    if let url = try? ImportedFileStore().fileURL(for: file.id) {
-                        ShareLink(item: url) {
-                            Label("Open or Share File", systemImage: "square.and.arrow.up")
-                        }
-                        .simultaneousGesture(TapGesture().onEnded {
-                            SentryImportTelemetry.recordAction("open_share_file")
-                        })
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-            .onDelete(perform: delete)
-        }
-        .navigationTitle("Imported Files")
-        .overlay {
-            if files.isEmpty {
-                ContentUnavailableView("No Imported Files", systemImage: "doc")
-            }
-        }
-        .sentryTrace("Imported Files")
-    }
-
-    private func delete(at offsets: IndexSet) {
-        SentryImportTelemetry.recordAction("delete_imported_file")
-        do {
-            let store = try ImportedFileStore()
-            for index in offsets {
-                try store.delete(id: files[index].id)
-            }
-            files.remove(atOffsets: offsets)
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+private extension StoredImportedFile {
+    var displayTitle: String {
+        URL(fileURLWithPath: fileName)
+            .deletingPathExtension()
+            .lastPathComponent
+            .replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+            .localizedCapitalized
     }
 }
