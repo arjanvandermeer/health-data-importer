@@ -494,6 +494,39 @@ test("OpenRouter classifies token-limited structured output without logging cont
   );
 });
 
+test("OpenRouter reports distinct safe reasons for unusable structured responses", async () => {
+  const cases = [
+    {
+      expectedReason: "missing_content",
+      payload: { choices: [{ finish_reason: "stop", message: { content: "" } }] },
+    },
+    {
+      expectedReason: "invalid_json",
+      payload: { choices: [{ finish_reason: "stop", message: { content: "not-json" } }] },
+    },
+    {
+      expectedReason: "invalid_review",
+      payload: { choices: [{ finish_reason: "stop", message: { content: "{}" } }] },
+    },
+  ];
+
+  for (const testCase of cases) {
+    const client = new OpenRouterClient({
+      endpoint: "https://openrouter.example/v1/chat/completions",
+      apiKey: "test-key",
+      model: "provider/model",
+      repository: "owner/repository",
+      fetchImplementation: async () => Response.json(testCase.payload),
+    });
+    await assert.rejects(
+      () => client.review({ diff: "untrusted" }),
+      (error) => error instanceof OpenRouterReviewError
+        && error.category === "provider_response"
+        && error.reason === testCase.expectedReason
+    );
+  }
+});
+
 test("OpenRouter does not retry permanent client errors", async () => {
   let attempts = 0;
   const client = new OpenRouterClient({
