@@ -56,12 +56,15 @@ repository file, workflow variable, pull request, issue, or Actions log.
   introduced remain compatible.
 - A separate privileged job checks out only the default branch. It fetches the
   PR diff through GitHub's API, calls OpenRouter, applies deterministic policy,
-  and submits the review for the exact head SHA.
+  and submits the review for the exact head SHA. This job runs only when the PR
+  author is the repository owner and GitHub identifies that author as a user.
+  Other authors still receive the complete, read-only quality validation, but
+  cannot receive an automated approval from this workflow.
 - The reviewer parses each linked issue's acceptance criteria and requires
   precise implementation and regression-test evidence for every item. It also
   carries forward unresolved change requests and explicitly headed review
   findings from PR and linked-issue comments.
-- A SHA marker prevents repeat automatic reviews of an unchanged head. A 15-minute
+- A SHA marker prevents repeat automatic reviews of an unchanged head. A daily
   scheduler recovers events missed while Actions was unavailable. Dismissed
   formal reviews no longer count as completed markers. A blocked head is not
   retried every 15 minutes, but a maintainer can retry it with manual dispatch.
@@ -94,6 +97,18 @@ The no-filtering OpenRouter secret is available only to the trusted review job.
 It is never provided to code checked out from a pull request or to the live
 canary. The normal key is used by the live canary, which checks out only the
 default branch. Third-party Actions are pinned to immutable commit SHAs.
+
+The default branch is protected by repository rulesets: pull requests must pass
+the stable `PR quality` check and receive an approval, and only the repository
+owner may update `main`. These server-side controls are required because the
+review workflow deliberately has no merge permission.
+
+GitHub does not expose the `allow_forking` control for private repositories
+owned by a personal account; its API accepts that setting only for
+organization-owned private repositories. This repository therefore limits
+private-repository access to the owner and has no outside collaborators. If the
+repository is transferred to an organization, disable private forking in the
+organization repository settings as an additional control.
 
 ## Operation
 
