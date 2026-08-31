@@ -24,6 +24,7 @@
 		200000000000000000000011 /* HealthDataImporterIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HealthDataImporterIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000013 /* HealthDataImporterIOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HealthDataImporterIOS.entitlements; sourceTree = "<group>"; };
 		200000000000000000000014 /* HealthDataImporterIOSRelease.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HealthDataImporterIOSRelease.entitlements; sourceTree = "<group>"; };
+		200000000000000000000015 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -51,6 +52,7 @@
 		400000000000000000000002 /* HealthDataImporterIOS */ = {
 			isa = PBXGroup;
 			children = (
+				200000000000000000000015 /* Info.plist */,
 				200000000000000000000001 /* HealthDataImporterIOSApp.swift */,
 				200000000000000000000002 /* ImportHomeView.swift */,
 				200000000000000000000004 /* SentryImportTelemetry.swift */,
@@ -317,7 +319,8 @@
 				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = RH3P6FM765;
-				GENERATE_INFOPLIST_FILE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HealthDataImporterIOS/Info.plist;
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_CFBundleDisplayName = "Health Importer";
@@ -352,7 +355,8 @@
 				CODE_SIGN_ENTITLEMENTS = HealthDataImporterIOS/HealthDataImporterIOSRelease.entitlements;
 				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = RH3P6FM765;
-				GENERATE_INFOPLIST_FILE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HealthDataImporterIOS/Info.plist;
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_CFBundleDisplayName = "Health Importer";

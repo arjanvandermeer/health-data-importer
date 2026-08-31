@@ -59,6 +59,12 @@ struct ImportHomeView: View {
                             color: .orange
                         )
                     }
+
+                    Text(AppBuildIdentity.displayName)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .accessibilityLabel("Application \(AppBuildIdentity.displayName)")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()

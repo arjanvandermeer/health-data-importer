@@ -35,7 +35,9 @@ enum SentryImportTelemetry {
         event.tags = [
             "outcome": telemetry.outcome.rawValue,
             "last_stage": telemetry.lastStage,
-            "provider": telemetry.provider
+            "provider": telemetry.provider,
+            "app_build": AppBuildIdentity.buildNumber,
+            "git_commit": AppBuildIdentity.shortCommit ?? "local"
         ]
         event.extra = ["duration_ms": telemetry.durationMilliseconds]
         SentrySDK.capture(event: event)
@@ -50,5 +52,27 @@ enum SentryImportTelemetry {
         case .failed, .timedOut:
             return .error
         }
+    }
+}
+
+enum AppBuildIdentity {
+    private static let commitKey = "GitCommitSHA"
+
+    static var buildNumber: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+    }
+
+    static var shortCommit: String? {
+        guard let commit = Bundle.main.object(forInfoDictionaryKey: commitKey) as? String,
+              !commit.isEmpty else {
+            return nil
+        }
+        return String(commit.prefix(7))
+    }
+
+    static var displayName: String {
+        ["Build \(buildNumber)", shortCommit]
+            .compactMap { $0 }
+            .joined(separator: " · ")
     }
 }

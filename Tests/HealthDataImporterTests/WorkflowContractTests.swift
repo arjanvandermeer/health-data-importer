@@ -137,9 +137,20 @@ import Testing
     #expect(project.contains("sentry-cocoa.git"))
     #expect(project.contains("version = 9.24.0"))
     #expect(project.contains("INFOPLIST_KEY_SentryDSN = \"$(SENTRY_DSN)\""))
+    #expect(project.components(separatedBy: "INFOPLIST_FILE = HealthDataImporterIOS/Info.plist;").count == 3)
+    let infoPlist = try String(
+        contentsOf: repositoryRoot.appendingPathComponent("iOS/HealthDataImporterIOS/Info.plist"),
+        encoding: .utf8
+    )
+    #expect(infoPlist.contains("<key>GitCommitSHA</key>"))
+    #expect(infoPlist.contains("<string>$(CI_COMMIT)</string>"))
     #expect(app.contains("SentryImportTelemetry.start()"))
     #expect(home.contains("recordingTelemetry(with: SentryImportTelemetry.recorder)"))
+    #expect(home.contains("Text(AppBuildIdentity.displayName)"))
     #expect(telemetry.contains("static let recorder: @Sendable (ImportTelemetryEvent) -> Void"))
+    #expect(telemetry.contains("String(commit.prefix(7))"))
+    #expect(telemetry.contains("\"app_build\": AppBuildIdentity.buildNumber"))
+    #expect(telemetry.contains("\"git_commit\": AppBuildIdentity.shortCommit ?? \"local\""))
     #expect(telemetry.contains("options.sendDefaultPii = false"))
     #expect(telemetry.contains("options.attachScreenshot = false"))
     #expect(telemetry.contains("options.attachViewHierarchy = false"))
@@ -214,6 +225,7 @@ import Testing
     #expect(project.contains("INFOPLIST_KEY_NSHealthShareUsageDescription"))
     #expect(project.contains("INFOPLIST_KEY_NSHealthUpdateUsageDescription"))
     #expect(project.contains("INFOPLIST_KEY_CFBundleIconName = AppIcon;"))
+    #expect(project.components(separatedBy: "GENERATE_INFOPLIST_FILE = NO;").count == 3)
     #expect(project.components(separatedBy: "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;").count == 3)
     #expect(project.contains("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;"))
     #expect(project.components(separatedBy: "CURRENT_PROJECT_VERSION = 6;").count == 3)
