@@ -1,5 +1,6 @@
 import HealthDataImporterAppSupport
 import HealthDataImporterCore
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -13,7 +14,9 @@ struct ImportHomeView: View {
             model: "apple-foundation",
             apiKeySource: "on-device"
         )
-        let dependencies = ImportViewModelDependencies.live.recordingTelemetry(with: SentryImportTelemetry.record)
+        let dependencies = ImportViewModelDependencies.live.recordingTelemetry { event in
+            SentryImportTelemetry.record(event)
+        }
         _viewModel = State(
             initialValue: ImportViewModel(configuration: configuration, dependencies: dependencies)
         )
@@ -357,6 +360,9 @@ private extension ImportObservationDecision {
 struct StoredFilesView: View {
     @State private var files: [StoredImportedFile]
     @State private var errorMessage: String?
+    @State private var previewURL: URL?
+    @State private var busyFileIDs: Set<UUID> = []
+    private let store = CloudKitImportedDocumentStore()
 
     init(files: [StoredImportedFile]) {
         _files = State(initialValue: files)
@@ -372,11 +378,16 @@ struct StoredFilesView: View {
                     Text(file.fileName).font(.headline)
                     LabeledContent("Document date", value: file.documentDate ?? "Not found")
                     LabeledContent("Uploaded", value: file.uploadedAt.formatted(date: .abbreviated, time: .shortened))
-                    if let url = try? ImportedFileStore().fileURL(for: file.id) {
-                        ShareLink(item: url) {
-                            Label("Open or Share File", systemImage: "square.and.arrow.up")
+                    Button {
+                        open(file)
+                    } label: {
+                        if busyFileIDs.contains(file.id) {
+                            ProgressView()
+                        } else {
+                            Label("Open Original", systemImage: "doc.text.magnifyingglass")
                         }
                     }
+                    .disabled(busyFileIDs.contains(file.id))
                 }
                 .padding(.vertical, 4)
             }
@@ -388,17 +399,52 @@ struct StoredFilesView: View {
                 ContentUnavailableView("No Imported Files", systemImage: "doc")
             }
         }
+        .quickLookPreview($previewURL)
+        .onChange(of: previewURL) { oldValue, newValue in
+            if newValue == nil {
+                removePreview(at: oldValue)
+            }
+        }
+        .onDisappear {
+            removePreview(at: previewURL)
+            previewURL = nil
+        }
     }
 
     private func delete(at offsets: IndexSet) {
-        do {
-            let store = try ImportedFileStore()
-            for index in offsets {
-                try store.delete(id: files[index].id)
+        let filesToDelete = offsets.map { files[$0] }
+        Task {
+            do {
+                for file in filesToDelete {
+                    try await store.delete(id: file.id)
+                }
+                files.removeAll { file in filesToDelete.contains(where: { $0.id == file.id }) }
+            } catch {
+                errorMessage = error.localizedDescription
             }
-            files.remove(atOffsets: offsets)
-        } catch {
-            errorMessage = error.localizedDescription
         }
+    }
+
+    private func open(_ file: StoredImportedFile) {
+        busyFileIDs.insert(file.id)
+        errorMessage = nil
+        Task {
+            defer { busyFileIDs.remove(file.id) }
+            do {
+                let directory = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("HealthDataImporterPreview", isDirectory: true)
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                previewURL = try await store.retrieve(id: file.id, to: directory)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func removePreview(at url: URL?) {
+        guard let url else {
+            return
+        }
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
 }
