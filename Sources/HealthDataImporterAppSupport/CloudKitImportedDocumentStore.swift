@@ -1,0 +1,367 @@
+import CryptoKit
+import Foundation
+import HealthDataImporterCore
+
+#if canImport(CloudKit)
+import CloudKit
+
+protocol CloudKitDocumentDatabase: Sendable {
+    func save(_ record: CKRecord) async throws -> CKRecord
+    func records(matching query: CKQuery, desiredKeys: [CKRecord.FieldKey]) async throws -> [CKRecord]
+    func record(for id: CKRecord.ID) async throws -> CKRecord
+    func deleteRecord(withID id: CKRecord.ID) async throws
+}
+
+struct CloudKitQueryPage<Cursor>: @unchecked Sendable {
+    let records: [CKRecord]
+    let cursor: Cursor?
+}
+
+enum CloudKitQueryPager {
+    static func collect<Cursor: Sendable>(
+        first: @Sendable () async throws -> CloudKitQueryPage<Cursor>,
+        next: @Sendable (Cursor) async throws -> CloudKitQueryPage<Cursor>
+    ) async throws -> [CKRecord] {
+        var records: [CKRecord] = []
+        var page = try await first()
+        records.append(contentsOf: page.records)
+        while let cursor = page.cursor {
+            page = try await next(cursor)
+            records.append(contentsOf: page.records)
+        }
+        return records
+    }
+}
+
+struct CloudKitPrivateDatabaseClient: CloudKitDocumentDatabase {
+    typealias SaveOperation = @Sendable (CKRecord) async throws -> CKRecord
+    typealias RecordsOperation = @Sendable (CKQuery, [CKRecord.FieldKey]) async throws -> [CKRecord]
+    typealias RecordOperation = @Sendable (CKRecord.ID) async throws -> CKRecord
+    typealias DeleteOperation = @Sendable (CKRecord.ID) async throws -> Void
+
+    private let saveOperation: SaveOperation
+    private let recordsOperation: RecordsOperation
+    private let recordOperation: RecordOperation
+    private let deleteOperation: DeleteOperation
+
+    init(containerIdentifier: String) {
+        let databaseProvider: @Sendable () -> CKDatabase = {
+            let container = CKContainer(identifier: containerIdentifier)
+            return container.privateCloudDatabase
+        }
+        self.saveOperation = { try await databaseProvider().save($0) }
+        self.recordsOperation = { query, desiredKeys in
+            let database = databaseProvider()
+            return try await CloudKitQueryPager.collect {
+                let page = try await database.records(
+                    matching: query,
+                    desiredKeys: desiredKeys,
+                    resultsLimit: CKQueryOperation.maximumResults
+                )
+                return CloudKitQueryPage<CKQueryOperation.Cursor>(
+                    records: Self.successfulRecords(page.matchResults),
+                    cursor: page.queryCursor
+                )
+            } next: { (cursor: CKQueryOperation.Cursor) in
+                let page = try await database.records(
+                    continuingMatchFrom: cursor,
+                    desiredKeys: desiredKeys,
+                    resultsLimit: CKQueryOperation.maximumResults
+                )
+                return CloudKitQueryPage<CKQueryOperation.Cursor>(
+                    records: Self.successfulRecords(page.matchResults),
+                    cursor: page.queryCursor
+                )
+            }
+        }
+        self.recordOperation = { try await databaseProvider().record(for: $0) }
+        self.deleteOperation = { _ = try await databaseProvider().deleteRecord(withID: $0) }
+    }
+
+    init(
+        save: @escaping SaveOperation,
+        records: @escaping RecordsOperation,
+        record: @escaping RecordOperation,
+        delete: @escaping DeleteOperation
+    ) {
+        self.saveOperation = save
+        self.recordsOperation = records
+        self.recordOperation = record
+        self.deleteOperation = delete
+    }
+
+    func save(_ record: CKRecord) async throws -> CKRecord {
+        try await saveOperation(record)
+    }
+
+    func records(matching query: CKQuery, desiredKeys: [CKRecord.FieldKey]) async throws -> [CKRecord] {
+        try await recordsOperation(query, desiredKeys)
+    }
+
+    func record(for id: CKRecord.ID) async throws -> CKRecord {
+        try await recordOperation(id)
+    }
+
+    func deleteRecord(withID id: CKRecord.ID) async throws {
+        try await deleteOperation(id)
+    }
+
+    static func successfulRecords(
+        _ matches: [(CKRecord.ID, Result<CKRecord, any Error>)]
+    ) -> [CKRecord] {
+        matches.compactMap { try? $0.1.get() }
+    }
+}
+
+public actor CloudKitImportedDocumentStore {
+    public static let containerIdentifier = "iCloud.com.arjanvandermeer.health-data-importer"
+    public static let recordType = "HealthDocument"
+
+    private enum Field {
+        static let documentAsset = "documentAsset"
+        static let documentType = "documentType"
+        static let documentDate = "documentDate"
+        static let uploadedAt = "uploadedAt"
+        static let contentSHA256 = "contentSHA256"
+        static let extractionJSON = "extractionJSON"
+
+        static let listingKeys = [documentType, documentDate, uploadedAt, contentSHA256]
+    }
+
+    private let database: any CloudKitDocumentDatabase
+    private let stagingRootURL: URL
+    private let fileManager: FileManager
+    private let startSecurityScopedAccess: @Sendable (URL) -> Bool
+    private let stopSecurityScopedAccess: @Sendable (URL) -> Void
+    private let fileCopier: @Sendable (URL, URL) throws -> Void
+    private let applyCompleteFileProtection: @Sendable (URL) throws -> Void
+
+    public init(
+        containerIdentifier: String = CloudKitImportedDocumentStore.containerIdentifier,
+        fileManager: FileManager = .default
+    ) {
+        self.database = CloudKitPrivateDatabaseClient(containerIdentifier: containerIdentifier)
+        self.fileManager = fileManager
+        self.stagingRootURL = Self.defaultStagingRoot(fileManager: fileManager)
+        self.startSecurityScopedAccess = { $0.startAccessingSecurityScopedResource() }
+        self.stopSecurityScopedAccess = { $0.stopAccessingSecurityScopedResource() }
+        self.fileCopier = { source, destination in
+            try FileManager.default.copyItem(at: source, to: destination)
+        }
+        self.applyCompleteFileProtection = { url in
+            try FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.complete],
+                ofItemAtPath: url.path
+            )
+        }
+    }
+
+    init(
+        database: any CloudKitDocumentDatabase,
+        stagingRootURL: URL,
+        fileManager: FileManager = .default,
+        startSecurityScopedAccess: @escaping @Sendable (URL) -> Bool,
+        stopSecurityScopedAccess: @escaping @Sendable (URL) -> Void,
+        fileCopier: @escaping @Sendable (URL, URL) throws -> Void,
+        applyCompleteFileProtection: @escaping @Sendable (URL) throws -> Void
+    ) {
+        self.database = database
+        self.stagingRootURL = stagingRootURL
+        self.fileManager = fileManager
+        self.startSecurityScopedAccess = startSecurityScopedAccess
+        self.stopSecurityScopedAccess = stopSecurityScopedAccess
+        self.fileCopier = fileCopier
+        self.applyCompleteFileProtection = applyCompleteFileProtection
+    }
+
+    public func store(
+        fileAt sourceURL: URL,
+        processedImport: ProcessedImport,
+        uploadedAt: Date = Date()
+    ) async throws -> StoredImportedFile {
+        let id = UUID()
+        let stagedURL = try makeProtectedStagingCopy(of: sourceURL, id: id)
+        defer { try? fileManager.removeItem(at: stagedURL) }
+
+        let digest = try contentDigest(at: stagedURL)
+        let record = CKRecord(
+            recordType: Self.recordType,
+            recordID: CKRecord.ID(recordName: id.uuidString)
+        )
+        record[Field.documentAsset] = CKAsset(fileURL: stagedURL)
+        let documentType = sourceURL.pathExtension.lowercased()
+        record.encryptedValues[Field.documentType] = documentType as NSString
+        if let documentDate = processedImport.documentDate {
+            record.encryptedValues[Field.documentDate] = documentDate as NSString
+        }
+        record.encryptedValues[Field.uploadedAt] = uploadedAt as NSDate
+        record.encryptedValues[Field.contentSHA256] = digest as NSString
+        record.encryptedValues[Field.extractionJSON] = processedImport.output as NSString
+
+        _ = try await database.save(record)
+        return StoredImportedFile(
+            id: id,
+            fileName: Self.privateDisplayName(documentType: documentType),
+            documentDate: processedImport.documentDate,
+            uploadedAt: uploadedAt,
+            storedFileName: id.uuidString,
+            contentSHA256: digest
+        )
+    }
+
+    public func scan() async throws -> ImportedFileListing {
+        let records = try await database.records(
+            matching: CKQuery(recordType: Self.recordType, predicate: NSPredicate(value: true)),
+            desiredKeys: Field.listingKeys
+        )
+        var files: [StoredImportedFile] = []
+        var issues: [ImportedFileStoreIssue] = []
+
+        for record in records {
+            guard let id = UUID(uuidString: record.recordID.recordName),
+                  let documentType = record.encryptedValues[Field.documentType] as? String,
+                  let uploadedAt = record.encryptedValues[Field.uploadedAt] as? Date else {
+                issues.append(
+                    ImportedFileStoreIssue(
+                        metadataFileName: record.recordID.recordName,
+                        message: "An encrypted iCloud document record is missing required metadata."
+                    )
+                )
+                continue
+            }
+            files.append(
+                StoredImportedFile(
+                    id: id,
+                    fileName: Self.privateDisplayName(documentType: documentType),
+                    documentDate: record.encryptedValues[Field.documentDate] as? String,
+                    uploadedAt: uploadedAt,
+                    storedFileName: record.recordID.recordName,
+                    contentSHA256: record.encryptedValues[Field.contentSHA256] as? String
+                )
+            )
+        }
+
+        return ImportedFileListing(
+            files: files.sorted { $0.uploadedAt > $1.uploadedAt },
+            issues: issues
+        )
+    }
+
+    public func retrieve(id: UUID, to destinationDirectory: URL) async throws -> URL {
+        let record = try await database.record(for: CKRecord.ID(recordName: id.uuidString))
+        guard let documentType = record.encryptedValues[Field.documentType] as? String,
+              let expectedDigest = record.encryptedValues[Field.contentSHA256] as? String,
+              let asset = record[Field.documentAsset] as? CKAsset,
+              let assetURL = asset.fileURL else {
+            throw CloudKitImportedDocumentStoreError.invalidRecord(id.uuidString)
+        }
+
+        try fileManager.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+        let destination = destinationDirectory.appendingPathComponent(
+            Self.privateDisplayName(documentType: documentType),
+            isDirectory: false
+        )
+        guard !fileManager.fileExists(atPath: destination.path) else {
+            throw CloudKitImportedDocumentStoreError.destinationExists(destination.path)
+        }
+        do {
+            try fileCopier(assetURL, destination)
+            try applyCompleteFileProtection(destination)
+            guard try contentDigest(at: destination) == expectedDigest else {
+                throw CloudKitImportedDocumentStoreError.contentDigestMismatch
+            }
+            return destination
+        } catch {
+            try? fileManager.removeItem(at: destination)
+            throw error
+        }
+    }
+
+    public func delete(id: UUID) async throws {
+        try await database.deleteRecord(withID: CKRecord.ID(recordName: id.uuidString))
+    }
+
+    private func makeProtectedStagingCopy(of sourceURL: URL, id: UUID) throws -> URL {
+        try fileManager.createDirectory(at: stagingRootURL, withIntermediateDirectories: true)
+        try applyCompleteFileProtection(stagingRootURL)
+        let fileExtension = sourceURL.pathExtension.lowercased()
+        let stagedFileName = fileExtension.isEmpty ? id.uuidString : "\(id.uuidString).\(fileExtension)"
+        let destination = stagingRootURL.appendingPathComponent(stagedFileName, isDirectory: false)
+
+        let accessGranted = startSecurityScopedAccess(sourceURL)
+        defer {
+            if accessGranted {
+                stopSecurityScopedAccess(sourceURL)
+            }
+        }
+        try fileCopier(sourceURL, destination)
+        try applyCompleteFileProtection(destination)
+        return destination
+    }
+
+    private func contentDigest(at url: URL) throws -> String {
+        let data = try Data(contentsOf: url, options: [.mappedIfSafe])
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func defaultStagingRoot(fileManager: FileManager) -> URL {
+        let root = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fileManager.temporaryDirectory
+        return root.appendingPathComponent("HealthDataImporter/CloudKitStaging", isDirectory: true)
+    }
+
+    private static func sanitizedFileName(_ value: String) -> String {
+        let invalid = CharacterSet(charactersIn: "/\\:").union(.controlCharacters)
+        let scalars = value.unicodeScalars.map { invalid.contains($0) ? "_" : String($0) }
+        let sanitized = scalars.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        return sanitized.isEmpty ? "document" : sanitized
+    }
+
+    private static func privateDisplayName(documentType: String) -> String {
+        let safeType = sanitizedFileName(documentType.lowercased())
+        return safeType == "document" ? "Health document" : "Health document.\(safeType)"
+    }
+}
+
+public enum CloudKitImportArchiveCoordinator {
+    public static func archive(
+        _ processedImport: ProcessedImport,
+        originalFileURL: URL,
+        store: CloudKitImportedDocumentStore = CloudKitImportedDocumentStore()
+    ) async -> ArchivedImportResult {
+        do {
+            return ArchivedImportResult(
+                processedImport: processedImport,
+                storedFile: try await store.store(
+                    fileAt: originalFileURL,
+                    processedImport: processedImport
+                ),
+                archiveWarning: nil
+            )
+        } catch {
+            return ArchivedImportResult(
+                processedImport: processedImport,
+                storedFile: nil,
+                archiveWarning: "The health data was extracted, but the original file could not be stored securely in the private iCloud database: \(error.localizedDescription)"
+            )
+        }
+    }
+}
+
+public enum CloudKitImportedDocumentStoreError: LocalizedError, Equatable {
+    case invalidRecord(String)
+    case destinationExists(String)
+    case contentDigestMismatch
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidRecord:
+            "The encrypted iCloud document record is incomplete."
+        case .destinationExists(let path):
+            "A file already exists at \(path)."
+        case .contentDigestMismatch:
+            "The encrypted iCloud document failed its integrity check."
+        }
+    }
+}
+#endif

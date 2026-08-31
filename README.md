@@ -173,6 +173,22 @@ source document. Remove All Health Data deletes both the local extracted record
 and any remaining original after confirmation. It does not delete or modify
 Apple Health data, because this app does not write to Apple Health yet.
 
+On iOS, successful imports are stored in the signed-in user's private CloudKit
+database, not in the app developer's account and not as visible files in iCloud
+Drive. The original document is a CloudKit asset, but its original filename is
+not retained. Extracted JSON, document date, upload date, document type, and
+content digest use CloudKit encrypted fields. Local staging and retrieved preview copies use complete iOS
+Data Protection and are removed when they are no longer needed. The app never
+falls back to a public or shared CloudKit database. Advanced Data Protection,
+when enabled by the user for their Apple Account, provides Apple's strongest
+iCloud protection; the app cannot enable that account setting itself.
+
+The iOS CloudKit production environment must contain a `HealthDocument` record
+type with one Asset field named `documentAsset` and the encrypted fields
+`documentType`, `documentDate`, `uploadedAt`, `contentSHA256`, and
+`extractionJSON`. Promote that schema to production before distributing a
+TestFlight build that uses this storage path.
+
 PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
 
 ## Cloudflare Worker Proxy

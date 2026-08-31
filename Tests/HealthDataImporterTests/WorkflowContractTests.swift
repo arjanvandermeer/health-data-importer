@@ -347,8 +347,48 @@ import Testing
     #expect(entitlements.contains("<key>com.apple.developer.icloud-container-environment</key>"))
     #expect(entitlements.contains("<string>Production</string>"))
     #expect(entitlements.contains("<string>iCloud.com.arjanvandermeer.health-data-importer</string>"))
+    #expect(entitlements.contains("<string>NSFileProtectionComplete</string>"))
+    #expect(entitlements.contains("<string>CloudKit</string>"))
+    #expect(!entitlements.contains("<string>CloudDocuments</string>"))
+    #expect(!entitlements.contains("com.apple.developer.ubiquity-container-identifiers"))
     #expect(!entitlements.contains("<key>aps-environment</key>"))
     #expect(!entitlements.contains("com.apple.developer.healthkit.recalibrate-estimates"))
+}
+
+@Test func iosArchivesOnlyToEncryptedPrivateCloudKitRecords() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let storeSource = try String(
+        contentsOf: repositoryRoot.appendingPathComponent(
+            "Sources/HealthDataImporterAppSupport/CloudKitImportedDocumentStore.swift"
+        ),
+        encoding: .utf8
+    )
+    let viewModelSource = try String(
+        contentsOf: repositoryRoot.appendingPathComponent(
+            "Sources/HealthDataImporterAppSupport/ImportViewModel.swift"
+        ),
+        encoding: .utf8
+    )
+    let debugEntitlements = try String(
+        contentsOf: repositoryRoot.appendingPathComponent(
+            "iOS/HealthDataImporterIOS/HealthDataImporterIOS.entitlements"
+        ),
+        encoding: .utf8
+    )
+
+    #expect(storeSource.contains("container.privateCloudDatabase"))
+    #expect(!storeSource.contains("container.publicCloudDatabase"))
+    #expect(!storeSource.contains("container.sharedCloudDatabase"))
+    #expect(!storeSource.contains("record.encryptedValues[Field.fileName]"))
+    #expect(storeSource.contains("record.encryptedValues[Field.extractionJSON]"))
+    #expect(storeSource.contains("record[Field.documentAsset] = CKAsset"))
+    #expect(storeSource.contains("FileProtectionType.complete"))
+    #expect(viewModelSource.contains("CloudKitImportArchiveCoordinator.archive"))
+    #expect(viewModelSource.contains("CloudKitImportedDocumentStore().scan()"))
+    #expect(!viewModelSource.contains("            ImportArchiveCoordinator.archive("))
+    #expect(debugEntitlements.contains("<string>NSFileProtectionComplete</string>"))
+    #expect(debugEntitlements.contains("<string>CloudKit</string>"))
+    #expect(!debugEntitlements.contains("<string>CloudDocuments</string>"))
 }
 
 private func workflowRepositoryRoot() -> URL {
