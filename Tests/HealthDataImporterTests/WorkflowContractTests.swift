@@ -138,7 +138,8 @@ import Testing
     #expect(project.contains("version = 9.24.0"))
     #expect(project.contains("INFOPLIST_KEY_SentryDSN = \"$(SENTRY_DSN)\""))
     #expect(app.contains("SentryImportTelemetry.start()"))
-    #expect(home.contains("recordingTelemetry(with: SentryImportTelemetry.record)"))
+    #expect(home.contains("recordingTelemetry(with: SentryImportTelemetry.recorder)"))
+    #expect(telemetry.contains("static let recorder: @Sendable (ImportTelemetryEvent) -> Void"))
     #expect(telemetry.contains("options.sendDefaultPii = false"))
     #expect(telemetry.contains("options.attachScreenshot = false"))
     #expect(telemetry.contains("options.attachViewHierarchy = false"))
@@ -147,6 +148,38 @@ import Testing
     #expect(!telemetry.contains("document.text"))
     #expect(!telemetry.contains("patient"))
     #expect(!telemetry.contains("observations"))
+}
+
+@Test func iosAssetCatalogDefinesAccentColor() throws {
+    let accentColor = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/Assets.xcassets/AccentColor.colorset/Contents.json"),
+        encoding: .utf8
+    )
+
+    #expect(accentColor.contains("\"idiom\" : \"universal\""))
+    #expect(accentColor.contains("\"color-space\" : \"srgb\""))
+}
+
+@Test func repositoryIgnoresLocalWorktreeContainer() throws {
+    let gitignore = try String(
+        contentsOf: workflowRepositoryRoot().appendingPathComponent(".gitignore"),
+        encoding: .utf8
+    )
+
+    #expect(gitignore.components(separatedBy: .newlines).contains("/.worktrees/"))
+}
+
+@Test func qualityGateUsesAnIsolatedXcodeDerivedDataDirectory() throws {
+    let qualityGate = try String(
+        contentsOf: workflowRepositoryRoot().appendingPathComponent("scripts/quality-gate.sh"),
+        encoding: .utf8
+    )
+
+    #expect(qualityGate.contains("mktemp -d \"${TMPDIR:-/tmp}/health-data-importer-quality-derived-data.XXXXXX\""))
+    #expect(qualityGate.contains("trap cleanup EXIT"))
+    #expect(qualityGate.contains("temporary_paths+=(\"$derived_data\")"))
+    #expect(!qualityGate.contains("derived_data=\"${TMPDIR:-/tmp}/health-data-importer-quality-derived-data\""))
 }
 
 @Test func appleFoundationGenerationOptionsSupportXcode26AndXcode27() throws {

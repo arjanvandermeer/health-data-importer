@@ -10,6 +10,7 @@ Backend/openrouter-worker/.dev.vars*
 .swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
 .netrc
 tmp/
+/.worktrees/
 .env
 .env.*
 !.env.example

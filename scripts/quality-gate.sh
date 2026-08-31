@@ -5,6 +5,14 @@ gate_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 project_root="${QUALITY_PROJECT_ROOT:-$gate_root}"
 cd "$project_root"
 
+temporary_paths=()
+cleanup() {
+  for path in "${temporary_paths[@]}"; do
+    rm -rf -- "$path"
+  done
+}
+trap cleanup EXIT
+
 echo "==> Swift warnings"
 swift build -Xswiftc -warnings-as-errors
 
@@ -36,7 +44,8 @@ git diff --check
 
 if [[ "${QUALITY_SKIP_IOS:-0}" != "1" ]]; then
   echo "==> iOS simulator build"
-  derived_data="${TMPDIR:-/tmp}/health-data-importer-quality-derived-data"
+  derived_data="$(mktemp -d "${TMPDIR:-/tmp}/health-data-importer-quality-derived-data.XXXXXX")"
+  temporary_paths+=("$derived_data")
   xcodebuild \
     -project iOS/HealthDataImporterIOS.xcodeproj \
     -scheme HealthDataImporterIOS \

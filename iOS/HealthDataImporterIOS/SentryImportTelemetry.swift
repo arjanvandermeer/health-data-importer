@@ -5,6 +5,10 @@ import Sentry
 enum SentryImportTelemetry {
     private static let eventName = "health_import_finished"
 
+    static let recorder: @Sendable (ImportTelemetryEvent) -> Void = { telemetry in
+        record(telemetry)
+    }
+
     static func start() {
         guard let dsn = Bundle.main.object(forInfoDictionaryKey: "SentryDSN") as? String,
               dsn.hasPrefix("https://") else {
@@ -21,7 +25,7 @@ enum SentryImportTelemetry {
         }
     }
 
-    static func record(_ telemetry: ImportTelemetryEvent) {
+    private static func record(_ telemetry: ImportTelemetryEvent) {
         guard SentrySDK.isEnabled else {
             return
         }
