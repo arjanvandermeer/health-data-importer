@@ -14,7 +14,11 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
         if #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) {
             let model = SystemLanguageModel.default
             try AppleFoundationAvailability.requireAvailable(model)
-            let modelDocument = AppleFoundationInputBudget.prepare(document)
+            let preparedRequest = try await AppleFoundationRequestBudget.prepare(
+                document: document,
+                instructions: prompt.content,
+                model: model
+            )
 
             let session = LanguageModelSession(
                 model: model,
@@ -23,13 +27,10 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
             let pipelineOutput: AppleFoundationObservationCandidatePipelineOutput<AppleFoundationHealthExtraction>
             do {
                 pipelineOutput = try await AppleFoundationObservationCandidatePipeline.run(
-                    documentText: modelDocument.text
+                    candidates: preparedRequest.candidates
                 ) { candidates in
                     let response = try await session.respond(
-                        to: AppleFoundationPromptBuilder.userPrompt(
-                            for: modelDocument,
-                            candidates: candidates
-                        ),
+                        to: preparedRequest.userPrompt,
                         generating: AppleFoundationMetadataExtraction.self,
                         includeSchemaInPrompt: true,
                         options: Self.deterministicGenerationOptions()
@@ -57,7 +58,7 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
             extraction.observations = pipelineOutput.reconciliation.observations
             let sanitized = AppleFoundationExtractionPostprocessor.sanitize(
                 extraction,
-                document: modelDocument
+                document: preparedRequest.document
             )
 
             return try AppleFoundationJSONEncoder.encode(
@@ -80,10 +81,12 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
     @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
     static func deterministicGenerationOptions() -> GenerationOptions {
 #if compiler(>=6.4)
-        GenerationOptions(samplingMode: .greedy, temperature: 0)
+        var options = GenerationOptions(samplingMode: .greedy, temperature: 0)
 #else
-        GenerationOptions(sampling: .greedy, temperature: 0)
+        var options = GenerationOptions(sampling: .greedy, temperature: 0)
 #endif
+        options.maximumResponseTokens = AppleFoundationInputBudget.reservedResponseTokens
+        return options
     }
 #endif
 }

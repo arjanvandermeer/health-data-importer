@@ -163,6 +163,30 @@ struct DocumentEvidenceCompressorTests {
         #expect(!prepared.wasTruncated)
     }
 
+    @Test func appleFoundationFallbackBudgetIncludesTheWholeModelRequest() {
+        let source = String(
+            repeating: "x",
+            count: AppleFoundationInputBudget.maximumDocumentCharacters
+        )
+        let document = ImportedDocument(
+            url: URL(fileURLWithPath: "/tmp/report.pdf"),
+            fileName: "TOKEN_FILENAME",
+            documentType: "pdf",
+            text: source,
+            originalCharacterCount: source.count,
+            visibleCharacterCount: source.count,
+            wasTruncated: false
+        )
+
+        let prepared = AppleFoundationInputBudget.prepare(document)
+        let completeRequestUpperBound = prepared.text.count
+            + AppleFoundationInputBudget.fallbackFixedRequestTokenAllowance
+            + AppleFoundationInputBudget.reservedResponseTokens
+            + AppleFoundationInputBudget.safetyMarginTokens
+
+        #expect(completeRequestUpperBound <= AppleFoundationInputBudget.contextSize)
+    }
+
     private func longClinicalDocument() -> String {
         let pageOneContext = String(repeating: "Relevant patient context without measurements. ", count: 12)
         let omittedAdministrativeText = String(

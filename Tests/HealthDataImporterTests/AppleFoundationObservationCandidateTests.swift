@@ -218,6 +218,26 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
     #expect(output.reconciliation.diagnostics.modelClassifiedCount == 1)
 }
 
+@Test func appleFoundationCandidatePipelineAcceptsPrecomputedBudgetedCandidates() async throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let candidates = try AppleFoundationObservationCandidateExtractor.extract(
+        from: "Novel marker TOKEN_AAAA unit"
+    )
+    let output = try await AppleFoundationObservationCandidatePipeline.run(
+        candidates: candidates
+    ) { receivedCandidates in
+        #expect(receivedCandidates == candidates)
+        return (metadata: "metadata", classifications: [])
+    }
+
+    #expect(output.metadata == "metadata")
+    #expect(output.reconciliation.observations.count == 1)
+    #expect(output.reconciliation.diagnostics.modelCallCount == 1)
+}
+
 @Test func appleFoundationReconciliationAcceptsOnlyTraceableRegistryAndCatalogAliases() throws {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return

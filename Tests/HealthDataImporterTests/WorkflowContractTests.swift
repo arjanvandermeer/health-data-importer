@@ -163,6 +163,16 @@ import Testing
     #expect(providerSource.contains("#if compiler(>=6.4)"))
     #expect(providerSource.contains("GenerationOptions(samplingMode: .greedy"))
     #expect(providerSource.contains("GenerationOptions(sampling: .greedy"))
+
+    let budgetSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("Sources/HealthDataImporterCore/AppleFoundationRequestBudget.swift"),
+        encoding: .utf8
+    )
+    #expect(budgetSource.contains("#if compiler(>=6.3)"))
+    #expect(budgetSource.contains("extension SystemLanguageModel: AppleFoundationTokenCounting"))
+    #expect(budgetSource.contains("counter.tokenCount"))
+    #expect(budgetSource.contains("prepareFallback("))
 }
 
 @Test func iosArchiveConfigurationContainsAppStoreMetadataAndIcon() throws {
