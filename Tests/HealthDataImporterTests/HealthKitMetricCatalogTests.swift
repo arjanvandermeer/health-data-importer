@@ -185,6 +185,55 @@ import Testing
     #expect(rendered.contains("Blood pressure"))
 }
 
+@Test func openRouterPostprocessingCanonicalizesCompositeAliasesForOneMetric() throws {
+    let sourceText = "Weight TOKEN_AAAA kg"
+    let document = ImportedDocument(
+        url: URL(fileURLWithPath: "/tmp/sample.pdf"),
+        fileName: "TOKEN_FILENAME",
+        documentType: "pdf",
+        text: sourceText,
+        originalCharacterCount: sourceText.count,
+        visibleCharacterCount: sourceText.count,
+        wasTruncated: false
+    )
+    let modelJSON = """
+    {
+      "observations": [
+        {
+          "name":"Weight, Body Mass",
+          "value":"TOKEN_AAAA",
+          "unit":"kg",
+          "sourceText":"Weight TOKEN_AAAA kg",
+          "appleHealthCategory":"vital"
+        }
+      ]
+    }
+    """
+
+    let sanitized = try OpenRouterExtractionPostprocessor.sanitize(modelJSON, document: document)
+    let data = try #require(sanitized.data(using: .utf8))
+    let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let observations = try #require(root["observations"] as? [[String: Any]])
+    let observation = try #require(observations.first)
+
+    #expect(observation["name"] as? String == "Weight")
+    #expect(observation["appleHealthCategory"] as? String == "bodyMeasurement")
+    #expect(observation["value"] as? String == "TOKEN_AAAA")
+    #expect(observation["unit"] as? String == "kg")
+    #expect(observation["sourceText"] as? String == sourceText)
+}
+
+@Test func catalogDoesNotResolveCompositeNamesAcrossDifferentMetrics() throws {
+    let catalog = try HealthKitMetricCatalog.load()
+
+    #expect(catalog.mappingForCompositeAliases(for: "Weight, Body Mass")?.healthKitIdentifier
+        == "HKQuantityTypeIdentifier.bodyMass")
+    #expect(catalog.mappingForCompositeAliases(for: "Weight") == nil)
+    #expect(catalog.mappingForCompositeAliases(for: "Unknown measurement") == nil)
+    #expect(catalog.mappingForCompositeAliases(for: "Weight, BMI") == nil)
+    #expect(catalog.mappingForCompositeAliases(for: "Weight, Unknown measurement") == nil)
+}
+
 @Test func bloodPressureValidationRejectsUnitsOutsideItsCatalogEntry() throws {
     let raw = """
     {

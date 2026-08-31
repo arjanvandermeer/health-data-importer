@@ -13,7 +13,7 @@ enum OpenRouterExtractionPostprocessor {
         var observations = (root["observations"] as? [[String: Any]] ?? []).filter(hasConcreteValue)
         restoreSemanticTokenNames(in: &observations, documentText: document.text)
         separateUnitsFromValues(in: &observations)
-        applyCatalogCategories(in: &observations, catalog: catalog)
+        applyCatalogMappings(in: &observations, catalog: catalog)
         if let bmiEvidence = bmiObservation(in: document.text, catalog: catalog) {
             if let index = observations.firstIndex(where: isBMIObservation) {
                 observations[index]["value"] = bmiEvidence["value"]
@@ -91,16 +91,21 @@ enum OpenRouterExtractionPostprocessor {
         }
     }
 
-    private static func applyCatalogCategories(
+    private static func applyCatalogMappings(
         in observations: inout [[String: Any]],
         catalog: HealthKitMetricCatalog
     ) {
         for index in observations.indices {
-            guard let name = observations[index]["name"] as? String,
-                  let category = catalog.category(for: name) else {
+            guard let name = observations[index]["name"] as? String else {
                 continue
             }
-            observations[index]["appleHealthCategory"] = category
+
+            if let mapping = catalog.mapping(for: name) {
+                observations[index]["appleHealthCategory"] = mapping.appleHealthCategory
+            } else if let mapping = catalog.mappingForCompositeAliases(for: name) {
+                observations[index]["name"] = mapping.promptNames[0]
+                observations[index]["appleHealthCategory"] = mapping.appleHealthCategory
+            }
         }
     }
 

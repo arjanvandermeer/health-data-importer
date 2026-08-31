@@ -26,6 +26,9 @@ import Testing
     #expect(prompt.contains(#"Use "nutrition" for: Dietary Energy, Calories, Water."#))
     #expect(prompt.contains(#"Use "lab" for: Fasting glucose, Blood glucose."#))
     #expect(prompt.contains(#"Use "lab" for any other named laboratory test."#))
+    #expect(prompt.contains("Output exactly one listed name for each mapped observation"))
+    #expect(prompt.contains("When a mapping lists multiple names, prefer the first name"))
+    #expect(prompt.contains("Never combine aliases"))
     #expect(prompt.contains("Do not choose a category from clinical interpretation"))
     #expect(!prompt.contains(Prompt.catalogGuidancePlaceholder))
 }
