@@ -133,6 +133,10 @@ import Testing
             .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
         encoding: .utf8
     )
+    let readme = try String(
+        contentsOf: repositoryRoot.appendingPathComponent("README.md"),
+        encoding: .utf8
+    )
 
     #expect(project.contains("sentry-cocoa.git"))
     #expect(project.contains("version = 9.24.0"))
@@ -169,6 +173,9 @@ import Testing
     #expect(!telemetry.contains("document.text"))
     #expect(!telemetry.contains("patient"))
     #expect(!telemetry.contains("observations"))
+    #expect(readme.contains("Session Replay is intentionally disabled"))
+    #expect(readme.contains("Routine launches, successful or cancelled imports, and button activity use"))
+    #expect(readme.contains("imports create error events"))
 }
 
 @Test func appleFoundationGenerationOptionsSupportXcode26AndXcode27() throws {
