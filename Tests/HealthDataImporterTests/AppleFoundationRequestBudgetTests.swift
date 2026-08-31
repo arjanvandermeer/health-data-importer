@@ -1,0 +1,172 @@
+import Foundation
+import Testing
+@testable import HealthDataImporterCore
+
+#if canImport(FoundationModels)
+import FoundationModels
+
+struct AppleFoundationRequestBudgetTests {
+    @Test func availableSystemModelTokenizerMeasuresTheCompleteRequest() async throws {
+#if compiler(>=6.3)
+        guard #available(iOS 26.4, macOS 26.4, visionOS 26.4, *) else { return }
+        let model = SystemLanguageModel.default
+        guard model.isAvailable else { return }
+
+        let prepared = try await AppleFoundationRequestBudget.prepare(
+            document: requestBudgetDocument(text: "Height 178 cm"),
+            instructions: "Extract only source-backed health metadata.",
+            model: model
+        )
+
+        #expect(prepared.measuredInputTokens != nil)
+        #expect(prepared.measuredInputTokens.orZero <= model.contextSize)
+        #expect(prepared.document.text == "Height 178 cm")
+#endif
+    }
+
+    @Test func measuredBudgetCompressesOversizedEvidenceUntilTheCompleteRequestFits() async throws {
+        guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
+        let clinicalEvidence = """
+        Page 1
+        Patient name Alex Sample
+        Report date 5 July 2026
+        Height 178 cm
+        Page 2
+        Weight 72.5 kg
+        """
+        let source = clinicalEvidence
+            + String(repeating: "\nAdministrative narrative without clinical evidence.", count: 500)
+        let document = requestBudgetDocument(text: source)
+        let contextSize = 4_096
+        let fixedTokens = 1_400
+
+        let prepared = try await AppleFoundationRequestBudget.prepareMeasured(
+            document: document,
+            contextSize: contextSize,
+            fixedTokens: fixedTokens,
+            promptTokenCount: { $0.count }
+        )
+
+        #expect(prepared.measuredInputTokens.orZero <= contextSize)
+        #expect(prepared.document.wasTruncated)
+        #expect(prepared.document.compressionMetadata.wasCompressed)
+        #expect(prepared.document.text.contains("Height 178 cm"))
+        #expect(prepared.document.text.contains("Weight 72.5 kg"))
+        #expect(prepared.document.securityScanText == source)
+    }
+
+    @Test func measuredBudgetAcceptsARequestExactlyAtTheContextBoundary() async throws {
+        guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
+        let document = requestBudgetDocument(text: "Height 178 cm")
+        let candidates = try AppleFoundationObservationCandidateExtractor.extract(
+            from: document.text
+        )
+        let userPrompt = AppleFoundationPromptBuilder.userPrompt(
+            for: document,
+            candidates: candidates
+        )
+        let fixedTokens = 700
+        let contextSize = fixedTokens + userPrompt.count
+
+        let prepared = try await AppleFoundationRequestBudget.prepareMeasured(
+            document: document,
+            contextSize: contextSize,
+            fixedTokens: fixedTokens,
+            promptTokenCount: { $0.count }
+        )
+
+        #expect(prepared.document.text == document.text)
+        #expect(!prepared.document.wasTruncated)
+        #expect(prepared.measuredInputTokens == contextSize)
+    }
+
+    @Test func measuredBudgetReportsAnActionableErrorWhenFixedContentCannotFit() async {
+        guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
+
+        await #expect(throws: AppleFoundationRequestBudgetError.self) {
+            try await AppleFoundationRequestBudget.prepareMeasured(
+                document: requestBudgetDocument(text: "Height 178 cm"),
+                contextSize: 4_096,
+                fixedTokens: 4_096,
+                promptTokenCount: { $0.count }
+            )
+        }
+    }
+
+    @Test func measuredBudgetReportsAnActionableErrorWhenEvenMinimumEvidenceCannotFit() async {
+        guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
+
+        do {
+            _ = try await AppleFoundationRequestBudget.prepareMeasured(
+                document: requestBudgetDocument(text: "Height 178 cm"),
+                contextSize: 4_096,
+                fixedTokens: 4_095,
+                promptTokenCount: { _ in 2 }
+            )
+            Issue.record("Expected the request to exceed the context window.")
+        } catch let error as AppleFoundationRequestBudgetError {
+            #expect(error.errorDescription?.contains("smaller document") == true)
+            #expect(error.errorDescription?.contains("OpenRouter") == true)
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
+    @Test func fallbackBudgetUsesTheEstimatedCompletePromptAndHidesTheEstimateFromDiagnostics() async throws {
+        guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
+        let source = "Height 178 cm\n"
+            + String(repeating: "Administrative narrative. ", count: 300)
+
+        let prepared = try await AppleFoundationRequestBudget.prepareFallback(
+            document: requestBudgetDocument(text: source),
+            instructions: "Extract source-backed health metadata."
+        )
+
+        #expect(prepared.measuredInputTokens == nil)
+        #expect(prepared.document.wasTruncated)
+        #expect(prepared.document.text.contains("Height 178 cm"))
+    }
+
+    @Test func budgetErrorsDescribeBothFixedAndDocumentOverflow() {
+        guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
+        let fixed = AppleFoundationRequestBudgetError.fixedRequestExceedsContext(
+            contextSize: 4_096,
+            requiredTokens: 4_200
+        )
+        let document = AppleFoundationRequestBudgetError.documentCannotFit(
+            contextSize: 4_096,
+            requiredTokens: 4_100
+        )
+
+        #expect(fixed.errorDescription?.contains("bundled Apple Foundation prompt") == true)
+        #expect(document.errorDescription?.contains("smaller document") == true)
+    }
+
+    @Test func fallbackEstimatorChargesDenseNonASCIIContentMoreThanLatinText() {
+        guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
+
+        #expect(AppleFoundationRequestBudget.fallbackTokenEstimate("abcdef") == 2)
+        #expect(
+            AppleFoundationRequestBudget.fallbackTokenEstimate("検査結果")
+                > AppleFoundationRequestBudget.fallbackTokenEstimate("test")
+        )
+    }
+
+    private func requestBudgetDocument(text: String) -> ImportedDocument {
+        ImportedDocument(
+            url: URL(fileURLWithPath: "/tmp/report.pdf"),
+            fileName: "TOKEN_FILENAME",
+            documentType: "pdf",
+            text: text,
+            originalCharacterCount: text.count,
+            visibleCharacterCount: text.count,
+            wasTruncated: false,
+            securityScanText: text
+        )
+    }
+}
+
+private extension Optional where Wrapped == Int {
+    var orZero: Int { self ?? 0 }
+}
+#endif

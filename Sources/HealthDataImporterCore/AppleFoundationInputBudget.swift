@@ -1,9 +1,21 @@
 import Foundation
 
 enum AppleFoundationInputBudget {
-    static let maximumDocumentCharacters = 6_000
+    static let contextSize = 4_096
+    static let fallbackSchemaTokenAllowance = 640
+    static let fallbackFixedRequestTokenAllowance = 1_408
+    static let reservedResponseTokens = 1_536
+    static let safetyMarginTokens = 128
+    static let maximumDocumentCharacters = contextSize
+        - fallbackFixedRequestTokenAllowance
+        - reservedResponseTokens
+        - safetyMarginTokens
+    static let maximumMeasuredDocumentCharacters = 6_000
 
-    static func prepare(_ document: ImportedDocument) -> ImportedDocument {
+    static func prepare(
+        _ document: ImportedDocument,
+        maximumDocumentCharacters: Int = maximumDocumentCharacters
+    ) -> ImportedDocument {
         guard document.text.count > maximumDocumentCharacters else {
             return document
         }

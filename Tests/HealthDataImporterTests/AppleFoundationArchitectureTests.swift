@@ -30,6 +30,7 @@ import Testing
     let componentDeclarations = [
         ("AppleFoundationAvailability.swift", "enum AppleFoundationAvailability"),
         ("AppleFoundationPromptBuilder.swift", "enum AppleFoundationPromptBuilder"),
+        ("AppleFoundationRequestBudget.swift", "enum AppleFoundationRequestBudget"),
         ("AppleFoundationExtractionPostprocessor.swift", "enum AppleFoundationExtractionPostprocessor"),
         ("AppleFoundationSourceEvidenceResolver.swift", "enum AppleFoundationSourceEvidenceResolver"),
         ("AppleFoundationPatientEvidenceResolver.swift", "enum AppleFoundationPatientEvidenceResolver"),

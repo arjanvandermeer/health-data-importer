@@ -419,6 +419,16 @@ enum AppleFoundationObservationCandidatePipeline {
         )
     ) async throws -> AppleFoundationObservationCandidatePipelineOutput<Metadata> {
         let candidates = try AppleFoundationObservationCandidateExtractor.extract(from: documentText)
+        return try await run(candidates: candidates, request: request)
+    }
+
+    static func run<Metadata>(
+        candidates: [AppleFoundationObservationCandidate],
+        request: ([AppleFoundationObservationCandidate]) async throws -> (
+            metadata: Metadata,
+            classifications: [AppleFoundationObservationClassification]
+        )
+    ) async throws -> AppleFoundationObservationCandidatePipelineOutput<Metadata> {
         let response = try await request(candidates)
         return AppleFoundationObservationCandidatePipelineOutput(
             metadata: response.metadata,
