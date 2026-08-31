@@ -68,6 +68,7 @@ jobs:
       head_sha: ${{ steps.pr.outputs.head_sha }}
       base_sha: ${{ steps.pr.outputs.base_sha }}
       apple_required: ${{ steps.pr.outputs.apple_required }}
+      review_allowed: ${{ steps.pr.outputs.review_allowed }}
     steps:
       - name: Check out trusted change classifier from the default branch
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -79,6 +80,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
           EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
           INPUT_PR_NUMBER: ${{ inputs.pr_number }}
         run: |
@@ -87,8 +89,14 @@ jobs:
           [[ "$number" =~ ^[0-9]+$ ]]
           head_sha="$(gh api "repos/$REPOSITORY/pulls/$number" --jq '.head.sha')"
           base_sha="$(gh api "repos/$REPOSITORY/pulls/$number" --jq '.base.sha')"
+          author_login="$(gh api "repos/$REPOSITORY/pulls/$number" --jq '.user.login')"
+          author_type="$(gh api "repos/$REPOSITORY/pulls/$number" --jq '.user.type')"
           [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]]
           [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]]
+          review_allowed=false
+          if [[ "$author_login" == "$REPOSITORY_OWNER" && "$author_type" == "User" ]]; then
+            review_allowed=true
+          fi
           changed_files="$RUNNER_TEMP/changed-files.json"
           gh api --paginate --slurp \
             "repos/$REPOSITORY/pulls/$number/files?per_page=100" > "$changed_files"
@@ -98,10 +106,11 @@ jobs:
           echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
           echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
           echo "apple_required=$apple_required" >> "$GITHUB_OUTPUT"
+          echo "review_allowed=$review_allowed" >> "$GITHUB_OUTPUT"
 
   validate-portable:
     name: PR portable preflight
-    if: needs.prepare.result == 'success'
+    if: needs.prepare.result == 'success' && needs.prepare.outputs.review_allowed == 'true'
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -136,7 +145,7 @@ jobs:
 
   validate-apple:
     name: PR Apple preflight
-    if: needs.prepare.result == 'success' && needs.prepare.outputs.apple_required == 'true'
+    if: needs.prepare.result == 'success' && needs.prepare.outputs.review_allowed == 'true' && needs.prepare.outputs.apple_required == 'true'
     needs: prepare
     runs-on: macos-latest
     timeout-minutes: 30
@@ -178,9 +187,34 @@ jobs:
           XCODE_SOURCE_PACKAGES_PATH: ${{ runner.temp }}/xcode-source-packages
         run: ./trusted/scripts/quality-gate.sh
 
-  review:
+  quality:
+    name: PR quality
     if: always() && github.event_name != 'schedule' && needs.prepare.result == 'success'
     needs: [prepare, validate-portable, validate-apple]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Enforce trusted PR validation results
+        env:
+          REVIEW_ALLOWED: ${{ needs.prepare.outputs.review_allowed }}
+          APPLE_REQUIRED: ${{ needs.prepare.outputs.apple_required }}
+          PORTABLE_RESULT: ${{ needs.validate-portable.result }}
+          APPLE_RESULT: ${{ needs.validate-apple.result }}
+        run: |
+          set -euo pipefail
+          [[ "$REVIEW_ALLOWED" == "true" ]]
+          [[ "$PORTABLE_RESULT" == "success" ]]
+          if [[ "$APPLE_REQUIRED" == "true" ]]; then
+            [[ "$APPLE_RESULT" == "success" ]]
+          else
+            [[ "$APPLE_RESULT" == "skipped" ]]
+          fi
+
+  review:
+    if: always() && github.event_name != 'schedule' && needs.prepare.result == 'success' && needs.prepare.outputs.review_allowed == 'true'
+    needs: [prepare, validate-portable, validate-apple, quality]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -206,6 +240,6 @@ jobs:
           MAX_OUTPUT_TOKENS: ${{ vars.OPENROUTER_REVIEW_MAX_OUTPUT_TOKENS || '20000' }}
           PR_NUMBER: ${{ needs.prepare.outputs.number }}
           EXPECTED_HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
-          TRUSTED_QUALITY_RESULT: ${{ needs.validate-portable.result == 'success' && (needs.validate-apple.result == 'success' || needs.validate-apple.result == 'skipped') && 'success' || 'failure' }}
+          TRUSTED_QUALITY_RESULT: ${{ needs.quality.result }}
           TRUSTED_QUALITY_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node Tools/openrouter-pr-review/src/run-review.mjs

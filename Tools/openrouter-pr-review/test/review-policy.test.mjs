@@ -621,6 +621,19 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
   assert.match(workflow, /cron: "7 3 \* \* \*"/);
   assert.doesNotMatch(workflow, /7,22,37,52/);
   assert.match(workflow, /classify-ci-change-scope\.mjs/);
+  assert.match(workflow, /REPOSITORY_OWNER: \$\{\{ github\.repository_owner \}\}/);
+  assert.match(workflow, /author_login=.*\.user\.login/);
+  assert.match(workflow, /author_type=.*\.user\.type/);
+  assert.match(workflow, /author_login.*REPOSITORY_OWNER.*author_type.*User/);
+  assert.match(workflow, /review_allowed=\$review_allowed/);
+  assert.match(portable, /needs\.prepare\.outputs\.review_allowed == 'true'/);
+  assert.match(apple, /needs\.prepare\.outputs\.review_allowed == 'true'/);
+  const quality = workflow.slice(workflow.indexOf("  quality:"), workflow.indexOf("  review:"));
+  assert.match(quality, /name: PR quality/);
+  assert.match(quality, /REVIEW_ALLOWED: \$\{\{ needs\.prepare\.outputs\.review_allowed \}\}/);
+  assert.match(quality, /\[\[ "\$REVIEW_ALLOWED" == "true" \]\]/);
+  assert.match(quality, /\[\[ "\$PORTABLE_RESULT" == "success" \]\]/);
+  assert.match(quality, /\[\[ "\$APPLE_RESULT" == "success" \]\]/);
   assert.match(review, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.match(
     review,
@@ -637,9 +650,9 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
   assert.doesNotMatch(review, /OPENROUTER_API_KEY:.*OPENROUTER_GITHUBPR_APIKEY_NOFILTERING/);
   assert.doesNotMatch(review, /secrets\.OPENROUTER_GITHUBPR_APIKEY \}\}/);
   assert.doesNotMatch(review, /ref: \$\{\{ needs\.prepare\.outputs\.head_sha \}\}/);
-  assert.match(review, /needs: \[prepare, validate-portable, validate-apple\]/);
-  assert.match(review, /needs\.validate-portable\.result == 'success'/);
-  assert.match(review, /needs\.validate-apple\.result == 'skipped'/);
+  assert.match(review, /needs: \[prepare, validate-portable, validate-apple, quality\]/);
+  assert.match(review, /needs\.prepare\.outputs\.review_allowed == 'true'/);
+  assert.match(review, /TRUSTED_QUALITY_RESULT: \$\{\{ needs\.quality\.result \}\}/);
   assert.doesNotMatch(workflow, /merge pull request|gh pr merge|git push/i);
 
   const runner = await readFile(
