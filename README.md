@@ -136,13 +136,23 @@ is marked as truncated whenever that second-stage budget removes evidence. The
 Apple prompt deliberately omits the full HealthKit mapping catalogue because
 that mapping is performed and validated by Swift code after extraction.
 
-The iOS target includes Sentry crash reporting when the `SENTRY_DSN` Xcode build
-setting is configured. Leave it unset to disable Sentry. Import telemetry is
-limited to terminal outcome, elapsed milliseconds, last processing stage, and
-provider. It never includes the selected filename, document text, patient or
-clinician fields, observations, model output, screenshots, view hierarchy, or
-default user PII. Configure `SENTRY_DSN` as a secret environment variable in
-Xcode Cloud for release builds; do not commit a personal project value.
+The iOS target includes Sentry crash reporting through the project's public
+client ingestion DSN. Error events, performance traces, and trace-based profiles
+are sampled at 100% in both development and production as an initial
+observability baseline. Release
+health, crash handling, app-hang and watchdog detection, MetricKit, app-start
+tracing, time-to-full-display, SwiftUI screen transactions, user actions,
+network and file-I/O spans, and failed-request capture are enabled.
+
+Routine launches, successful or cancelled imports, and button activity use
+transactions or breadcrumbs rather than Sentry Issues. Only failed or timed-out
+imports create error events. Import telemetry is limited to terminal outcome,
+elapsed milliseconds, last processing stage, and provider. It never includes
+the selected filename, document text, patient or clinician fields,
+observations, model output, screenshots, view hierarchy, or default user PII.
+Session Replay is intentionally disabled because the app displays sensitive
+health information. The DSN permits event ingestion only; do not add a Sentry
+API authentication token or other private credential to the app target.
 
 The Xcode Cloud `Default` workflow watches `main`. A successful iOS archive is
 prepared for internal TestFlight distribution and assigned to the `Internal

@@ -1,5 +1,7 @@
 import HealthDataImporterAppSupport
 import HealthDataImporterCore
+import Sentry
+import SentrySwiftUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -13,7 +15,9 @@ struct ImportHomeView: View {
             model: "apple-foundation",
             apiKeySource: "on-device"
         )
-        let dependencies = ImportViewModelDependencies.live.recordingTelemetry(with: SentryImportTelemetry.record)
+        let dependencies = ImportViewModelDependencies.live.recordingTelemetry { telemetry in
+            SentryImportTelemetry.record(telemetry)
+        }
         _viewModel = State(
             initialValue: ImportViewModel(configuration: configuration, dependencies: dependencies)
         )
@@ -26,6 +30,7 @@ struct ImportHomeView: View {
                     providerStatus
 
                     Button {
+                        SentryImportTelemetry.recordAction("select_health_document")
                         viewModel.beginSelection()
                     } label: {
                         Label("Select Health Document", systemImage: "doc.badge.plus")
@@ -47,6 +52,9 @@ struct ImportHomeView: View {
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.large)
+                        .simultaneousGesture(TapGesture().onEnded {
+                            SentryImportTelemetry.recordAction("open_imported_files")
+                        })
                     }
 
                     workflowStatus
@@ -64,7 +72,10 @@ struct ImportHomeView: View {
                 .padding()
             }
             .navigationTitle("Health Importer")
-            .task { await viewModel.refreshStoredFiles() }
+            .task {
+                await viewModel.refreshStoredFiles()
+                SentrySDK.reportFullyDisplayed()
+            }
             .navigationDestination(isPresented: resultDestination) {
                 if let result = viewModel.state.completedResult {
                     ImportResultView(result: result)
@@ -75,9 +86,11 @@ struct ImportHomeView: View {
                 allowedContentTypes: [.pdf, .html],
                 allowsMultipleSelection: false
             ) { result in
+                SentryImportTelemetry.recordAction("file_picker_completed")
                 viewModel.handleFileSelection(result)
             }
         }
+        .sentryTrace("Import Home", waitForFullDisplay: true)
     }
 
     private var providerStatus: some View {
@@ -101,6 +114,7 @@ struct ImportHomeView: View {
                 ProgressView(progressTitle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(role: .cancel) {
+                    SentryImportTelemetry.recordAction("cancel_import")
                     viewModel.cancelImport()
                 } label: {
                     Label("Cancel", systemImage: "xmark.circle")
@@ -222,6 +236,7 @@ private struct ImportResultView: View {
         }
         .navigationTitle("Extracted Data")
         .navigationBarTitleDisplayMode(.inline)
+        .sentryTrace("Import Result")
     }
 
     private func validationRow(_ title: String, _ value: Int) -> some View {
@@ -376,6 +391,9 @@ struct StoredFilesView: View {
                         ShareLink(item: url) {
                             Label("Open or Share File", systemImage: "square.and.arrow.up")
                         }
+                        .simultaneousGesture(TapGesture().onEnded {
+                            SentryImportTelemetry.recordAction("open_share_file")
+                        })
                     }
                 }
                 .padding(.vertical, 4)
@@ -388,9 +406,11 @@ struct StoredFilesView: View {
                 ContentUnavailableView("No Imported Files", systemImage: "doc")
             }
         }
+        .sentryTrace("Imported Files")
     }
 
     private func delete(at offsets: IndexSet) {
+        SentryImportTelemetry.recordAction("delete_imported_file")
         do {
             let store = try ImportedFileStore()
             for index in offsets {
