@@ -1,6 +1,10 @@
 import Foundation
 
 struct ImportedDocument: Sendable {
+    private static let safeModelFileExtensions: Set<String> = [
+        "doc", "docx", "htm", "html", "odt", "pdf", "pptx", "rtf", "rtfd", "xlsx"
+    ]
+
     let url: URL
     let fileName: String
     let documentType: String
@@ -48,6 +52,14 @@ struct ImportedDocument: Sendable {
             compressionMetadata: compressionMetadata,
             securityScanText: securityScanText
         )
+    }
+
+    var modelFacingFileName: String {
+        let fileExtension = url.pathExtension.lowercased()
+        guard Self.safeModelFileExtensions.contains(fileExtension) else {
+            return "Health document"
+        }
+        return "Health document.\(fileExtension)"
     }
 }
 

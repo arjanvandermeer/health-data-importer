@@ -224,9 +224,9 @@ Sample PDF inputs live in `Samples/`.
 
 ## Tokenization and privacy
 
-Before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. Filename and document text are scanned together for reserved-token collisions before any token is allocated or any provider is called.
+Before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is replaced first with a neutral display name such as `Health document.pdf`; the model never receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called.
 
-- The input file name is replaced with `TOKEN_FILENAME`.
+- The privacy-safe display filename is replaced with `TOKEN_FILENAME`. Detokenization restores only that neutral name, never the original filename.
 - Email addresses are replaced with `TOKEN_EMAIL_ADDRESS`, then `TOKEN_EMAIL_ADDRESS_AAAA`, and so on.
 - URLs are replaced with `TOKEN_URL`, then `TOKEN_URL_AAAA`, and so on.
 - Detected personal names, numeric values (including Unicode decimal digits and superscript digits), phone-number components, and common English number words are replaced with alphabetic tokens such as `TOKEN_AAAA`, `TOKEN_AAAB`, and `TOKEN_AAAC`.
@@ -236,7 +236,7 @@ Tokenization also produces an in-memory audit report. Each entry records the red
 
 The model is instructed to copy tokens exactly into its JSON response. After the model returns JSON, the CLI parses the response, detokenizes string values locally, and then runs identity and HealthKit validation. If tokenization would exceed `TOKEN_ZZZZ`, the CLI stops before sending anything to OpenRouter.
 
-The importer also stops before sending if the original file name or extracted document text already contains reserved token-looking text such as `TOKEN_FILENAME`, `TOKEN_EMAIL_ADDRESS`, `TOKEN_URL`, or `TOKEN_AAAA`, because that could collide with generated tokens during detokenization. Failed collision or token-limit checks clear partial token and audit state.
+The importer also stops before sending if the neutral display filename or extracted document text already contains reserved token-looking text such as `TOKEN_FILENAME`, `TOKEN_EMAIL_ADDRESS`, `TOKEN_URL`, or `TOKEN_AAAA`, because that could collide with generated tokens during detokenization. Failed collision or token-limit checks clear partial token and audit state.
 
 Tokenization is limited and does not guarantee privacy. It does not broadly rewrite prose, addresses, organization names, locations, rare identifiers, unusual spellings, or context that could identify a person. Treat it as a best-effort reduction step, not as anonymization.
 

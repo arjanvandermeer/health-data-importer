@@ -49,14 +49,14 @@ enum PromptCatalog {
 
     Token handling:
     - The document text may contain placeholders like TOKEN_AAAA.
-    - The input file name is replaced with TOKEN_FILENAME.
+    - A privacy-safe display file name is replaced with TOKEN_FILENAME; the original file name is never provided.
     - Email addresses may be replaced with TOKEN_EMAIL_ADDRESS or TOKEN_EMAIL_ADDRESS_AAAA-style placeholders.
     - URLs may be replaced with TOKEN_URL or TOKEN_URL_AAAA-style placeholders.
     - Personal names and numeric values may be tokenized throughout the document text before you see it.
     - Input metadata such as fileName may also be tokenized.
     - This is expected. Do not treat tokens as missing, corrupted, redacted, or unknown data.
     - Treat each TOKEN_ABCD-style placeholder as the exact source text value it replaces.
-    - Treat TOKEN_FILENAME as the exact input file name.
+    - Treat TOKEN_FILENAME as the exact privacy-safe display file name. Never infer an original file name.
     - A date may look like "TOKEN_AAAA October TOKEN_AAAB"; preserve that structure exactly.
     - A ratio may look like "TOKEN_AAAC/TOKEN_AAAD"; preserve that structure exactly.
     - Copy every TOKEN_ placeholder exactly into output fields when it is part of file names, names, dates, numeric values, source snippets, reference ranges, identifiers, phone numbers, addresses, URLs, emails, units, or observations.
