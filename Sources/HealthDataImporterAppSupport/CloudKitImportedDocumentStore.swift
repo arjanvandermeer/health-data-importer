@@ -179,6 +179,7 @@ public actor CloudKitImportedDocumentStore {
         processedImport: ProcessedImport,
         uploadedAt: Date = Date()
     ) async throws -> StoredImportedFile {
+        try Task.checkCancellation()
         let id = UUID()
         let stagedURL = try makeProtectedStagingCopy(of: sourceURL, id: id)
         defer { try? fileManager.removeItem(at: stagedURL) }
@@ -198,7 +199,16 @@ public actor CloudKitImportedDocumentStore {
         record.encryptedValues[Field.contentSHA256] = digest as NSString
         record.encryptedValues[Field.extractionJSON] = processedImport.output as NSString
 
-        _ = try await database.save(record)
+        try Task.checkCancellation()
+        do {
+            _ = try await database.save(record)
+            try Task.checkCancellation()
+        } catch {
+            if error is CancellationError || Task.isCancelled {
+                try? await database.deleteRecord(withID: record.recordID)
+            }
+            throw error
+        }
         return StoredImportedFile(
             id: id,
             fileName: Self.privateDisplayName(documentType: documentType),
@@ -328,8 +338,9 @@ public enum CloudKitImportArchiveCoordinator {
         _ processedImport: ProcessedImport,
         originalFileURL: URL,
         store: CloudKitImportedDocumentStore = CloudKitImportedDocumentStore()
-    ) async -> ArchivedImportResult {
+    ) async throws -> ArchivedImportResult {
         do {
+            try Task.checkCancellation()
             return ArchivedImportResult(
                 processedImport: processedImport,
                 storedFile: try await store.store(
@@ -338,6 +349,8 @@ public enum CloudKitImportArchiveCoordinator {
                 ),
                 archiveWarning: nil
             )
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             return ArchivedImportResult(
                 processedImport: processedImport,

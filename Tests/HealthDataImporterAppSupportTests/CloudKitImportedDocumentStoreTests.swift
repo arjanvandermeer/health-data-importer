@@ -97,6 +97,90 @@ import CloudKit
     #expect(!FileManager.default.fileExists(atPath: protectedPath))
 }
 
+@Test func cloudKitArchiveRollsBackARecordWhenCancellationArrivesDuringSave() async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let source = root.appendingPathComponent("private.pdf")
+    try Data("private document".utf8).write(to: source)
+    let saveStarted = AsyncSignal()
+    let releaseSave = AsyncSignal()
+    let database = CancellationRaceCloudKitDocumentDatabase(
+        saveStarted: saveStarted,
+        releaseSave: releaseSave
+    )
+    let store = CloudKitImportedDocumentStore(
+        database: database,
+        stagingRootURL: root.appendingPathComponent("staging", isDirectory: true),
+        startSecurityScopedAccess: { _ in true },
+        stopSecurityScopedAccess: { _ in },
+        fileCopier: { source, destination in
+            try FileManager.default.copyItem(at: source, to: destination)
+        },
+        applyCompleteFileProtection: { _ in }
+    )
+    let task = Task {
+        try await store.store(
+            fileAt: source,
+            processedImport: ProcessedImport(output: "{}", documentDate: nil)
+        )
+    }
+
+    await saveStarted.wait()
+    task.cancel()
+    await releaseSave.signal()
+
+    await #expect(throws: CancellationError.self) {
+        try await task.value
+    }
+    let snapshot = await database.snapshot()
+    #expect(snapshot.savedRecordName != nil)
+    #expect(snapshot.deletedRecordNames == [snapshot.savedRecordName].compactMap { $0 })
+}
+
+@Test func cloudKitArchiveCoordinatorDoesNotStartStorageForAnAlreadyCancelledImport() async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let source = root.appendingPathComponent("private.pdf")
+    try Data("private document".utf8).write(to: source)
+    let database = RecordingCloudKitDocumentDatabase()
+    let store = CloudKitImportedDocumentStore(
+        database: database,
+        stagingRootURL: root.appendingPathComponent("staging", isDirectory: true),
+        startSecurityScopedAccess: { _ in true },
+        stopSecurityScopedAccess: { _ in },
+        fileCopier: { source, destination in
+            try FileManager.default.copyItem(at: source, to: destination)
+        },
+        applyCompleteFileProtection: { _ in }
+    )
+    let ready = AsyncSignal()
+    let proceed = AsyncSignal()
+    let task = Task {
+        await ready.signal()
+        await proceed.wait()
+        return try await CloudKitImportArchiveCoordinator.archive(
+            ProcessedImport(output: "{}", documentDate: nil),
+            originalFileURL: source,
+            store: store
+        )
+    }
+
+    await ready.wait()
+    task.cancel()
+    await proceed.signal()
+
+    await #expect(throws: CancellationError.self) {
+        try await task.value
+    }
+    #expect(await database.snapshot() == nil)
+}
+
 @Test func cloudKitRetrievalVerifiesIntegrityAndProtectsTheLocalPreview() async throws {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -235,7 +319,7 @@ import CloudKit
         applyCompleteFileProtection: { _ in }
     )
 
-    let result = await CloudKitImportArchiveCoordinator.archive(
+    let result = try await CloudKitImportArchiveCoordinator.archive(
         processed,
         originalFileURL: source,
         store: store
@@ -328,7 +412,7 @@ import CloudKit
         applyCompleteFileProtection: { _ in }
     )
 
-    let result = await CloudKitImportArchiveCoordinator.archive(
+    let result = try await CloudKitImportArchiveCoordinator.archive(
         processed,
         originalFileURL: source,
         store: store
@@ -463,6 +547,49 @@ private actor RecordingCloudKitDocumentDatabase: CloudKitDocumentDatabase {
     func deletedRecordNames() -> [String] {
         deletedNames
     }
+}
+
+private actor CancellationRaceCloudKitDocumentDatabase: CloudKitDocumentDatabase {
+    private let saveStarted: AsyncSignal
+    private let releaseSave: AsyncSignal
+    private var savedRecordName: String?
+    private var deletedRecordNames: [String] = []
+
+    init(saveStarted: AsyncSignal, releaseSave: AsyncSignal) {
+        self.saveStarted = saveStarted
+        self.releaseSave = releaseSave
+    }
+
+    func save(_ record: CKRecord) async throws -> CKRecord {
+        await saveStarted.signal()
+        await releaseSave.wait()
+        savedRecordName = record.recordID.recordName
+        return record
+    }
+
+    func records(matching query: CKQuery, desiredKeys: [CKRecord.FieldKey]) async throws -> [CKRecord] {
+        []
+    }
+
+    func record(for id: CKRecord.ID) async throws -> CKRecord {
+        throw StoreTestError.recordMissing
+    }
+
+    func deleteRecord(withID id: CKRecord.ID) async throws {
+        deletedRecordNames.append(id.recordName)
+    }
+
+    func snapshot() -> CancellationRaceSnapshot {
+        CancellationRaceSnapshot(
+            savedRecordName: savedRecordName,
+            deletedRecordNames: deletedRecordNames
+        )
+    }
+}
+
+private struct CancellationRaceSnapshot: Sendable {
+    let savedRecordName: String?
+    let deletedRecordNames: [String]
 }
 
 private struct SavedRecordSnapshot: Sendable {
