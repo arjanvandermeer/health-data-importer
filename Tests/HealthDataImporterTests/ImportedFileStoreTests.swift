@@ -33,6 +33,102 @@ struct ImportedFileStoreTests {
         #expect(try store.list().isEmpty)
     }
 
+    @Test func removingOriginalPreservesValidatedHealthDataUntilRecordDeletion() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let input = temporaryRoot.appendingPathComponent("source-report.pdf")
+        try Data("original bytes".utf8).write(to: input)
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let store = try ImportedFileStore(rootURL: archive)
+        let processedOutput = "{\"validation\":{\"summary\":{\"accepted\":1}}}"
+
+        let stored = try store.store(
+            fileAt: input,
+            documentDate: "2024-03-18",
+            processedOutput: processedOutput
+        )
+        #expect(stored.hasOriginal)
+        #expect(stored.processedOutput == processedOutput)
+
+        try store.removeOriginal(id: stored.id)
+
+        let sourceRemoved = try #require(store.list().first)
+        #expect(!sourceRemoved.hasOriginal)
+        #expect(sourceRemoved.processedOutput == processedOutput)
+        #expect(throws: ImportedFileStoreError.fileMissing(stored.fileName)) {
+            try store.fileURL(for: stored.id)
+        }
+        #expect(throws: ImportedFileStoreError.fileMissing(stored.fileName)) {
+            try store.retrieve(id: stored.id, to: temporaryRoot.appendingPathComponent("retrieved.pdf"))
+        }
+        try store.removeOriginal(id: stored.id)
+
+        try store.deleteHealthData(id: stored.id)
+        #expect(try store.list().isEmpty)
+    }
+
+    @Test func olderMetadataWithoutPresentationFieldsStillDecodesAsAnOriginalOnlyRecord() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: true)
+        let id = UUID()
+        let storedFileName = "\(id.uuidString)-source.pdf"
+        try Data("original".utf8).write(to: archive.appendingPathComponent(storedFileName))
+        let metadata = """
+        {
+          "id": "\(id.uuidString)",
+          "fileName": "source.pdf",
+          "documentDate": "2024-03-18",
+          "uploadedAt": "2024-03-18T12:00:00Z",
+          "storedFileName": "\(storedFileName)"
+        }
+        """
+        try Data(metadata.utf8).write(
+            to: archive.appendingPathComponent("\(id.uuidString).metadata.json")
+        )
+
+        let stored = try #require(ImportedFileStore(rootURL: archive).list().first)
+        #expect(stored.hasOriginal)
+        #expect(stored.processedOutput == nil)
+    }
+
+    @Test func originalRemovalMetadataFailurePreservesTheOriginalAndRecord() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let input = temporaryRoot.appendingPathComponent("source.pdf")
+        try Data("original".utf8).write(to: input)
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let failMetadataWrites = LockedTestFlag()
+        let store = try ImportedFileStore(rootURL: archive) { data, url in
+            if failMetadataWrites.value {
+                throw TestArchiveError.failed
+            }
+            try data.write(to: url, options: .atomic)
+        }
+        let stored = try store.store(
+            fileAt: input,
+            documentDate: nil,
+            uploadedAt: Date(timeIntervalSince1970: 1_700_000_000.125),
+            processedOutput: "{}"
+        )
+        failMetadataWrites.set()
+
+        #expect(throws: TestArchiveError.failed) {
+            try store.removeOriginal(id: stored.id)
+        }
+
+        let files: [StoredImportedFile]
+        do {
+            files = try store.list()
+        } catch {
+            Issue.record("Expected preserved metadata to remain readable: \(error)")
+            return
+        }
+        #expect(files == [stored])
+        #expect(try Data(contentsOf: store.fileURL(for: stored.id)) == Data("original".utf8))
+    }
+
     @Test func rejectsMissingInputsCollisionsUnknownIDsAndMissingArchivedFiles() throws {
         let temporaryRoot = try makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: temporaryRoot) }
@@ -415,6 +511,17 @@ struct ImportedFileStoreTests {
             to: archive.appendingPathComponent("\(metadataID.uuidString).metadata.json"),
             options: .atomic
         )
+    }
+}
+
+private final class LockedTestFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isSet = false
+
+    var value: Bool { lock.withLock { isSet } }
+
+    func set() {
+        lock.withLock { isSet = true }
     }
 }
 

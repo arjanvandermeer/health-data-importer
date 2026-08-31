@@ -118,12 +118,14 @@ or call OpenRouter. Extraction requires an Apple Intelligence-capable device
 with Apple Intelligence enabled and its model ready. The simulator can exercise
 the interface, but model extraction may be unavailable.
 
-The first screen shows the Apple Foundation Models capability, a document
-picker button, and, when archived imports exist, an Imported Files button. The
-picker offers only PDF and HTML because those are the formats currently
-extractable on iOS. During processing the app shows the active reading,
-safety-checking, extraction, or result-validation stage and provides a Cancel
-button. Cancellation prevents the result from being displayed or archived even
+The app uses a four-screen flow: Upload, Processing, Documents, and Summary.
+Upload shows one of seven approved doctor portraits for the current app session,
+the Apple Foundation Models capability, and, when archived imports exist, a
+View Uploaded Documents action. The picker offers only PDF and HTML because
+those are the formats currently extractable on iOS. Processing follows the real
+reading, safety, extraction, and validation state without an artificial delay.
+It provides Cancel while work is active and Try Again after a recoverable
+failure. Cancellation prevents the result from being displayed or archived even
 if the model returns late. Each import has a five-minute deadline. PDF and HTML
 reading runs away from the main UI thread and checks for cancellation while
 extracting. A timeout produces a recoverable error and a late model response can
@@ -151,13 +153,15 @@ post-action and must be assigned to a TestFlight group separately. The app
 declares that it uses only exempt system encryption, so routine builds do not
 require a new export-compliance questionnaire.
 
-After a successful import, the result screen groups patient, clinician,
-organization, encounter, and source metadata, then separates accepted,
-rejected, and unsupported observations. Each observation keeps its value,
-unit, date, Apple Health key, validation reasons, and exact source text. Raw
-JSON remains available in a disclosure as a secondary diagnostic view. The
-Imported Files screen shows the file name, extracted document date, upload
-date, and controls to open/share or delete the original.
+After a successful import, the validated extraction and original file are
+archived and the app opens Documents. Each row uses the imported document's
+title, report date, and clinician metadata. Summary displays only observations
+that have a deterministic Apple Health key and passed validation; rejected and
+unsupported values are never presented as importable health data. Removing the
+original file keeps the validated summary but permanently removes access to the
+source document. Remove All Health Data deletes both the local extracted record
+and any remaining original after confirmation. It does not delete or modify
+Apple Health data, because this app does not write to Apple Health yet.
 
 PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
 

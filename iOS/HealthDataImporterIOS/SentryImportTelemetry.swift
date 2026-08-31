@@ -21,7 +21,7 @@ enum SentryImportTelemetry {
         }
     }
 
-    static func record(_ telemetry: ImportTelemetryEvent) {
+    static let record: @Sendable (ImportTelemetryEvent) -> Void = { telemetry in
         guard SentrySDK.isEnabled else {
             return
         }

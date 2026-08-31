@@ -111,8 +111,57 @@ public struct ImportResultPresentation: Hashable, Sendable {
     public let observations: [ImportObservationPresentation]
     public let warnings: [String]
     public let rawJSON: String
+    private let archivedFileName: String?
+
+    public var documentTitle: String {
+        let fileName = archivedFileName
+            ?? metadataSections.first { $0.title == "Source" }?
+                .fields.first { $0.label == "File" }?.value
+        guard let fileName else {
+            return "Health Document"
+        }
+        let stem = URL(fileURLWithPath: fileName).deletingPathExtension().lastPathComponent
+        return stem
+            .replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+            .split(whereSeparator: \Character.isWhitespace)
+            .map { $0.localizedCapitalized }
+            .joined(separator: " ")
+    }
+
+    public var clinicianName: String? {
+        metadataSections.first { $0.title == "Clinician" }?
+            .fields.first { $0.label == "Name" }?.value
+    }
+
+    public var observationsForHealthSummary: [ImportObservationPresentation] {
+        observations.filter { $0.decision == .accepted && $0.appleHealthKey != nil }
+    }
 
     public init(processedImport: ProcessedImport, archiveWarning: String? = nil) throws {
+        try self.init(
+            processedImport: processedImport,
+            archiveWarning: archiveWarning,
+            archivedFileName: nil
+        )
+    }
+
+    public init?(storedFile: StoredImportedFile) {
+        guard let output = storedFile.processedOutput else {
+            return nil
+        }
+        try? self.init(
+            processedImport: ProcessedImport(output: output, documentDate: storedFile.documentDate),
+            archiveWarning: nil,
+            archivedFileName: storedFile.fileName
+        )
+    }
+
+    private init(
+        processedImport: ProcessedImport,
+        archiveWarning: String?,
+        archivedFileName: String?
+    ) throws {
         guard let data = processedImport.output.data(using: .utf8),
               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let extraction = root["extraction"] as? [String: Any],
@@ -181,6 +230,7 @@ public struct ImportResultPresentation: Hashable, Sendable {
         var seenWarnings = Set<String>()
         self.warnings = warnings.filter { seenWarnings.insert($0).inserted }
         self.rawJSON = processedImport.output
+        self.archivedFileName = archivedFileName
     }
 
     public func observations(for decision: ImportObservationDecision) -> [ImportObservationPresentation] {

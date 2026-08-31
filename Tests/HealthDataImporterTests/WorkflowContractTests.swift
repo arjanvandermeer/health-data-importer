@@ -86,6 +86,24 @@ import Testing
     #expect(!appSource.contains("Text(resultText)"))
 }
 
+@Test func iosImportWorkflowContainsTheApprovedFourScreenNavigationContract() throws {
+    let appSource = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+
+    for screen in ["UploadScreen", "ProcessingScreen", "DocumentsScreen", "SummaryScreen"] {
+        #expect(appSource.contains("struct \(screen)"))
+    }
+    #expect(appSource.contains("Upload Health Document"))
+    #expect(appSource.contains("View Uploaded Documents"))
+    #expect(appSource.contains("Finding supported health data"))
+    #expect(appSource.contains("Remove All Health Data"))
+    #expect(appSource.contains("accessibilityReduceMotion"))
+    #expect(appSource.contains("viewModel.retryImport()"))
+}
+
 @Test func iosImportWorkflowAlwaysUsesTheOnDeviceAppleModel() throws {
     let repositoryRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
