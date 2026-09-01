@@ -196,6 +196,16 @@ post-action and must be assigned to a TestFlight group separately. The app
 declares that it uses only exempt system encryption, so routine builds do not
 require a new export-compliance questionnaire.
 
+For each successful Xcode Cloud archive, `iOS/ci_scripts/ci_post_xcodebuild.sh`
+generates `iOS/TestFlight/WhatToTest.en-US.txt`. Xcode Cloud publishes that file
+as the build-specific TestFlight “What to Test” text. The default note describes
+the triggering commit and links every referenced issue, the merged pull request,
+and the exact commit. If a workflow intentionally batches multiple mainline
+commits into one build, set the non-secret `TESTFLIGHT_BASE_COMMIT` environment
+variable to the previous build's commit; the note then covers the exclusive
+range from that commit through `CI_COMMIT`. Failed archives, non-archive actions,
+and manual Organizer uploads do not generate these notes.
+
 After a successful accepted Apple Health write, the validated extraction and
 original file are archived and the app opens Documents. Each row uses the imported document's
 title, report date, and clinician metadata. Summary displays only observations
