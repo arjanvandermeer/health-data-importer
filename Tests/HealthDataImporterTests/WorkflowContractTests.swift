@@ -135,8 +135,9 @@ import Testing
     #expect(appSource.contains("viewModel.rejectReview()"))
     #expect(appSource.contains("accessibilityReduceMotion"))
     #expect(appSource.contains("viewModel.retryImport()"))
-    #expect(appSource.contains("Button(\"Cancel\", action: cancel)"))
-    #expect(appSource.contains("accessibilityIdentifier(\"cancel-upload\")"))
+    #expect(!appSource.contains("accessibilityIdentifier(\"cancel-upload\")"))
+    #expect(appSource.contains("viewModel.cancelImport()"))
+    #expect(appSource.contains("Button(role: .cancel, action: cancel)"))
     for screen in ["upload-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
         #expect(appSource.contains("accessibilityIdentifier(\"\(screen)\")"))
         #expect(uiTests.contains("\"\(screen)\""))

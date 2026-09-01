@@ -43,11 +43,6 @@ struct ImportHomeView: View {
                 portraitAssetName: portraitAssetName,
                 hasDocuments: !viewModel.storedFiles.isEmpty,
                 storageWarning: viewModel.storageWarning,
-                cancel: {
-                    SentryImportTelemetry.recordAction("cancel_upload")
-                    viewModel.cancelSelection()
-                    path = []
-                },
                 selectDocument: {
                     SentryImportTelemetry.recordAction("select_health_document")
                     viewModel.beginSelection()
@@ -199,7 +194,6 @@ struct UploadScreen: View {
     let portraitAssetName: String
     let hasDocuments: Bool
     let storageWarning: String?
-    let cancel: () -> Void
     let selectDocument: () -> Void
     let viewDocuments: () -> Void
 
@@ -278,13 +272,6 @@ struct UploadScreen: View {
         .accessibilityIdentifier("upload-screen")
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Cancel", action: cancel)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityIdentifier("cancel-upload")
-            }
-        }
     }
 }
 
