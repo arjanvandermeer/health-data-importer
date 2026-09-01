@@ -15,6 +15,56 @@ import Testing
     #expect(await store.deletedReferences() == [first, second])
 }
 
+@Test func healthKitDeletionRejectsUnsupportedReceiptVersionsWithAnActionableError() async {
+    let deleter = HealthKitImportedDataDeleter(store: DeletionHealthKitStore())
+
+    do {
+        try await deleter.delete(HealthKitImportReceipt(version: 2, objects: []))
+        Issue.record("Expected an unsupported receipt version error")
+    } catch let error as ImportedHealthDataDeletionError {
+        #expect(error.localizedDescription.contains("unsupported Apple Health receipt version (2)"))
+        #expect(error.localizedDescription.contains("document was kept"))
+    } catch {
+        Issue.record("Unexpected error: \(error)")
+    }
+}
+
+@Test func healthKitDeletionReportsCompletedAndFailedObjectsForSafeRetry() async {
+    let first = HealthKitImportedObjectReference(externalUUID: UUID(), typeIdentifier: "type.first")
+    let second = HealthKitImportedObjectReference(externalUUID: UUID(), typeIdentifier: "type.second")
+    let store = DeletionHealthKitStore(
+        counts: [first.externalUUID: 1],
+        failingIDs: [second.externalUUID]
+    )
+
+    do {
+        try await HealthKitImportedDataDeleter(store: store).delete(
+            HealthKitImportReceipt(objects: [first, second])
+        )
+        Issue.record("Expected a partial deletion error")
+    } catch let error as ImportedHealthDataDeletionError {
+        #expect(error.localizedDescription.contains("removed 1 imported item(s)"))
+        #expect(error.localizedDescription.contains("1 could not be removed"))
+        #expect(error.localizedDescription.contains("Simulated HealthKit deletion failure"))
+    } catch {
+        Issue.record("Unexpected error: \(error)")
+    }
+}
+
+#if !os(iOS)
+@Test func liveHealthKitDeletionFailsBeforeCloudDeletionOutsideIOS() async {
+    let file = storedFile(
+        receipt: HealthKitImportReceipt(
+            objects: [HealthKitImportedObjectReference(externalUUID: UUID(), typeIdentifier: "type")]
+        )
+    )
+
+    await #expect(throws: ImportedHealthDataDeletionError.self) {
+        try await ImportedDocumentDeletionCoordinator.live.delete(file)
+    }
+}
+#endif
+
 @Test func partialHealthKitDeletionKeepsCloudRecordAndRetryCompletes() async throws {
     let first = HealthKitImportedObjectReference(externalUUID: UUID(), typeIdentifier: "type.first")
     let second = HealthKitImportedObjectReference(externalUUID: UUID(), typeIdentifier: "type.second")
@@ -67,10 +117,12 @@ import Testing
 
 private actor DeletionHealthKitStore: HealthKitImportStore {
     private let counts: [UUID: Int]
+    private let failingIDs: Set<UUID>
     private var deleted: [HealthKitImportedObjectReference] = []
 
-    init(counts: [UUID: Int]) {
+    init(counts: [UUID: Int] = [:], failingIDs: Set<UUID> = []) {
         self.counts = counts
+        self.failingIDs = failingIDs
     }
 
     func isHealthDataAvailable() async -> Bool { true }
@@ -80,11 +132,20 @@ private actor DeletionHealthKitStore: HealthKitImportStore {
     func save(_ request: HealthKitWriteRequest) async throws {}
 
     func deleteSample(externalUUID: UUID, typeIdentifier: String) async throws -> Int {
+        if failingIDs.contains(externalUUID) {
+            throw DeletionTestError.simulatedFailure
+        }
         deleted.append(HealthKitImportedObjectReference(externalUUID: externalUUID, typeIdentifier: typeIdentifier))
         return counts[externalUUID] ?? 0
     }
 
     func deletedReferences() -> [HealthKitImportedObjectReference] { deleted }
+}
+
+private enum DeletionTestError: LocalizedError {
+    case simulatedFailure
+
+    var errorDescription: String? { "Simulated HealthKit deletion failure" }
 }
 
 private actor DeletionSequenceProbe {

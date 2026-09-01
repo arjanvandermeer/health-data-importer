@@ -13,6 +13,13 @@ import Testing
     #expect(ImportedDocumentsPresentation.sorted([later, second, first], by: .oldestFirst).map(\.id) == [first.id, second.id, later.id])
 }
 
+@Test func importedDocumentsSortOptionsExposeStablePickerValues() {
+    #expect(ImportedDocumentsSortOrder.newestFirst.id == .newestFirst)
+    #expect(ImportedDocumentsSortOrder.newestFirst.label == "Newest first")
+    #expect(ImportedDocumentsSortOrder.oldestFirst.id == .oldestFirst)
+    #expect(ImportedDocumentsSortOrder.oldestFirst.label == "Oldest first")
+}
+
 @Test func importedDocumentPresentationLabelsLocaleDatesAndMissingValues() {
     let locale = Locale(identifier: "en_GB")
     let zone = TimeZone(secondsFromGMT: 0)!
@@ -38,11 +45,25 @@ import Testing
     #expect(ImportedDocumentsPresentation.displayDocumentDate(for: missing, locale: locale, timeZone: zone) == "Not available")
 }
 
-private func makeStoredFile(id: UUID, uploadedAt: Date) -> StoredImportedFile {
+@Test func importedDocumentPresentationParsesTextualDatesAndRejectsMalformedDates() {
+    let locale = Locale(identifier: "en_GB")
+    let zone = TimeZone(secondsFromGMT: 0)!
+    let textual = makeStoredFile(id: UUID(), uploadedAt: Date(timeIntervalSince1970: 1_000), documentDate: "5 July 2026")
+    let malformed = makeStoredFile(id: UUID(), uploadedAt: Date(timeIntervalSince1970: 1_000), documentDate: "not a date")
+
+    #expect(ImportedDocumentsPresentation.displayDocumentDate(for: textual, locale: locale, timeZone: zone) == "5 Jul 2026")
+    #expect(ImportedDocumentsPresentation.displayDocumentDate(for: malformed, locale: locale, timeZone: zone) == "Not available")
+}
+
+private func makeStoredFile(
+    id: UUID,
+    uploadedAt: Date,
+    documentDate: String? = "2026-07-05"
+) -> StoredImportedFile {
     StoredImportedFile(
         id: id,
         fileName: "report.pdf",
-        documentDate: "2026-07-05",
+        documentDate: documentDate,
         uploadedAt: uploadedAt,
         storedFileName: id.uuidString
     )
