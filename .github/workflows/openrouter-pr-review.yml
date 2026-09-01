@@ -1,8 +1,10 @@
 name: OpenRouter PR review
 
 on:
+  # New and updated PR heads are reviewed from GitHub events, without polling.
   pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review]
+  # Daily recovery and stale-issue maintenance only; never restore 15-minute polling.
   schedule:
     - cron: "7 3 * * *"
     - cron: "13 2 * * *"

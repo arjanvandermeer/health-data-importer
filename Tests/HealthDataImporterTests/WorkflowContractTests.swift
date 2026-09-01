@@ -20,6 +20,22 @@ import Testing
     #expect(workflow.contains("SKIPPED: Apple Foundation live parity"))
 }
 
+@Test func openRouterReviewIsEventDrivenWithDailyRecoveryOnly() throws {
+    let workflow = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent(".github/workflows/openrouter-pr-review.yml"),
+        encoding: .utf8
+    )
+
+    #expect(workflow.contains("types: [opened, reopened, synchronize, ready_for_review]"))
+    #expect(workflow.contains("New and updated PR heads are reviewed from GitHub events, without polling."))
+    #expect(workflow.contains("Daily recovery and stale-issue maintenance only; never restore 15-minute polling."))
+    #expect(workflow.components(separatedBy: "cron:").count == 3)
+    #expect(workflow.contains("cron: \"7 3 * * *\""))
+    #expect(workflow.contains("cron: \"13 2 * * *\""))
+    #expect(!workflow.contains("*/15"))
+}
+
 @Test func iosProjectConsumesTheLocalCorePackageWithoutMirroredSources() throws {
     let repositoryRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
