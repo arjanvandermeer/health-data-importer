@@ -143,9 +143,20 @@ to import, Rejected with its validator reason, or Not supported by Apple Health.
 Accept submits only the ready observations through the Apple Health import
 capability; navigation and archival occur only after that capability reports
 success. Reject discards the pending review without calling the capability or
-archiving. The concrete HealthKit writer is tracked separately, so an app build
-without that capability keeps the review visible and reports a recoverable
-unavailable message instead of simulating success.
+archiving. The iOS writer requests access only for the represented HealthKit
+types, then writes each accepted quantity or blood-pressure correlation using
+its validated canonical value, unit, and effective date. Rejected and
+unsupported observations never reach the HealthKit adapter.
+
+Every sample receives a deterministic HealthKit external UUID. Before saving,
+the app queries that UUID among samples created by this app, so repeated Accept
+actions and retries skip values HealthKit already stored. A partial failure
+reports each failed metric and keeps the review available; retry writes only
+the missing values. HealthKit metadata contains the original numeric value and
+unit plus SHA-256 references for the source document and exact evidence line.
+It does not contain filenames, names, raw OCR, prompts, model responses, or the
+source line itself. The encrypted archived extraction retains the source text
+that can be verified against the evidence hash.
 
 Import Review also exposes selectable, scrollable views of the original OCR
 text, exact tokenized model input, unmodified model response, and locally

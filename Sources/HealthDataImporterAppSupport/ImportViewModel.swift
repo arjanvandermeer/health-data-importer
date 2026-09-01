@@ -35,10 +35,16 @@ public struct ImportWorkflowFailure: Hashable, Sendable {
 public struct PendingHealthImport: Hashable, Sendable {
     public let documentDate: String?
     public let observations: [ImportObservationPresentation]
+    public let sourceDocumentReference: String
 
-    public init(documentDate: String?, observations: [ImportObservationPresentation]) {
+    public init(
+        documentDate: String?,
+        observations: [ImportObservationPresentation],
+        sourceDocumentReference: String
+    ) {
         self.documentDate = documentDate
         self.observations = observations
+        self.sourceDocumentReference = sourceDocumentReference
     }
 }
 
@@ -195,9 +201,7 @@ public struct ImportViewModelDependencies: Sendable {
         archive: { processedImport, url in
             try await CloudKitImportArchiveCoordinator.archive(processedImport, originalFileURL: url)
         },
-        importReadyMetrics: { _ in
-            throw ImportReviewAcceptanceError.capabilityUnavailable
-        },
+        importReadyMetrics: { pendingImport in try await HealthKitReadyMetricImporter.live.importMetrics(pendingImport) },
         scanStoredFiles: {
             try await CloudKitImportedDocumentStore().scan()
         },
@@ -374,7 +378,10 @@ public final class ImportViewModel {
         state = .importing(presentation)
         let pendingImport = PendingHealthImport(
             documentDate: presentation.documentDate,
-            observations: readyObservations
+            observations: readyObservations,
+            sourceDocumentReference: HealthKitImportPlanner.sourceDocumentReference(
+                for: processedImport
+            )
         )
         importTask = Task { [weak self] in
             await self?.performReviewAcceptance(
