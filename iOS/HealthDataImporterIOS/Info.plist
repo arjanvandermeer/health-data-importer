@@ -53,7 +53,7 @@
 	<key>NSHealthShareUsageDescription</key>
 	<string>Compare the patient's date of birth with the active Apple Health profile before accepting imported data.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Health Report Importer does not currently write data to Apple Health. Any future write operation will require your separate confirmation.</string>
+	<string>Write only the health measurements you review and approve to Apple Health.</string>
 	<key>SentryDSN</key>
 	<string>$(SENTRY_DSN)</string>
 	<key>UIApplicationSceneManifest</key>

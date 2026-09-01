@@ -322,6 +322,8 @@ import Testing
 
     #expect(infoPlist.contains("<key>NSHealthShareUsageDescription</key>"))
     #expect(infoPlist.contains("<key>NSHealthUpdateUsageDescription</key>"))
+    #expect(infoPlist.contains("Write only the health measurements you review and approve to Apple Health."))
+    #expect(!infoPlist.contains("does not currently write data to Apple Health"))
     #expect(infoPlist.contains("<key>CFBundleIconName</key>"))
     #expect(infoPlist.contains("<string>AppIcon</string>"))
     #expect(infoPlist.contains("<key>ITSAppUsesNonExemptEncryption</key>"))
