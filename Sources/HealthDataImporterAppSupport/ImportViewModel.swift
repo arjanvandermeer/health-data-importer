@@ -233,6 +233,7 @@ public final class ImportViewModel {
     @ObservationIgnored private var lastSelectedURL: URL?
     @ObservationIgnored private var pendingProcessedImport: ProcessedImport?
     @ObservationIgnored private var pendingSourceURL: URL?
+    @ObservationIgnored private var queuedExternalDocumentURL: URL?
 
     public var canRetry: Bool {
         state.failure != nil && lastSelectedURL != nil
@@ -288,7 +289,16 @@ public final class ImportViewModel {
     }
 
     public func handleExternalDocument(_ url: URL) {
-        // All URL entry points acquire and balance security-scoped access in processWithDeadline.
+        // Opening a document is an explicit user request. It replaces any import or
+        // review already on screen while retaining the normal validation pipeline.
+        // An accepted HealthKit write must finish before replacement so partially
+        // persisted samples cannot be separated from their archive metadata.
+        if state.isImportingReviewedMetrics {
+            queuedExternalDocumentURL = url
+            return
+        }
+        queuedExternalDocumentURL = nil
+        replaceCurrentWorkflow()
         startImport(at: url)
     }
 
@@ -401,6 +411,7 @@ public final class ImportViewModel {
         clearPendingReview()
         lastSelectedURL = nil
         state = .cancelled
+        startQueuedExternalDocumentIfNeeded()
     }
 
     public func refreshStoredFiles() async {
@@ -506,6 +517,7 @@ public final class ImportViewModel {
             activeOperationID = nil
             importTask = nil
             await refreshStoredFiles()
+            startQueuedExternalDocumentIfNeeded()
         } catch is CancellationError {
             state = .reviewing(presentation)
             reviewFailure = ImportWorkflowFailure(
@@ -523,6 +535,28 @@ public final class ImportViewModel {
             activeOperationID = nil
             importTask = nil
         }
+    }
+
+    private func startQueuedExternalDocumentIfNeeded() {
+        guard let url = queuedExternalDocumentURL else {
+            return
+        }
+        queuedExternalDocumentURL = nil
+        replaceCurrentWorkflow()
+        startImport(at: url)
+    }
+
+    private func replaceCurrentWorkflow() {
+        if state.isProcessing || state.reviewResult != nil {
+            recordTerminalOutcome(.cancelled)
+        }
+        activeOperationID = nil
+        importTask?.cancel()
+        importTask = nil
+        importStartedAt = nil
+        lastSelectedURL = nil
+        clearPendingReview()
+        state = .idle
     }
 
     private func clearPendingReview() {
