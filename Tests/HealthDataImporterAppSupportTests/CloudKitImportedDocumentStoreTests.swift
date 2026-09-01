@@ -59,6 +59,7 @@ import CloudKit
     #expect(snapshot.extractionJSON == processed.output)
     #expect(stored.id.uuidString == snapshot.recordName)
     #expect(stored.fileName == "Health document.pdf")
+    #expect(stored.processedOutput == processed.output)
 }
 
 @Test func cloudKitArchiveBalancesSecurityScopeAndRemovesStagingWhenSaveFails() async throws {
@@ -286,6 +287,7 @@ import CloudKit
 
     #expect(listing.files.map(\.id) == [newerID, olderID])
     #expect(listing.files.map(\.fileName) == ["Health document.pdf", "Health document.html"])
+    #expect(listing.files.allSatisfy { $0.processedOutput == #"{"validation":{"summary":{}}}"# })
     #expect(listing.issues.count == 1)
     #expect(listing.issues.first?.message.contains("missing required metadata") == true)
 }
@@ -298,6 +300,61 @@ import CloudKit
     try await store.delete(id: id)
 
     #expect(await database.deletedRecordNames() == [id.uuidString])
+}
+
+@Test func cloudKitRemoveOriginalKeepsEncryptedExtractionAndMakesTheAssetUnavailable() async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let id = UUID()
+    let assetURL = root.appendingPathComponent("asset")
+    try Data("private document".utf8).write(to: assetURL)
+    let record = cloudKitListingRecord(
+        id: id,
+        documentType: "pdf",
+        documentDate: "2026-07-05",
+        uploadedAt: Date(timeIntervalSince1970: 1)
+    )
+    record["documentAsset"] = CKAsset(fileURL: assetURL)
+    let database = RecordingCloudKitDocumentDatabase(recordToFetch: record)
+    let store = cloudKitTestStore(database: database)
+    let removedAt = Date(timeIntervalSince1970: 2)
+
+    let updated = try await store.removeOriginal(id: id, removedAt: removedAt)
+
+    #expect(!updated.hasOriginal)
+    #expect(updated.originalRemovedAt == removedAt)
+    #expect(updated.processedOutput == #"{"validation":{"summary":{}}}"#)
+    let savedRecord = try await database.record(for: CKRecord.ID(recordName: id.uuidString))
+    #expect(savedRecord["documentAsset"] == nil)
+    #expect(savedRecord.encryptedValues["originalRemovedAt"] as? Date == removedAt)
+    #expect(savedRecord.encryptedValues["extractionJSON"] as? String == updated.processedOutput)
+    do {
+        _ = try await store.retrieve(id: id, to: root.appendingPathComponent("preview"))
+        Issue.record("Retrieving a removed original should fail.")
+    } catch let error as CloudKitImportedDocumentStoreError {
+        #expect(error == .originalRemoved)
+    }
+}
+
+@Test func cloudKitRemoveOriginalRejectsARecordWithoutEncryptedExtraction() async throws {
+    let id = UUID()
+    let record = cloudKitListingRecord(
+        id: id,
+        documentType: "pdf",
+        documentDate: "2026-07-05",
+        uploadedAt: Date(timeIntervalSince1970: 1)
+    )
+    record.encryptedValues["extractionJSON"] = nil
+    let store = cloudKitTestStore(
+        database: RecordingCloudKitDocumentDatabase(recordToFetch: record)
+    )
+
+    await #expect(throws: CloudKitImportedDocumentStoreError.invalidRecord(id.uuidString)) {
+        try await store.removeOriginal(id: id)
+    }
 }
 
 @Test func cloudKitArchiveCoordinatorPreservesExtractionWhenPrivateSaveFails() async throws {
@@ -333,6 +390,7 @@ import CloudKit
 @Test func cloudKitStoreErrorsHavePrivateUserFacingDescriptions() {
     let errors: [CloudKitImportedDocumentStoreError] = [
         .invalidRecord("record"),
+        .originalRemoved,
         .destinationExists("/private/path"),
         .contentDigestMismatch
     ]
@@ -489,7 +547,7 @@ import CloudKit
 
 private actor RecordingCloudKitDocumentDatabase: CloudKitDocumentDatabase {
     private let saveError: StoreTestError?
-    private let recordToFetch: CKRecord?
+    private var recordToFetch: CKRecord?
     private let recordsToReturn: [CKRecord]
     private var savedSnapshot: SavedRecordSnapshot?
     private var deletedNames: [String] = []
@@ -508,20 +566,22 @@ private actor RecordingCloudKitDocumentDatabase: CloudKitDocumentDatabase {
         if let saveError {
             throw saveError
         }
-        let asset = try #require(record["documentAsset"] as? CKAsset)
-        let assetURL = try #require(asset.fileURL)
-        let encryptedFieldKeys = record.encryptedValues.allKeys().sorted()
-        savedSnapshot = SavedRecordSnapshot(
-            recordType: record.recordType,
-            recordName: record.recordID.recordName,
-            normalFieldKeys: Array(Set(record.allKeys()).subtracting(encryptedFieldKeys)).sorted(),
-            encryptedFieldKeys: encryptedFieldKeys,
-            fileName: record.encryptedValues["fileName"] as? String,
-            documentDate: record.encryptedValues["documentDate"] as? String,
-            extractionJSON: record.encryptedValues["extractionJSON"] as? String,
-            assetPath: assetURL.path,
-            assetData: try Data(contentsOf: assetURL)
-        )
+        if let asset = record["documentAsset"] as? CKAsset,
+           let assetURL = asset.fileURL {
+            let encryptedFieldKeys = record.encryptedValues.allKeys().sorted()
+            savedSnapshot = SavedRecordSnapshot(
+                recordType: record.recordType,
+                recordName: record.recordID.recordName,
+                normalFieldKeys: Array(Set(record.allKeys()).subtracting(encryptedFieldKeys)).sorted(),
+                encryptedFieldKeys: encryptedFieldKeys,
+                fileName: record.encryptedValues["fileName"] as? String,
+                documentDate: record.encryptedValues["documentDate"] as? String,
+                extractionJSON: record.encryptedValues["extractionJSON"] as? String,
+                assetPath: assetURL.path,
+                assetData: try Data(contentsOf: assetURL)
+            )
+        }
+        recordToFetch = record
         return record
     }
 
@@ -706,6 +766,7 @@ private func cloudKitListingRecord(
     record.encryptedValues["documentType"] = documentType as NSString
     record.encryptedValues["uploadedAt"] = uploadedAt as NSDate
     record.encryptedValues["contentSHA256"] = String(repeating: "a", count: 64) as NSString
+    record.encryptedValues["extractionJSON"] = #"{"validation":{"summary":{}}}"# as NSString
     if let documentDate {
         record.encryptedValues["documentDate"] = documentDate as NSString
     }

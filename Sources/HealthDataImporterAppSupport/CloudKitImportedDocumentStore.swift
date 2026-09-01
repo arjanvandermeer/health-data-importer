@@ -124,8 +124,16 @@ public actor CloudKitImportedDocumentStore {
         static let uploadedAt = "uploadedAt"
         static let contentSHA256 = "contentSHA256"
         static let extractionJSON = "extractionJSON"
+        static let originalRemovedAt = "originalRemovedAt"
 
-        static let listingKeys = [documentType, documentDate, uploadedAt, contentSHA256]
+        static let listingKeys = [
+            documentType,
+            documentDate,
+            uploadedAt,
+            contentSHA256,
+            extractionJSON,
+            originalRemovedAt
+        ]
     }
 
     private let database: any CloudKitDocumentDatabase
@@ -215,7 +223,8 @@ public actor CloudKitImportedDocumentStore {
             documentDate: processedImport.documentDate,
             uploadedAt: uploadedAt,
             storedFileName: id.uuidString,
-            contentSHA256: digest
+            contentSHA256: digest,
+            processedOutput: processedImport.output
         )
     }
 
@@ -230,7 +239,9 @@ public actor CloudKitImportedDocumentStore {
         for record in records {
             guard let id = UUID(uuidString: record.recordID.recordName),
                   let documentType = record.encryptedValues[Field.documentType] as? String,
-                  let uploadedAt = record.encryptedValues[Field.uploadedAt] as? Date else {
+                  let uploadedAt = record.encryptedValues[Field.uploadedAt] as? Date,
+                  let contentSHA256 = record.encryptedValues[Field.contentSHA256] as? String,
+                  let extractionJSON = record.encryptedValues[Field.extractionJSON] as? String else {
                 issues.append(
                     ImportedFileStoreIssue(
                         metadataFileName: record.recordID.recordName,
@@ -246,7 +257,9 @@ public actor CloudKitImportedDocumentStore {
                     documentDate: record.encryptedValues[Field.documentDate] as? String,
                     uploadedAt: uploadedAt,
                     storedFileName: record.recordID.recordName,
-                    contentSHA256: record.encryptedValues[Field.contentSHA256] as? String
+                    contentSHA256: contentSHA256,
+                    processedOutput: extractionJSON,
+                    originalRemovedAt: record.encryptedValues[Field.originalRemovedAt] as? Date
                 )
             )
         }
@@ -260,9 +273,14 @@ public actor CloudKitImportedDocumentStore {
     public func retrieve(id: UUID, to destinationDirectory: URL) async throws -> URL {
         let record = try await database.record(for: CKRecord.ID(recordName: id.uuidString))
         guard let documentType = record.encryptedValues[Field.documentType] as? String,
-              let expectedDigest = record.encryptedValues[Field.contentSHA256] as? String,
-              let asset = record[Field.documentAsset] as? CKAsset,
+              let expectedDigest = record.encryptedValues[Field.contentSHA256] as? String else {
+            throw CloudKitImportedDocumentStoreError.invalidRecord(id.uuidString)
+        }
+        guard let asset = record[Field.documentAsset] as? CKAsset,
               let assetURL = asset.fileURL else {
+            if record.encryptedValues[Field.originalRemovedAt] as? Date != nil {
+                throw CloudKitImportedDocumentStoreError.originalRemoved
+            }
             throw CloudKitImportedDocumentStoreError.invalidRecord(id.uuidString)
         }
 
@@ -289,6 +307,31 @@ public actor CloudKitImportedDocumentStore {
 
     public func delete(id: UUID) async throws {
         try await database.deleteRecord(withID: CKRecord.ID(recordName: id.uuidString))
+    }
+
+    public func removeOriginal(id: UUID, removedAt: Date = Date()) async throws -> StoredImportedFile {
+        let record = try await database.record(for: CKRecord.ID(recordName: id.uuidString))
+        guard let documentType = record.encryptedValues[Field.documentType] as? String,
+              let uploadedAt = record.encryptedValues[Field.uploadedAt] as? Date,
+              let contentSHA256 = record.encryptedValues[Field.contentSHA256] as? String,
+              let extractionJSON = record.encryptedValues[Field.extractionJSON] as? String else {
+            throw CloudKitImportedDocumentStoreError.invalidRecord(id.uuidString)
+        }
+
+        record[Field.documentAsset] = nil
+        record.encryptedValues[Field.originalRemovedAt] = removedAt as NSDate
+        _ = try await database.save(record)
+
+        return StoredImportedFile(
+            id: id,
+            fileName: Self.privateDisplayName(documentType: documentType),
+            documentDate: record.encryptedValues[Field.documentDate] as? String,
+            uploadedAt: uploadedAt,
+            storedFileName: record.recordID.recordName,
+            contentSHA256: contentSHA256,
+            processedOutput: extractionJSON,
+            originalRemovedAt: removedAt
+        )
     }
 
     private func makeProtectedStagingCopy(of sourceURL: URL, id: UUID) throws -> URL {
@@ -363,6 +406,7 @@ public enum CloudKitImportArchiveCoordinator {
 
 public enum CloudKitImportedDocumentStoreError: LocalizedError, Equatable {
     case invalidRecord(String)
+    case originalRemoved
     case destinationExists(String)
     case contentDigestMismatch
 
@@ -370,6 +414,8 @@ public enum CloudKitImportedDocumentStoreError: LocalizedError, Equatable {
         switch self {
         case .invalidRecord:
             "The encrypted iCloud document record is incomplete."
+        case .originalRemoved:
+            "The original document has been removed, but its extracted health data is still available."
         case .destinationExists(let path):
             "A file already exists at \(path)."
         case .contentDigestMismatch:

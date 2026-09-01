@@ -369,6 +369,12 @@ import Testing
         ),
         encoding: .utf8
     )
+    let homeSource = try String(
+        contentsOf: repositoryRoot.appendingPathComponent(
+            "iOS/HealthDataImporterIOS/ImportHomeView.swift"
+        ),
+        encoding: .utf8
+    )
     let debugEntitlements = try String(
         contentsOf: repositoryRoot.appendingPathComponent(
             "iOS/HealthDataImporterIOS/HealthDataImporterIOS.entitlements"
@@ -381,11 +387,17 @@ import Testing
     #expect(!storeSource.contains("container.sharedCloudDatabase"))
     #expect(!storeSource.contains("record.encryptedValues[Field.fileName]"))
     #expect(storeSource.contains("record.encryptedValues[Field.extractionJSON]"))
+    #expect(storeSource.contains("record.encryptedValues[Field.originalRemovedAt]"))
     #expect(storeSource.contains("record[Field.documentAsset] = CKAsset"))
     #expect(storeSource.contains("FileProtectionType.complete"))
     #expect(viewModelSource.contains("CloudKitImportArchiveCoordinator.archive"))
     #expect(viewModelSource.contains("CloudKitImportedDocumentStore().scan()"))
     #expect(!viewModelSource.contains("            ImportArchiveCoordinator.archive("))
+    #expect(homeSource.contains("try await store.retrieve(id: file.id"))
+    #expect(homeSource.contains("try await store.removeOriginal(id: file.id)"))
+    #expect(homeSource.contains("try await store.delete(id: file.id)"))
+    #expect(!homeSource.contains("ImportedFileStore().fileURL"))
+    #expect(!homeSource.contains("ImportedFileStore().deleteHealthData"))
     #expect(debugEntitlements.contains("<string>NSFileProtectionComplete</string>"))
     #expect(debugEntitlements.contains("<string>CloudKit</string>"))
     #expect(!debugEntitlements.contains("<string>CloudDocuments</string>"))

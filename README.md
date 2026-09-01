@@ -185,8 +185,8 @@ iCloud protection; the app cannot enable that account setting itself.
 
 The iOS CloudKit production environment must contain a `HealthDocument` record
 type with one Asset field named `documentAsset` and the encrypted fields
-`documentType`, `documentDate`, `uploadedAt`, `contentSHA256`, and
-`extractionJSON`. Promote that schema to production before distributing a
+`documentType`, `documentDate`, `uploadedAt`, `contentSHA256`, `extractionJSON`,
+and `originalRemovedAt`. Promote that schema to production before distributing a
 TestFlight build that uses this storage path.
 
 PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
