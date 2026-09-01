@@ -7,7 +7,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
     func testPrincipalVisualStates() throws {
         try assertVisualState("upload", rootIdentifier: "upload-screen") { app in
-            XCTAssertTrue(app.buttons["cancel-upload"].exists)
+            XCTAssertFalse(app.buttons["cancel-upload"].exists)
             XCTAssertTrue(app.buttons["upload-health-document"].exists)
             XCTAssertTrue(app.buttons["view-uploaded-documents"].exists)
         }
@@ -68,6 +68,37 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
             let screenshot = XCTAttachment(screenshot: app.screenshot())
             screenshot.name = "review-\(profile.name)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
+    func testUploadOmitsCancelAcrossAccessibilityProfiles() throws {
+        let profiles: [(name: String, arguments: [String])] = [
+            ("dark", ["-AppleInterfaceStyle", "Dark"]),
+            (
+                "accessibility-text",
+                [
+                    "-UIPreferredContentSizeCategoryName",
+                    "UICTContentSizeCategoryAccessibilityExtraExtraExtraLarge"
+                ]
+            ),
+            ("reduced-motion", ["-UIAccessibilityReduceMotionEnabled", "YES"])
+        ]
+
+        for profile in profiles {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "upload"
+            app.launchArguments += profile.arguments
+            app.launch()
+
+            XCTAssertTrue(app.descendants(matching: .any)["upload-screen"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["cancel-upload"].exists)
+            XCTAssertTrue(app.buttons["upload-health-document"].exists)
+
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "upload-\(profile.name)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
             app.terminate()

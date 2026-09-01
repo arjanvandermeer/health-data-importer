@@ -36,7 +36,6 @@ struct ImportUITestScenarioView: View {
                     portraitAssetName: "DoctorFemaleSoutheastAsian",
                     hasDocuments: true,
                     storageWarning: nil,
-                    cancel: {},
                     selectDocument: {},
                     viewDocuments: {}
                 )
