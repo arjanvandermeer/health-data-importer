@@ -179,6 +179,11 @@ public final class ImportViewModel {
     @ObservationIgnored private var importTask: Task<Void, Never>?
     @ObservationIgnored private var importStartedAt: TimeInterval?
     @ObservationIgnored private var lastProcessingStage = ImportProcessingStage.reading.rawValue
+    @ObservationIgnored private var lastSelectedURL: URL?
+
+    public var canRetry: Bool {
+        state.failure != nil && lastSelectedURL != nil
+    }
 
     public init(
         configuration: LLMConfiguration,
@@ -244,6 +249,7 @@ public final class ImportViewModel {
             return
         }
 
+        lastSelectedURL = url
         let operationID = UUID()
         activeOperationID = operationID
         importStartedAt = dependencies.uptime()
@@ -261,7 +267,23 @@ public final class ImportViewModel {
         recordTerminalOutcome(.cancelled)
         activeOperationID = nil
         importTask?.cancel()
+        lastSelectedURL = nil
         state = .cancelled
+    }
+
+    public func retryImport() {
+        guard canRetry, let lastSelectedURL else {
+            return
+        }
+        startImport(at: lastSelectedURL)
+    }
+
+    public func dismissFailure() {
+        guard state.failure != nil else {
+            return
+        }
+        lastSelectedURL = nil
+        state = .idle
     }
 
     public func dismissResult() {
@@ -310,6 +332,7 @@ public final class ImportViewModel {
 
             state = .completed(presentation)
             recordTerminalOutcome(.succeeded)
+            lastSelectedURL = nil
             activeOperationID = nil
             importTask = nil
             await refreshStoredFiles()

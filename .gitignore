@@ -14,6 +14,7 @@ tmp/
 .env.*
 !.env.example
 /AppEnv.local
+/.worktrees/
 /output1.txt
 /output2.txt
 mutation-report.*

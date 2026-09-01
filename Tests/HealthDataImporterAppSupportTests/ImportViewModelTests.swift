@@ -86,6 +86,56 @@ import HealthDataImporterCore
 }
 
 @MainActor
+@Test func failedImportCanBeDismissedBeforeStartingAnotherImport() async {
+    let attempts = LockedCounter()
+    let dependencies = makeDependencies(process: { _, _, _ in
+        attempts.increment()
+        if attempts.value == 1 {
+            throw AppSupportTestError.processingFailed
+        }
+        return makeValidatedImport()
+    })
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.canRetry)
+
+    viewModel.dismissFailure()
+    #expect(viewModel.state == .idle)
+    #expect(!viewModel.canRetry)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.state.completedResult != nil)
+    #expect(attempts.value == 2)
+}
+
+@MainActor
+@Test func failedImportRetryUsesTheSameInMemorySelection() async {
+    let attempts = LockedCounter()
+    let dependencies = makeDependencies(process: { _, _, _ in
+        attempts.increment()
+        if attempts.value == 1 {
+            throw AppSupportTestError.processingFailed
+        }
+        return makeValidatedImport()
+    })
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.canRetry)
+
+    viewModel.retryImport()
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.completedResult != nil)
+    #expect(attempts.value == 2)
+    #expect(!viewModel.canRetry)
+}
+
+@MainActor
 @Test func importDeadlineWinsOverLateProcessorAndRecordsScrubbedTelemetry() async {
     let archiveCalls = LockedCounter()
     let telemetry = LockedTelemetryEvents()
@@ -216,6 +266,10 @@ import HealthDataImporterCore
 @MainActor
 @Test func cancelledFilePickerReturnsToIdleWithoutAnError() {
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies())
+
+    viewModel.retryImport()
+    viewModel.dismissFailure()
+    #expect(viewModel.state == .idle)
 
     viewModel.beginSelection()
     viewModel.handleFileSelection(.failure(CocoaError(.userCancelled)))

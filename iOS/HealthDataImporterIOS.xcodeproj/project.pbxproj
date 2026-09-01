@@ -11,19 +11,35 @@
 		100000000000000000000002 /* ImportHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* ImportHomeView.swift */; };
 		100000000000000000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000003 /* Assets.xcassets */; };
 		100000000000000000000004 /* SentryImportTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000004 /* SentryImportTelemetry.swift */; };
+		100000000000000000000005 /* ImportUITestScenario.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000005 /* ImportUITestScenario.swift */; };
+		100000000000000000000006 /* HealthDataImporterIOSUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000006 /* HealthDataImporterIOSUITests.swift */; };
 		100000000000000000000019 /* HealthDataImporterCore in Frameworks */ = {isa = PBXBuildFile; productRef = B00000000000000000000001 /* HealthDataImporterCore */; };
 		10000000000000000000001A /* HealthDataImporterAppSupport in Frameworks */ = {isa = PBXBuildFile; productRef = B00000000000000000000002 /* HealthDataImporterAppSupport */; };
 		10000000000000000000001B /* SentrySwiftUI in Frameworks */ = {isa = PBXBuildFile; productRef = B00000000000000000000003 /* SentrySwiftUI */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		250000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 700000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 500000000000000000000001;
+			remoteInfo = HealthDataImporterIOS;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		200000000000000000000001 /* HealthDataImporterIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthDataImporterIOSApp.swift; sourceTree = "<group>"; };
 		200000000000000000000002 /* ImportHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportHomeView.swift; sourceTree = "<group>"; };
 		200000000000000000000003 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		200000000000000000000004 /* SentryImportTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentryImportTelemetry.swift; sourceTree = "<group>"; };
+		200000000000000000000005 /* ImportUITestScenario.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportUITestScenario.swift; sourceTree = "<group>"; };
+		200000000000000000000006 /* HealthDataImporterIOSUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthDataImporterIOSUITests.swift; sourceTree = "<group>"; };
 		200000000000000000000011 /* HealthDataImporterIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HealthDataImporterIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000012 /* HealthDataImporterIOSUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HealthDataImporterIOSUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000013 /* HealthDataImporterIOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HealthDataImporterIOS.entitlements; sourceTree = "<group>"; };
 		200000000000000000000014 /* HealthDataImporterIOSRelease.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HealthDataImporterIOSRelease.entitlements; sourceTree = "<group>"; };
+		200000000000000000000015 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -37,6 +53,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		300000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -44,6 +67,7 @@
 			isa = PBXGroup;
 			children = (
 				400000000000000000000002 /* HealthDataImporterIOS */,
+				400000000000000000000003 /* HealthDataImporterIOSUITests */,
 				400000000000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -54,17 +78,28 @@
 				200000000000000000000001 /* HealthDataImporterIOSApp.swift */,
 				200000000000000000000002 /* ImportHomeView.swift */,
 				200000000000000000000004 /* SentryImportTelemetry.swift */,
+				200000000000000000000005 /* ImportUITestScenario.swift */,
 				200000000000000000000003 /* Assets.xcassets */,
+				200000000000000000000015 /* Info.plist */,
 				200000000000000000000013 /* HealthDataImporterIOS.entitlements */,
 				200000000000000000000014 /* HealthDataImporterIOSRelease.entitlements */,
 			);
 			path = HealthDataImporterIOS;
 			sourceTree = "<group>";
 		};
+		400000000000000000000003 /* HealthDataImporterIOSUITests */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000006 /* HealthDataImporterIOSUITests.swift */,
+			);
+			path = HealthDataImporterIOSUITests;
+			sourceTree = "<group>";
+		};
 		400000000000000000000005 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				200000000000000000000011 /* HealthDataImporterIOS.app */,
+				200000000000000000000012 /* HealthDataImporterIOSUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -94,6 +129,24 @@
 			productReference = 200000000000000000000011 /* HealthDataImporterIOS.app */;
 			productType = "com.apple.product-type.application";
 		};
+		500000000000000000000002 /* HealthDataImporterIOSUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 900000000000000000000003 /* Build configuration list for PBXNativeTarget "HealthDataImporterIOSUITests" */;
+			buildPhases = (
+				600000000000000000000004 /* Sources */,
+				300000000000000000000002 /* Frameworks */,
+				600000000000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				650000000000000000000001 /* PBXTargetDependency */,
+			);
+			name = HealthDataImporterIOSUITests;
+			productName = HealthDataImporterIOSUITests;
+			productReference = 200000000000000000000012 /* HealthDataImporterIOSUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -106,6 +159,10 @@
 				TargetAttributes = {
 					500000000000000000000001 = {
 						CreatedOnToolsVersion = 16.0;
+					};
+					500000000000000000000002 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 500000000000000000000001;
 					};
 				};
 			};
@@ -127,6 +184,7 @@
 			projectRoot = "";
 			targets = (
 				500000000000000000000001 /* HealthDataImporterIOS */,
+				500000000000000000000002 /* HealthDataImporterIOSUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -140,6 +198,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		600000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -150,10 +215,27 @@
 				100000000000000000000001 /* HealthDataImporterIOSApp.swift in Sources */,
 				100000000000000000000002 /* ImportHomeView.swift in Sources */,
 				100000000000000000000004 /* SentryImportTelemetry.swift in Sources */,
+				100000000000000000000005 /* ImportUITestScenario.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		600000000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000006 /* HealthDataImporterIOSUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		650000000000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 500000000000000000000001 /* HealthDataImporterIOS */;
+			targetProxy = 250000000000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCLocalSwiftPackageReference section */
 		A00000000000000000000001 /* XCLocalSwiftPackageReference ".." */ = {
@@ -317,19 +399,8 @@
 				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = RH3P6FM765;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleIconName = AppIcon;
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_CFBundleDisplayName = "Health Importer";
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Select health documents to extract Apple Health data.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Compare the patient's date of birth with the active Apple Health profile before accepting imported data.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Health Report Importer does not currently write data to Apple Health. Any future write operation will require your separate confirmation.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HealthDataImporterIOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -351,19 +422,8 @@
 				CODE_SIGN_ENTITLEMENTS = HealthDataImporterIOS/HealthDataImporterIOSRelease.entitlements;
 				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = RH3P6FM765;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleIconName = AppIcon;
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_CFBundleDisplayName = "Health Importer";
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "Select health documents to extract Apple Health data.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Compare the patient's date of birth with the active Apple Health profile before accepting imported data.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Health Report Importer does not currently write data to Apple Health. Any future write operation will require your separate confirmation.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HealthDataImporterIOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -373,6 +433,42 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		800000000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = RH3P6FM765;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.arjanvandermeer.health-data-importer.UITests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = HealthDataImporterIOS;
+			};
+			name = Debug;
+		};
+		800000000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = RH3P6FM765;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.arjanvandermeer.health-data-importer.UITests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = HealthDataImporterIOS;
 			};
 			name = Release;
 		};
@@ -393,6 +489,15 @@
 			buildConfigurations = (
 				800000000000000000000003 /* Debug */,
 				800000000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		900000000000000000000003 /* Build configuration list for PBXNativeTarget "HealthDataImporterIOSUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				800000000000000000000005 /* Debug */,
+				800000000000000000000006 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

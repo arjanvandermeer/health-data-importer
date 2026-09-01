@@ -3,10 +3,18 @@ import HealthDataImporterAppSupport
 import Sentry
 
 enum SentryImportTelemetry {
-    private static let dsn = "https://0b28afc5e1c9ad5a5dd839b3c39ec484@o4508890185531392.ingest.de.sentry.io/4512001947664464"
     private static let importTransactionName = "Health document import"
 
+    static let recorder: @Sendable (ImportTelemetryEvent) -> Void = { telemetry in
+        record(telemetry)
+    }
+
     static func start() {
+        guard let dsn = Bundle.main.object(forInfoDictionaryKey: "SentryDSN") as? String,
+              dsn.hasPrefix("https://") else {
+            return
+        }
+
         SentrySDK.start { options in
             options.dsn = dsn
             options.releaseName = releaseName
@@ -77,6 +85,8 @@ enum SentryImportTelemetry {
         breadcrumb.setData(value: telemetry.lastStage, key: "last_stage")
         breadcrumb.setData(value: telemetry.provider, key: "provider")
         breadcrumb.setData(value: telemetry.durationMilliseconds, key: "duration_ms")
+        breadcrumb.setData(value: AppBuildIdentity.buildNumber, key: "app_build")
+        breadcrumb.setData(value: AppBuildIdentity.shortCommit ?? "local", key: "git_commit")
         SentrySDK.addBreadcrumb(breadcrumb)
 
         let transaction = SentrySDK.startTransaction(
@@ -90,6 +100,8 @@ enum SentryImportTelemetry {
         transaction.setData(value: telemetry.lastStage, key: "last_stage")
         transaction.setData(value: telemetry.provider, key: "provider")
         transaction.setData(value: telemetry.durationMilliseconds, key: "duration_ms")
+        transaction.setData(value: AppBuildIdentity.buildNumber, key: "app_build")
+        transaction.setData(value: AppBuildIdentity.shortCommit ?? "local", key: "git_commit")
         transaction.finish(status: spanStatus(for: telemetry.outcome))
 
         guard telemetry.outcome == .failed || telemetry.outcome == .timedOut else {
@@ -101,7 +113,9 @@ enum SentryImportTelemetry {
         event.tags = [
             "outcome": telemetry.outcome.rawValue,
             "last_stage": telemetry.lastStage,
-            "provider": telemetry.provider
+            "provider": telemetry.provider,
+            "app_build": AppBuildIdentity.buildNumber,
+            "git_commit": AppBuildIdentity.shortCommit ?? "local"
         ]
         event.extra = ["duration_ms": telemetry.durationMilliseconds]
         SentrySDK.capture(event: event)
@@ -136,5 +150,32 @@ enum SentryImportTelemetry {
         let version = info["CFBundleShortVersionString"] as? String ?? "unknown"
         let build = info["CFBundleVersion"] as? String ?? "unknown"
         return "health-report-importer@\(version)+\(build)"
+    }
+}
+
+enum AppBuildIdentity {
+    private static let commitKey = "GitCommitSHA"
+
+    static var buildNumber: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+    }
+
+    static var shortCommit: String? {
+        guard let rawCommit = Bundle.main.object(forInfoDictionaryKey: commitKey) as? String else {
+            return nil
+        }
+        let commit = rawCommit.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hexadecimal = CharacterSet(charactersIn: "0123456789abcdefABCDEF")
+        guard commit.count >= 7,
+              commit.unicodeScalars.allSatisfy(hexadecimal.contains) else {
+            return nil
+        }
+        return String(commit.prefix(7)).lowercased()
+    }
+
+    static var displayName: String {
+        ["Build \(buildNumber)", shortCommit]
+            .compactMap { $0 }
+            .joined(separator: " · ")
     }
 }
