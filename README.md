@@ -125,6 +125,11 @@ the Apple Foundation Models capability, and, when archived imports exist, a
 View Uploaded Documents action. The picker offers only PDF and HTML because
 those are the formats currently extractable on iOS. Processing follows the real
 reading, safety, extraction, and validation state without an artificial delay.
+PDF and HTML are also registered as document types. From Files, Mail, or another
+document provider, choose **Open in Health Importer** to launch the existing app
+and send the selected file through the same import pipeline. This uses iOS
+document opening rather than a Share Extension: Apple does not allow Share
+Extensions to launch their containing app.
 It provides Cancel while work is active and Try Again after a recoverable
 failure. Cancellation prevents the result from being displayed or archived even
 if the model returns late. Each import has a five-minute deadline. PDF and HTML

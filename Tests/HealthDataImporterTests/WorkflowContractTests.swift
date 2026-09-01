@@ -333,6 +333,31 @@ import Testing
     #expect(pngDimensions(iconData) == [1024, 1024])
 }
 
+@Test func iosAppRegistersSupportedHealthDocumentsForExternalOpening() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let infoPlistURL = repositoryRoot.appendingPathComponent("iOS/HealthDataImporterIOS/Info.plist")
+    let infoPlistData = try Data(contentsOf: infoPlistURL)
+    let infoPlist = try #require(
+        PropertyListSerialization.propertyList(from: infoPlistData, format: nil) as? [String: Any]
+    )
+    let documentTypes = try #require(infoPlist["CFBundleDocumentTypes"] as? [[String: Any]])
+    let healthDocument = try #require(documentTypes.first)
+    let contentTypes = try #require(healthDocument["LSItemContentTypes"] as? [String])
+    let home = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+
+    #expect(healthDocument["CFBundleTypeRole"] as? String == "Viewer")
+    #expect(healthDocument["LSHandlerRank"] as? String == "Alternate")
+    #expect(Set(contentTypes) == ["com.adobe.pdf", "public.html"])
+    #expect(infoPlist["LSSupportsOpeningDocumentsInPlace"] as? Bool == true)
+    #expect(home.contains(".onOpenURL { url in"))
+    #expect(home.contains("viewModel.startImport(at: url)"))
+    #expect(home.contains("SentryImportTelemetry.recordAction(\"external_document_opened\")"))
+}
+
 @Test func iosAssetCatalogDefinesAccentColor() throws {
     let accentColor = try String(
         contentsOf: workflowRepositoryRoot()
