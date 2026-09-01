@@ -1,7 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { GitHubClient } from "./github-client.mjs";
 import { OpenRouterClient, OpenRouterReviewError } from "./openrouter-client.mjs";
-import { issueActivity, shouldReopenIssue } from "./issue-policy.mjs";
+import {
+  humanActionRequiredLabels,
+  isHumanActionRequired,
+  issueActivity,
+  shouldReopenIssue,
+} from "./issue-policy.mjs";
 import {
   acceptanceCriteriaForIssues,
   boundedReviewContext,
@@ -13,12 +18,14 @@ import {
   formatBlockedReviewBody,
   formatReviewBody,
   githubReviewEvent,
+  humanActionEscalation,
   prepareDiff,
   reviewedDecisionForSHA,
   shouldRetryCitationReview,
 } from "./review-policy.mjs";
 
 const DEFAULT_OPENROUTER_REVIEW_MODEL = "google/gemini-3.6-flash";
+const HUMAN_ACTION_LABEL = "human action required";
 
 const configuration = loadConfiguration(process.env);
 const github = new GitHubClient({ repository: configuration.repository, token: configuration.githubToken });
@@ -101,7 +108,13 @@ async function reviewPullRequest(initialPullRequest) {
   for (const issueNumber of issueNumbers) {
     const issue = await github.getIssue(issueNumber);
     if (!issue.pull_request) {
-      issues.push({ number: issue.number, title: issue.title, body: issue.body ?? "", state: issue.state });
+      issues.push({
+        number: issue.number,
+        title: issue.title,
+        body: issue.body ?? "",
+        state: issue.state,
+        labels: issue.labels ?? [],
+      });
       linkedIssueComments.push({
         issueNumber: issue.number,
         comments: await github.listIssueComments(issue.number),
@@ -254,15 +267,28 @@ async function reviewPullRequest(initialPullRequest) {
   });
   console.log(`PR #${number}: submitted ${policy.decision} for ${headSHA}: ${review.html_url}`);
 
-  for (const issueNumber of credibleIssueNumbers) {
-    await github.commentIssue(issueNumber, issueDecisionComment({
+  const escalation = humanActionEscalation({
+    decision: policy.decision,
+    modelReview: modelResult.review,
+    reviews: existingReviews,
+  });
+
+  for (const issue of issues) {
+    await github.commentIssue(issue.number, issueDecisionComment({
       pullRequestNumber: number,
       headSHA,
       decision: policy.decision,
       reviewURL: review.html_url,
       summary: modelResult.review.summary,
+      humanActionReason: escalation.required ? escalation.reason : null,
     }));
-    await github.updateIssue(issueNumber, { state: "open" });
+    if (escalation.required) {
+      const labels = humanActionRequiredLabels(issue.labels);
+      await github.updateIssue(issue.number, { state: "open", labels });
+      console.log(`Issue #${issue.number}: marked ${HUMAN_ACTION_LABEL}: ${escalation.reason}`);
+    } else {
+      await github.updateIssue(issue.number, { state: "open" });
+    }
   }
 }
 
@@ -353,6 +379,10 @@ async function sweepStaleIssues(openPullRequests) {
 
   for (const issue of issues) {
     const labels = issue.labels.map((label) => typeof label === "string" ? label : label.name);
+    if (isHumanActionRequired(labels)) {
+      console.log(`Issue #${issue.number}: HUMAN ACTION REQUIRED; excluded from automated pickup and stale reopening.`);
+      continue;
+    }
     const inProgressLabel = labels.find((label) => /^(in[ -]?progress|doing)$/i.test(label));
     if (!inProgressLabel) {
       console.log(`Issue #${issue.number}: OPEN; next step is unclaimed implementation.`);
@@ -436,8 +466,18 @@ async function loadRepositoryInstructions() {
   return values;
 }
 
-function issueDecisionComment({ pullRequestNumber, headSHA, decision, reviewURL, summary }) {
-  return `OpenRouter PR review decision for [PR #${pullRequestNumber}](https://github.com/${configuration.repository}/pull/${pullRequestNumber}) at \`${headSHA}\`: **${decision}**. [Review evidence](${reviewURL}).\n\n${summary}\n\nThe issue remains open until the pull request is merged by a separate workflow or maintainer.`;
+function issueDecisionComment({
+  pullRequestNumber,
+  headSHA,
+  decision,
+  reviewURL,
+  summary,
+  humanActionReason = null,
+}) {
+  const humanAction = humanActionReason
+    ? `\n\n**Human action required:** ${humanActionReason}`
+    : "";
+  return `OpenRouter PR review decision for [PR #${pullRequestNumber}](https://github.com/${configuration.repository}/pull/${pullRequestNumber}) at \`${headSHA}\`: **${decision}**. [Review evidence](${reviewURL}).\n\n${summary}${humanAction}\n\nThe issue remains open until the pull request is merged by a separate workflow or maintainer.`;
 }
 
 function positiveInteger(value, fallback) {

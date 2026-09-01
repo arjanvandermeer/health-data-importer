@@ -14,7 +14,8 @@ const evidenceSchema = {
 const reviewSchema = {
   type: "object",
   properties: {
-    decision: { type: "string", enum: ["APPROVE", "REQUEST_CHANGES"] },
+    decision: { type: "string", enum: ["APPROVE", "REQUEST_CHANGES", "HUMAN_ACTION_REQUIRED"] },
+    humanActionReason: { type: ["string", "null"] },
     summary: { type: "string" },
     reviewedAreas: { type: "array", items: { type: "string" } },
     findings: {
@@ -66,6 +67,7 @@ const reviewSchema = {
   },
   required: [
     "decision",
+    "humanActionReason",
     "summary",
     "reviewedAreas",
     "findings",
@@ -254,7 +256,7 @@ Return exactly one criterionAssessments entry for every acceptanceCriteria item 
 
 Be concise. Keep summaries, rationales, evidence descriptions, and recommendations brief while preserving exact paths, lines, criterion ids, and substantive findings.
 
-Set blocking=true for anything that can cause incorrect behavior, security or privacy exposure, data loss, broken contracts, failed acceptance criteria, missing durable regression coverage, stale required documentation, or unsafe deployment. Choose APPROVE only when no blocking findings exist, every acceptance criterion is satisfied with implementation and test evidence, and every prior finding is resolved with evidence. You are advising a deterministic policy layer; you cannot override CI, issue-link, stale-SHA, diff-completeness, acceptance-criteria, or prior-finding gates.`;
+Set blocking=true for anything that can cause incorrect behavior, security or privacy exposure, data loss, broken contracts, failed acceptance criteria, missing durable regression coverage, stale required documentation, or unsafe deployment. Choose HUMAN_ACTION_REQUIRED only when the decision genuinely depends on a visual, physical-device, product-quality, or other human judgment that cannot be established from the supplied repository evidence; provide a concise humanActionReason describing the exact check. Otherwise set humanActionReason to null. Choose APPROVE only when no blocking findings exist, every acceptance criterion is satisfied with implementation and test evidence, and every prior finding is resolved with evidence. You are advising a deterministic policy layer; you cannot override CI, issue-link, stale-SHA, diff-completeness, acceptance-criteria, or prior-finding gates.`;
 
 function providerFailureCategory(status, detail) {
   if (status === 403 && /guardrail|prompt|injection|moderation|jailbreak|security/i.test(detail)) {

@@ -285,6 +285,9 @@ require a locally running Codex agent and it never merges or edits PR branches.
 The reviewer requires evidence for linked acceptance criteria and prior findings;
 provider, check, or evidence failures produce a neutral `REVIEW_BLOCKED` comment
 instead of a false approval, rejection, or failed review job.
+Visual or device-only judgments and three consecutive automated change requests
+move linked issues to `human action required`, preventing coding agents and the
+stale-issue sweep from picking them up until a maintainer acts.
 GitHub's ordinary OpenRouter jobs use the filtered
 `OPENROUTER_GITHUBPR_APIKEY` Actions secret. Only the automated review model call
 uses the dedicated `OPENROUTER_GITHUBPR_APIKEY_NOFILTERING` secret; neither name

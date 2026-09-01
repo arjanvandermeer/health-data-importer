@@ -11,6 +11,10 @@ Before declaring a code change complete:
 7. Report every skipped, unavailable, or non-deterministic check.
 8. Never merge when a required check is failing.
 
+Issues labeled `human action required` are not eligible for automated pickup.
+Only a maintainer may clear that status after completing the recorded visual,
+device, product-quality, or repeated-review decision.
+
 Every handoff must state:
 
 - tests added or changed;

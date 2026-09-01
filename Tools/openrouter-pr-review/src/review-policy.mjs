@@ -1,4 +1,4 @@
-const markerPattern = /<!-- openrouter-pr-review head:([0-9a-f]{40}) decision:(APPROVE|REQUEST_CHANGES|REVIEW_BLOCKED) -->\s*$/i;
+const markerPattern = /<!-- openrouter-pr-review head:([0-9a-f]{40}) decision:(APPROVE|REQUEST_CHANGES|HUMAN_ACTION_REQUIRED|REVIEW_BLOCKED) -->\s*$/i;
 
 export const severities = ["critical", "high", "medium", "low"];
 
@@ -13,18 +13,9 @@ export function reviewedDecisionForSHA(reviews, headSHA) {
 
 export function reviewedOutcomeForSHA(reviews, headSHA) {
   for (const review of reviews) {
-    const match = String(review.body ?? "").match(markerPattern);
-    if (match?.[1].toLowerCase() === headSHA.toLowerCase()) {
-      const decision = match[2].toUpperCase();
-      const expectedState = decision === "APPROVE"
-        ? "APPROVED"
-        : decision === "REQUEST_CHANGES"
-          ? "CHANGES_REQUESTED"
-          : "COMMENTED";
-      if (review.state && String(review.state).toUpperCase() !== expectedState) {
-        continue;
-      }
-      return decision;
+    const outcome = workflowReviewOutcome(review);
+    if (outcome?.headSHA === headSHA.toLowerCase()) {
+      return outcome.decision;
     }
   }
   return null;
@@ -53,8 +44,14 @@ export function normalizeModelReview(value) {
   }
 
   const decision = String(value.decision ?? "").toUpperCase();
-  if (!["APPROVE", "REQUEST_CHANGES"].includes(decision)) {
+  if (!["APPROVE", "REQUEST_CHANGES", "HUMAN_ACTION_REQUIRED"].includes(decision)) {
     throw new Error(`Unsupported model decision '${value.decision ?? ""}'.`);
+  }
+  const humanActionReason = typeof value.humanActionReason === "string"
+    ? value.humanActionReason.trim()
+    : "";
+  if (decision === "HUMAN_ACTION_REQUIRED" && humanActionReason === "") {
+    throw new Error("Human-action-required review output is missing a reason.");
   }
   if (typeof value.summary !== "string" || value.summary.trim() === "") {
     throw new Error("OpenRouter review output is missing a summary.");
@@ -124,6 +121,7 @@ export function normalizeModelReview(value) {
 
   return {
     decision,
+    humanActionReason: humanActionReason || null,
     summary: value.summary.trim(),
     findings,
     criterionAssessments,
@@ -236,6 +234,8 @@ export function determineDecision({
   return {
     decision: hasInfrastructureBlocker
       ? "REVIEW_BLOCKED"
+      : modelReview.decision === "HUMAN_ACTION_REQUIRED"
+        ? "HUMAN_ACTION_REQUIRED"
       : hasChangesBlocker
         ? "REQUEST_CHANGES"
         : "APPROVE",
@@ -261,6 +261,46 @@ export function shouldRetryCitationReview(policy) {
     && policy.blockers.code.length === 0;
 }
 
+export function humanActionEscalation({
+  decision,
+  modelReview,
+  reviews = [],
+  failureThreshold = 3,
+}) {
+  let failedReviewCount = 0;
+  const orderedReviews = [...reviews].sort(compareReviews);
+  for (const review of orderedReviews) {
+    const outcome = workflowReviewOutcome(review)?.decision;
+    if (outcome === "REQUEST_CHANGES") {
+      failedReviewCount += 1;
+    } else if (outcome === "APPROVE" || outcome === "HUMAN_ACTION_REQUIRED") {
+      failedReviewCount = 0;
+    }
+  }
+
+  if (decision === "REQUEST_CHANGES") {
+    failedReviewCount += 1;
+  } else if (decision === "APPROVE") {
+    failedReviewCount = 0;
+  }
+
+  if (decision === "HUMAN_ACTION_REQUIRED") {
+    return {
+      required: true,
+      failedReviewCount,
+      reason: modelReview.humanActionReason,
+    };
+  }
+  if (failedReviewCount >= failureThreshold) {
+    return {
+      required: true,
+      failedReviewCount,
+      reason: `The pull request received ${failureThreshold} consecutive automated reviews requesting changes. A maintainer must decide how to proceed.`,
+    };
+  }
+  return { required: false, failedReviewCount, reason: null };
+}
+
 export function formatReviewBody({
   decision,
   headSHA,
@@ -273,6 +313,8 @@ export function formatReviewBody({
   const lines = [];
   if (decision === "REQUEST_CHANGES") {
     lines.push("REJECTED", "");
+  } else if (decision === "HUMAN_ACTION_REQUIRED") {
+    lines.push("HUMAN ACTION REQUIRED", "");
   }
   lines.push(
     `Automated senior-engineer review for \`${headSHA}\`.`,
@@ -281,9 +323,12 @@ export function formatReviewBody({
     `**Model:** \`${model}\``,
     "",
     modelReview.summary,
-    "",
-    "### Required checks"
+    ""
   );
+  if (decision === "HUMAN_ACTION_REQUIRED") {
+    lines.push("### Required human action", modelReview.humanActionReason, "");
+  }
+  lines.push("### Required checks");
   for (const check of requiredChecks) {
     lines.push(`- ${check.name}: ${check.status}/${check.conclusion ?? "none"}${check.url ? ` ([details](${check.url}))` : ""}`);
   }
@@ -388,7 +433,35 @@ export function githubReviewEvent(decision) {
   if (decision === "REVIEW_BLOCKED") {
     return "COMMENT";
   }
+  if (decision === "HUMAN_ACTION_REQUIRED") {
+    return "COMMENT";
+  }
   throw new Error(`Unsupported review decision '${decision}'.`);
+}
+
+function workflowReviewOutcome(review) {
+  const match = String(review.body ?? "").match(markerPattern);
+  if (!match) {
+    return null;
+  }
+  const decision = match[2].toUpperCase();
+  const expectedState = decision === "APPROVE"
+    ? "APPROVED"
+    : decision === "REQUEST_CHANGES"
+      ? "CHANGES_REQUESTED"
+      : "COMMENTED";
+  if (review.state && String(review.state).toUpperCase() !== expectedState) {
+    return null;
+  }
+  return { headSHA: match[1].toLowerCase(), decision };
+}
+
+function compareReviews(left, right) {
+  const timestampOrder = String(left.submitted_at ?? "").localeCompare(String(right.submitted_at ?? ""));
+  if (timestampOrder !== 0) {
+    return timestampOrder;
+  }
+  return String(left.id ?? "").localeCompare(String(right.id ?? ""));
 }
 
 export function truncateText(value, maximumLength) {

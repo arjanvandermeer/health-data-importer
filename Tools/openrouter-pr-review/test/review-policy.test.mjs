@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { OpenRouterClient, OpenRouterReviewError } from "../src/openrouter-client.mjs";
-import { issueActivity, shouldReopenIssue } from "../src/issue-policy.mjs";
+import {
+  humanActionRequiredLabels,
+  isHumanActionRequired,
+  issueActivity,
+  shouldReopenIssue,
+} from "../src/issue-policy.mjs";
 import {
   acceptanceCriteriaForIssues,
   boundedReviewContext,
@@ -17,6 +22,7 @@ import {
   formatBlockedReviewBody,
   formatReviewBody,
   githubReviewEvent,
+  humanActionEscalation,
   normalizeModelReview,
   prepareDiff,
   reviewMarker,
@@ -118,6 +124,16 @@ test("normalization requires exact locations for blocking findings", () => {
       }],
     }),
     /must cite a file path and line/
+  );
+});
+
+test("human-action-required normalization requires a concrete reason", () => {
+  assert.throws(
+    () => normalizeModelReview(validReview({
+      decision: "HUMAN_ACTION_REQUIRED",
+      humanActionReason: null,
+    })),
+    /missing a reason/
   );
 });
 
@@ -291,6 +307,76 @@ test("blocked outcomes are neutral comments and remain manually rerunnable", () 
   assert.doesNotMatch(body, /\*\*Decision:\*\* APPROVE|\*\*Decision:\*\* REQUEST_CHANGES/);
 });
 
+test("visual verification produces a neutral human-action-required outcome", () => {
+  const modelReview = normalizeModelReview(validReview({
+    decision: "HUMAN_ACTION_REQUIRED",
+    humanActionReason: "A maintainer must compare the rendered screen with the reference image.",
+  }));
+  const result = determineDecision({
+    modelReview,
+    requiredChecks: successfulChecks(),
+    issueNumbers: [96],
+    diffTruncated: false,
+  });
+  const body = formatReviewBody({
+    decision: result.decision,
+    headSHA,
+    model: "openrouter/auto",
+    modelReview,
+    requiredChecks: successfulChecks(),
+    deterministicBlockers: result.deterministicBlockers,
+    blockers: result.blockers,
+  });
+
+  assert.equal(result.decision, "HUMAN_ACTION_REQUIRED");
+  assert.equal(githubReviewEvent(result.decision), "COMMENT");
+  assert.match(body, /^HUMAN ACTION REQUIRED\n/);
+  assert.match(body, /compare the rendered screen/);
+  assert.match(body, new RegExp(reviewMarker(headSHA, "HUMAN_ACTION_REQUIRED")));
+  assert.equal(reviewedDecisionForSHA([{ body, state: "COMMENTED" }], headSHA), "HUMAN_ACTION_REQUIRED");
+});
+
+test("three consecutive automated change requests require human action", () => {
+  const escalation = humanActionEscalation({
+    decision: "REQUEST_CHANGES",
+    modelReview: validReview({ decision: "REQUEST_CHANGES" }),
+    reviews: [
+      workflowReview("REQUEST_CHANGES", "b", "2026-08-01T10:00:00Z"),
+      workflowReview("REVIEW_BLOCKED", "c", "2026-08-01T11:00:00Z"),
+      workflowReview("REQUEST_CHANGES", "d", "2026-08-01T12:00:00Z"),
+    ],
+  });
+
+  assert.equal(escalation.required, true);
+  assert.equal(escalation.failedReviewCount, 3);
+  assert.match(escalation.reason, /3 consecutive automated reviews/);
+});
+
+test("approval resets the repeated-review escalation counter", () => {
+  const escalation = humanActionEscalation({
+    decision: "REQUEST_CHANGES",
+    modelReview: validReview({ decision: "REQUEST_CHANGES" }),
+    reviews: [
+      workflowReview("REQUEST_CHANGES", "b", "2026-08-01T10:00:00Z"),
+      workflowReview("APPROVE", "c", "2026-08-01T11:00:00Z"),
+      workflowReview("REQUEST_CHANGES", "d", "2026-08-01T12:00:00Z"),
+    ],
+  });
+
+  assert.equal(escalation.required, false);
+  assert.equal(escalation.failedReviewCount, 2);
+});
+
+test("human-action-required labels are excluded from automated issue pickup", () => {
+  assert.equal(isHumanActionRequired(["enhancement", "human action required"]), true);
+  assert.equal(isHumanActionRequired([{ name: "Human-Action-Required" }]), true);
+  assert.equal(isHumanActionRequired(["enhancement", "in progress"]), false);
+  assert.deepEqual(
+    humanActionRequiredLabels(["enhancement", { name: "in progress" }]),
+    ["enhancement", "human action required"]
+  );
+});
+
 test("issue criteria and prior review findings are parsed into stable ids", () => {
   const criteria = acceptanceCriteriaForIssues([{
     number: 43,
@@ -436,6 +522,10 @@ test("OpenRouter request uses strict structured output and authoritative changed
   assert.equal(requestBody.response_format.type, "json_schema");
   assert.equal(requestBody.response_format.json_schema.strict, true);
   assert.ok(requestBody.response_format.json_schema.schema.required.includes("criterionAssessments"));
+  assert.ok(requestBody.response_format.json_schema.schema.required.includes("humanActionReason"));
+  assert.ok(
+    requestBody.response_format.json_schema.schema.properties.decision.enum.includes("HUMAN_ACTION_REQUIRED")
+  );
   assert.ok(requestBody.response_format.json_schema.schema.required.includes("priorFindingAssessments"));
   assert.equal(requestBody.provider.require_parameters, true);
   const modelInput = JSON.parse(requestBody.messages[1].content);
@@ -673,6 +763,8 @@ test("workflow isolates untrusted validation from the privileged reviewer", asyn
     /environment\.OPENROUTER_REVIEW_MODEL \|\| DEFAULT_OPENROUTER_REVIEW_MODEL/
   );
   assert.match(runner, /maximumOutputTokens: positiveInteger\(environment\.MAX_OUTPUT_TOKENS, 20_000\)/);
+  assert.match(runner, /humanActionEscalation\(\{/);
+  assert.match(runner, /humanActionRequiredLabels\(issue\.labels\)/);
   assert.match(runner, /error\.reason/);
   assert.match(runner, /error\.finishReason/);
 });
@@ -749,6 +841,7 @@ test("stale issues reopen while related PR evidence keeps work active", () => {
 function validReview(overrides = {}) {
   return {
     decision: "APPROVE",
+    humanActionReason: null,
     summary: "No blockers found.",
     reviewedAreas: ["architecture", "security", "tests"],
     findings: [],
@@ -760,6 +853,20 @@ function validReview(overrides = {}) {
 
 function successfulChecks() {
   return [{ name: "quality", status: "completed", conclusion: "success", url: null }];
+}
+
+function workflowReview(decision, shaPrefix, submittedAt) {
+  const state = decision === "APPROVE"
+    ? "APPROVED"
+    : decision === "REQUEST_CHANGES"
+      ? "CHANGES_REQUESTED"
+      : "COMMENTED";
+  return {
+    id: submittedAt,
+    state,
+    submitted_at: submittedAt,
+    body: reviewMarker(shaPrefix.repeat(40), decision),
+  };
 }
 
 function evidence(path, line) {
