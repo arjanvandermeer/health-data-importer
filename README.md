@@ -204,11 +204,20 @@ falls back to a public or shared CloudKit database. Advanced Data Protection,
 when enabled by the user for their Apple Account, provides Apple's strongest
 iCloud protection; the app cannot enable that account setting itself.
 
+Before extraction, the app computes the selected file's byte length and
+SHA-256 digest locally from a protected staging copy. It compares both values
+with encrypted metadata in the user's private CloudKit database and rejects an
+exact duplicate before invoking a model or presenting an import review. The
+filename and fingerprint are never sent to a model or stored in queryable
+CloudKit fields. Legacy records without a byte length use their encrypted
+SHA-256 digest as the compatibility check.
+
 The iOS CloudKit production environment must contain a `HealthDocument` record
 type with one Asset field named `documentAsset` and the encrypted fields
-`fileName`, `documentType`, `documentDate`, `uploadedAt`, `contentSHA256`,
-`extractionJSON`, and `originalRemovedAt`. Promote that schema to production
-before distributing a TestFlight build that uses this storage path.
+`fileName`, `documentType`, `documentDate`, `uploadedAt`, `contentLength`,
+`contentSHA256`, `extractionJSON`, and `originalRemovedAt`. Promote that schema
+to production before distributing a TestFlight build that uses this storage
+path.
 
 PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
 

@@ -52,8 +52,10 @@ import CloudKit
     #expect(snapshot.recordType == "HealthDocument")
     #expect(snapshot.normalFieldKeys == ["documentAsset"])
     #expect(Set(snapshot.encryptedFieldKeys) == [
-        "contentSHA256", "documentDate", "documentType", "extractionJSON", "fileName", "uploadedAt"
+        "contentLength", "contentSHA256", "documentDate", "documentType", "extractionJSON", "fileName",
+        "uploadedAt"
     ])
+    #expect(snapshot.contentLength == Int64(sourceData.count))
     #expect(snapshot.fileName == "Geoffrey's Résumé 2026.pdf")
     #expect(snapshot.documentDate == "2026-07-05")
     #expect(snapshot.extractionJSON == processed.output)
@@ -96,6 +98,161 @@ import CloudKit
     #expect(probe.scopeWasActiveDuringCopy)
     let protectedPath = try #require(probe.protectedPaths.last)
     #expect(!FileManager.default.fileExists(atPath: protectedPath))
+}
+
+@Test func cloudKitDuplicateCheckRejectsIdenticalBytesBeforeSavingAndRemovesStaging() async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let data = Data("same private document".utf8)
+    let source = root.appendingPathComponent("renamed-copy.pdf")
+    try data.write(to: source)
+    let existing = duplicateRecord(fileName: "original.pdf", data: data)
+    let database = RecordingCloudKitDocumentDatabase(recordsToReturn: [existing])
+    let probe = SecurityScopeProbe()
+    let store = CloudKitImportedDocumentStore(
+        database: database,
+        stagingRootURL: root.appendingPathComponent("staging", isDirectory: true),
+        startSecurityScopedAccess: { url in probe.start(url) },
+        stopSecurityScopedAccess: { url in probe.stop(url) },
+        fileCopier: { source, destination in
+            probe.recordCopy()
+            try FileManager.default.copyItem(at: source, to: destination)
+        },
+        applyCompleteFileProtection: { url in probe.recordProtection(url) }
+    )
+
+    await #expect(throws: DuplicateDocumentError(existingFileName: "original.pdf")) {
+        try await store.assertNotDuplicate(fileAt: source)
+    }
+
+    #expect(await database.snapshot() == nil)
+    #expect(probe.starts == 1)
+    #expect(probe.stops == 1)
+    let stagedPath = try #require(probe.protectedPaths.last)
+    #expect(!FileManager.default.fileExists(atPath: stagedPath))
+}
+
+@Test func cloudKitDuplicateCheckRequiresMatchingDigestAndSupportsLegacyLengthMetadata() async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let sourceData = Data("AAAA".utf8)
+    let source = root.appendingPathComponent("report.pdf")
+    try sourceData.write(to: source)
+    let sameLengthDifferentDigest = duplicateRecord(
+        fileName: "different.pdf",
+        data: Data("BBBB".utf8)
+    )
+    let nonDuplicateStore = cloudKitTestStore(
+        database: RecordingCloudKitDocumentDatabase(recordsToReturn: [sameLengthDifferentDigest])
+    )
+    try await nonDuplicateStore.assertNotDuplicate(fileAt: source)
+
+    let mismatchedLength = duplicateRecord(fileName: "wrong-length.pdf", data: sourceData)
+    mismatchedLength.encryptedValues["contentLength"] = NSNumber(value: Int64(sourceData.count + 1))
+    let mismatchedLengthStore = cloudKitTestStore(
+        database: RecordingCloudKitDocumentDatabase(recordsToReturn: [mismatchedLength])
+    )
+    try await mismatchedLengthStore.assertNotDuplicate(fileAt: source)
+
+    let legacy = duplicateRecord(fileName: "legacy.pdf", data: sourceData, includeLength: false)
+    let legacyStore = cloudKitTestStore(
+        database: RecordingCloudKitDocumentDatabase(recordsToReturn: [legacy])
+    )
+    await #expect(throws: DuplicateDocumentError(existingFileName: "legacy.pdf")) {
+        try await legacyStore.assertNotDuplicate(fileAt: source)
+    }
+
+    let malformedLegacy = duplicateRecord(fileName: "malformed.pdf", data: sourceData, includeLength: false)
+    malformedLegacy.encryptedValues["contentLength"] = "not-a-number" as NSString
+    let malformedStore = cloudKitTestStore(
+        database: RecordingCloudKitDocumentDatabase(recordsToReturn: [malformedLegacy])
+    )
+    await #expect(throws: DuplicateDocumentError(existingFileName: "malformed.pdf")) {
+        try await malformedStore.assertNotDuplicate(fileAt: source)
+    }
+}
+
+@Test func cloudKitDuplicateCheckPropagatesQueryFailureAndRemovesStaging() async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let source = root.appendingPathComponent("report.pdf")
+    try Data("private document".utf8).write(to: source)
+    let probe = SecurityScopeProbe()
+    let store = CloudKitImportedDocumentStore(
+        database: RecordingCloudKitDocumentDatabase(recordsError: .recordMissing),
+        stagingRootURL: root.appendingPathComponent("staging", isDirectory: true),
+        startSecurityScopedAccess: { url in probe.start(url) },
+        stopSecurityScopedAccess: { url in probe.stop(url) },
+        fileCopier: { source, destination in
+            probe.recordCopy()
+            try FileManager.default.copyItem(at: source, to: destination)
+        },
+        applyCompleteFileProtection: { url in probe.recordProtection(url) }
+    )
+
+    await #expect(throws: StoreTestError.recordMissing) {
+        try await store.assertNotDuplicate(fileAt: source)
+    }
+
+    #expect(probe.starts == 1)
+    #expect(probe.stops == 1)
+    let stagedPath = try #require(probe.protectedPaths.last)
+    #expect(!FileManager.default.fileExists(atPath: stagedPath))
+}
+
+@Test func cloudKitStoreSerializesConcurrentIdenticalArchiveAttempts() async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = root.appendingPathComponent("report.pdf")
+    try Data("same private document".utf8).write(to: source)
+
+    let saveStarted = AsyncSignal()
+    let releaseSave = AsyncSignal()
+    let database = DuplicateSaveRaceCloudKitDocumentDatabase(
+        saveStarted: saveStarted,
+        releaseSave: releaseSave
+    )
+    let store = CloudKitImportedDocumentStore(
+        database: database,
+        stagingRootURL: root.appendingPathComponent("staging", isDirectory: true),
+        startSecurityScopedAccess: { _ in false },
+        stopSecurityScopedAccess: { _ in },
+        fileCopier: { source, destination in
+            try FileManager.default.copyItem(at: source, to: destination)
+        },
+        applyCompleteFileProtection: { _ in }
+    )
+    let first = Task {
+        try await store.store(
+            fileAt: source,
+            processedImport: ProcessedImport(output: "{}", documentDate: nil)
+        )
+    }
+    await saveStarted.wait()
+    let second = Task {
+        try await store.store(
+            fileAt: source,
+            processedImport: ProcessedImport(output: "{}", documentDate: nil)
+        )
+    }
+
+    await #expect(throws: DuplicateDocumentError(existingFileName: nil)) {
+        try await second.value
+    }
+    await releaseSave.signal()
+    _ = try await first.value
+    #expect(await database.saveCount() == 1)
 }
 
 @Test func cloudKitArchiveRollsBackARecordWhenCancellationArrivesDuringSave() async throws {
@@ -288,6 +445,7 @@ import CloudKit
 
     #expect(listing.files.map(\.id) == [newerID, olderID])
     #expect(listing.files.map(\.fileName) == ["Health document.pdf", "Health document.html"])
+    #expect(listing.files.allSatisfy { $0.contentLength == 1 })
     #expect(listing.files.allSatisfy { $0.processedOutput == #"{"validation":{"summary":{}}}"# })
     #expect(listing.issues.count == 1)
     #expect(listing.issues.first?.message.contains("missing required metadata") == true)
@@ -486,6 +644,36 @@ import CloudKit
     #expect(result.archiveWarning?.contains("private iCloud database") == true)
 }
 
+@Test func cloudKitArchiveCoordinatorDoesNotDowngradeDuplicateRejectionToAWarning() async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let data = Data("duplicate".utf8)
+    let source = root.appendingPathComponent("copy.pdf")
+    try data.write(to: source)
+    let store = CloudKitImportedDocumentStore(
+        database: RecordingCloudKitDocumentDatabase(
+            recordsToReturn: [duplicateRecord(fileName: "original.pdf", data: data)]
+        ),
+        stagingRootURL: root.appendingPathComponent("staging", isDirectory: true),
+        startSecurityScopedAccess: { _ in false },
+        stopSecurityScopedAccess: { _ in },
+        fileCopier: { source, destination in
+            try FileManager.default.copyItem(at: source, to: destination)
+        },
+        applyCompleteFileProtection: { _ in }
+    )
+
+    await #expect(throws: DuplicateDocumentError(existingFileName: "original.pdf")) {
+        try await CloudKitImportArchiveCoordinator.archive(
+            ProcessedImport(output: "{}", documentDate: nil),
+            originalFileURL: source,
+            store: store
+        )
+    }
+}
+
 @Test func cloudKitStoreErrorsHavePrivateUserFacingDescriptions() {
     let errors: [CloudKitImportedDocumentStoreError] = [
         .invalidRecord("record"),
@@ -646,6 +834,7 @@ import CloudKit
 
 private actor RecordingCloudKitDocumentDatabase: CloudKitDocumentDatabase {
     private let saveError: StoreTestError?
+    private let recordsError: StoreTestError?
     private var recordToFetch: CKRecord?
     private let recordsToReturn: [CKRecord]
     private var savedSnapshot: SavedRecordSnapshot?
@@ -653,10 +842,12 @@ private actor RecordingCloudKitDocumentDatabase: CloudKitDocumentDatabase {
 
     init(
         saveError: StoreTestError? = nil,
+        recordsError: StoreTestError? = nil,
         recordToFetch: CKRecord? = nil,
         recordsToReturn: [CKRecord] = []
     ) {
         self.saveError = saveError
+        self.recordsError = recordsError
         self.recordToFetch = recordToFetch
         self.recordsToReturn = recordsToReturn
     }
@@ -674,6 +865,7 @@ private actor RecordingCloudKitDocumentDatabase: CloudKitDocumentDatabase {
                 normalFieldKeys: Array(Set(record.allKeys()).subtracting(encryptedFieldKeys)).sorted(),
                 encryptedFieldKeys: encryptedFieldKeys,
                 fileName: record.encryptedValues["fileName"] as? String,
+                contentLength: (record.encryptedValues["contentLength"] as? NSNumber)?.int64Value,
                 documentDate: record.encryptedValues["documentDate"] as? String,
                 extractionJSON: record.encryptedValues["extractionJSON"] as? String,
                 assetPath: assetURL.path,
@@ -685,7 +877,10 @@ private actor RecordingCloudKitDocumentDatabase: CloudKitDocumentDatabase {
     }
 
     func records(matching query: CKQuery, desiredKeys: [CKRecord.FieldKey]) async throws -> [CKRecord] {
-        recordsToReturn
+        if let recordsError {
+            throw recordsError
+        }
+        return recordsToReturn
     }
 
     func record(for id: CKRecord.ID) async throws -> CKRecord {
@@ -746,6 +941,36 @@ private actor CancellationRaceCloudKitDocumentDatabase: CloudKitDocumentDatabase
     }
 }
 
+private actor DuplicateSaveRaceCloudKitDocumentDatabase: CloudKitDocumentDatabase {
+    private let saveStarted: AsyncSignal
+    private let releaseSave: AsyncSignal
+    private var saves = 0
+
+    init(saveStarted: AsyncSignal, releaseSave: AsyncSignal) {
+        self.saveStarted = saveStarted
+        self.releaseSave = releaseSave
+    }
+
+    func save(_ record: CKRecord) async throws -> CKRecord {
+        saves += 1
+        await saveStarted.signal()
+        await releaseSave.wait()
+        return record
+    }
+
+    func records(matching query: CKQuery, desiredKeys: [CKRecord.FieldKey]) async throws -> [CKRecord] {
+        []
+    }
+
+    func record(for id: CKRecord.ID) async throws -> CKRecord {
+        throw StoreTestError.recordMissing
+    }
+
+    func deleteRecord(withID id: CKRecord.ID) async throws {}
+
+    func saveCount() -> Int { saves }
+}
+
 private struct CancellationRaceSnapshot: Sendable {
     let savedRecordName: String?
     let deletedRecordNames: [String]
@@ -757,6 +982,7 @@ private struct SavedRecordSnapshot: Sendable {
     let normalFieldKeys: [String]
     let encryptedFieldKeys: [String]
     let fileName: String?
+    let contentLength: Int64?
     let documentDate: String?
     let extractionJSON: String?
     let assetPath: String
@@ -852,6 +1078,24 @@ private func sha256(_ data: Data) -> String {
     SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 }
 
+private func duplicateRecord(
+    fileName: String,
+    data: Data,
+    includeLength: Bool = true
+) -> CKRecord {
+    let record = CKRecord(
+        recordType: CloudKitImportedDocumentStore.recordType,
+        recordID: CKRecord.ID(recordName: UUID().uuidString)
+    )
+    record.encryptedValues["fileName"] = fileName as NSString
+    record.encryptedValues["documentType"] = "pdf" as NSString
+    record.encryptedValues["contentSHA256"] = sha256(data) as NSString
+    if includeLength {
+        record.encryptedValues["contentLength"] = NSNumber(value: Int64(data.count))
+    }
+    return record
+}
+
 private func cloudKitListingRecord(
     id: UUID,
     fileName: String? = nil,
@@ -868,6 +1112,7 @@ private func cloudKitListingRecord(
     }
     record.encryptedValues["documentType"] = documentType as NSString
     record.encryptedValues["uploadedAt"] = uploadedAt as NSDate
+    record.encryptedValues["contentLength"] = NSNumber(value: Int64(1))
     record.encryptedValues["contentSHA256"] = String(repeating: "a", count: 64) as NSString
     record.encryptedValues["extractionJSON"] = #"{"validation":{"summary":{}}}"# as NSString
     if let documentDate {

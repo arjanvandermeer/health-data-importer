@@ -104,6 +104,108 @@ import HealthDataImporterCore
 }
 
 @MainActor
+@Test func duplicateDocumentStopsBeforeExtractionReviewHealthImportAndArchive() async {
+    let duplicateChecks = LockedCounter()
+    let processCalls = LockedCounter()
+    let importCalls = LockedCounter()
+    let archiveCalls = LockedCounter()
+    let telemetry = LockedTelemetryEvents()
+    let dependencies = makeDependencies(
+        process: { _, _, _ in
+            processCalls.increment()
+            return makeValidatedImport()
+        },
+        checkForDuplicate: { _ in
+            duplicateChecks.increment()
+            throw DuplicateDocumentError(existingFileName: "original.pdf")
+        },
+        archiveCalls: archiveCalls,
+        importReadyMetrics: { _ in importCalls.increment() },
+        recordTelemetry: { telemetry.append($0) }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/renamed.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.failure?.title == "Document already imported")
+    #expect(viewModel.state.failure?.message == "This document was already imported as original.pdf.")
+    #expect(!viewModel.canRetry)
+    #expect(duplicateChecks.value == 1)
+    #expect(processCalls.value == 0)
+    #expect(importCalls.value == 0)
+    #expect(archiveCalls.value == 0)
+    #expect(telemetry.values.map(\.outcome) == [.duplicate])
+}
+
+@Test func duplicateDocumentErrorUsesNontechnicalFallbackWithoutAnArchivedName() {
+    #expect(
+        DuplicateDocumentError(existingFileName: nil).localizedDescription
+            == "This document has already been imported."
+    )
+    #expect(
+        DuplicateDocumentError(existingFileName: "").localizedDescription
+            == "This document has already been imported."
+    )
+}
+
+@MainActor
+@Test func duplicateRecheckBeforeAcceptancePreventsHealthImportAndArchive() async {
+    let duplicateChecks = LockedCounter()
+    let importCalls = LockedCounter()
+    let archiveCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        checkForDuplicate: { _ in
+            duplicateChecks.increment()
+            if duplicateChecks.value == 2 {
+                throw DuplicateDocumentError(existingFileName: "already-imported.pdf")
+            }
+        },
+        archiveCalls: archiveCalls,
+        importReadyMetrics: { _ in importCalls.increment() }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.state.reviewResult != nil)
+
+    viewModel.acceptReview()
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult != nil)
+    #expect(viewModel.reviewFailure?.title == "Document already imported")
+    #expect(duplicateChecks.value == 2)
+    #expect(importCalls.value == 0)
+    #expect(archiveCalls.value == 0)
+}
+
+@MainActor
+@Test func lateDuplicateResultCannotOverwriteCancelledImport() async {
+    let duplicateCheckStarted = AsyncSignal()
+    let releaseDuplicateCheck = AsyncSignal()
+    let telemetry = LockedTelemetryEvents()
+    let dependencies = makeDependencies(
+        checkForDuplicate: { _ in
+            await duplicateCheckStarted.signal()
+            await releaseDuplicateCheck.wait()
+            throw DuplicateDocumentError(existingFileName: "already-imported.pdf")
+        },
+        recordTelemetry: { telemetry.append($0) }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await duplicateCheckStarted.wait()
+    viewModel.cancelImport()
+    await releaseDuplicateCheck.signal()
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state == .cancelled)
+    #expect(telemetry.values.map(\.outcome) == [.cancelled])
+}
+
+@MainActor
 @Test func failedImportCanBeDismissedBeforeStartingAnotherImport() async {
     let attempts = LockedCounter()
     let dependencies = makeDependencies(process: { _, _, _ in
@@ -197,6 +299,35 @@ import HealthDataImporterCore
 @MainActor
 @Test func defaultImportDeadlineIsFiveMinutes() {
     #expect(makeDependencies().importTimeout == .seconds(300))
+}
+
+@Test func liveArchiveDependencyStopsBeforeCloudKitWhenAlreadyCancelled() async {
+    await Task {
+        withUnsafeCurrentTask { task in
+            task?.cancel()
+        }
+        do {
+            _ = try await ImportViewModelDependencies.live.archive(
+                makeValidatedImport(),
+                URL(fileURLWithPath: "/tmp/report.pdf")
+            )
+            Issue.record("Expected the live archive dependency to preserve cancellation.")
+        } catch is CancellationError {
+            // Expected: the archive coordinator checks cancellation before CloudKit access.
+        } catch {
+            Issue.record("Expected CancellationError, got \(error).")
+        }
+    }.value
+}
+
+@Test func liveDuplicateDependencyReportsMissingLocalFileBeforeCloudKit() async {
+    let missingURL = URL(fileURLWithPath: "/tmp/missing-duplicate-check-input.pdf")
+    do {
+        try await ImportViewModelDependencies.live.checkForDuplicate(missingURL)
+        Issue.record("Expected duplicate checking to reject a missing local file.")
+    } catch {
+        #expect(error is CocoaError)
+    }
 }
 
 @MainActor
@@ -601,6 +732,7 @@ import HealthDataImporterCore
 
 private func makeDependencies(
     process: @escaping ImportViewModelDependencies.Processor = { _, _, _ in makeValidatedImport() },
+    checkForDuplicate: @escaping ImportViewModelDependencies.DuplicateChecker = { _ in },
     archiveCalls: LockedCounter = LockedCounter(),
     importReadyMetrics: @escaping ImportViewModelDependencies.ReadyMetricImporter = { _ in },
     startCalls: LockedCounter = LockedCounter(),
@@ -619,6 +751,7 @@ private func makeDependencies(
             archiveCalls.increment()
             return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
         },
+        checkForDuplicate: checkForDuplicate,
         importReadyMetrics: importReadyMetrics,
         scanStoredFiles: scanner,
         startSecurityScopedAccess: { _ in

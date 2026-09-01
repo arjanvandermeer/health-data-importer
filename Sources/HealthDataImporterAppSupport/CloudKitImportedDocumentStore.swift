@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import HealthDataImporterCore
 
@@ -123,6 +122,7 @@ public actor CloudKitImportedDocumentStore {
         static let documentType = "documentType"
         static let documentDate = "documentDate"
         static let uploadedAt = "uploadedAt"
+        static let contentLength = "contentLength"
         static let contentSHA256 = "contentSHA256"
         static let extractionJSON = "extractionJSON"
         static let originalRemovedAt = "originalRemovedAt"
@@ -132,6 +132,7 @@ public actor CloudKitImportedDocumentStore {
             documentType,
             documentDate,
             uploadedAt,
+            contentLength,
             contentSHA256,
             extractionJSON,
             originalRemovedAt
@@ -145,6 +146,7 @@ public actor CloudKitImportedDocumentStore {
     private let stopSecurityScopedAccess: @Sendable (URL) -> Void
     private let fileCopier: @Sendable (URL, URL) throws -> Void
     private let applyCompleteFileProtection: @Sendable (URL) throws -> Void
+    private var fingerprintsBeingStored: Set<DocumentFingerprint> = []
 
     public init(
         containerIdentifier: String = CloudKitImportedDocumentStore.containerIdentifier,
@@ -194,7 +196,14 @@ public actor CloudKitImportedDocumentStore {
         let stagedURL = try makeProtectedStagingCopy(of: sourceURL, id: id)
         defer { try? fileManager.removeItem(at: stagedURL) }
 
-        let digest = try contentDigest(at: stagedURL)
+        let fingerprint = try DocumentFingerprint.read(from: stagedURL)
+        guard fingerprintsBeingStored.insert(fingerprint).inserted else {
+            throw DuplicateDocumentError(existingFileName: nil)
+        }
+        defer { fingerprintsBeingStored.remove(fingerprint) }
+        if let duplicate = try await existingDocument(matching: fingerprint) {
+            throw DuplicateDocumentError(existingFileName: duplicate.fileName)
+        }
         let record = CKRecord(
             recordType: Self.recordType,
             recordID: CKRecord.ID(recordName: id.uuidString)
@@ -211,7 +220,8 @@ public actor CloudKitImportedDocumentStore {
             record.encryptedValues[Field.documentDate] = documentDate as NSString
         }
         record.encryptedValues[Field.uploadedAt] = uploadedAt as NSDate
-        record.encryptedValues[Field.contentSHA256] = digest as NSString
+        record.encryptedValues[Field.contentLength] = NSNumber(value: fingerprint.contentLength)
+        record.encryptedValues[Field.contentSHA256] = fingerprint.sha256 as NSString
         record.encryptedValues[Field.extractionJSON] = processedImport.output as NSString
 
         try Task.checkCancellation()
@@ -230,9 +240,21 @@ public actor CloudKitImportedDocumentStore {
             documentDate: processedImport.documentDate,
             uploadedAt: uploadedAt,
             storedFileName: id.uuidString,
-            contentSHA256: digest,
+            contentLength: fingerprint.contentLength,
+            contentSHA256: fingerprint.sha256,
             processedOutput: processedImport.output
         )
+    }
+
+    public func assertNotDuplicate(fileAt sourceURL: URL) async throws {
+        try Task.checkCancellation()
+        let stagedURL = try makeProtectedStagingCopy(of: sourceURL, id: UUID())
+        defer { try? fileManager.removeItem(at: stagedURL) }
+        let fingerprint = try DocumentFingerprint.read(from: stagedURL)
+        try Task.checkCancellation()
+        if let duplicate = try await existingDocument(matching: fingerprint) {
+            throw DuplicateDocumentError(existingFileName: duplicate.fileName)
+        }
     }
 
     public func scan() async throws -> ImportedFileListing {
@@ -264,6 +286,7 @@ public actor CloudKitImportedDocumentStore {
                     documentDate: record.encryptedValues[Field.documentDate] as? String,
                     uploadedAt: uploadedAt,
                     storedFileName: record.recordID.recordName,
+                    contentLength: Self.contentLength(in: record),
                     contentSHA256: contentSHA256,
                     processedOutput: extractionJSON,
                     originalRemovedAt: record.encryptedValues[Field.originalRemovedAt] as? Date
@@ -303,7 +326,7 @@ public actor CloudKitImportedDocumentStore {
         do {
             try fileCopier(assetURL, destination)
             try applyCompleteFileProtection(destination)
-            guard try contentDigest(at: destination) == expectedDigest else {
+            guard try DocumentFingerprint.read(from: destination).sha256 == expectedDigest else {
                 throw CloudKitImportedDocumentStoreError.contentDigestMismatch
             }
             return destination
@@ -336,6 +359,7 @@ public actor CloudKitImportedDocumentStore {
             documentDate: record.encryptedValues[Field.documentDate] as? String,
             uploadedAt: uploadedAt,
             storedFileName: record.recordID.recordName,
+            contentLength: Self.contentLength(in: record),
             contentSHA256: contentSHA256,
             processedOutput: extractionJSON,
             originalRemovedAt: removedAt
@@ -360,9 +384,39 @@ public actor CloudKitImportedDocumentStore {
         return destination
     }
 
-    private func contentDigest(at url: URL) throws -> String {
-        let data = try Data(contentsOf: url, options: [.mappedIfSafe])
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    private func existingDocument(matching fingerprint: DocumentFingerprint) async throws -> DuplicateDocumentMatch? {
+        let records = try await database.records(
+            matching: CKQuery(recordType: Self.recordType, predicate: NSPredicate(value: true)),
+            desiredKeys: [
+                Field.fileName,
+                Field.documentType,
+                Field.contentLength,
+                Field.contentSHA256
+            ]
+        )
+        for record in records {
+            try Task.checkCancellation()
+            guard let digest = record.encryptedValues[Field.contentSHA256] as? String,
+                  digest == fingerprint.sha256 else {
+                continue
+            }
+            if let length = Self.contentLength(in: record), length != fingerprint.contentLength {
+                continue
+            }
+            let documentType = record.encryptedValues[Field.documentType] as? String ?? ""
+            return DuplicateDocumentMatch(
+                fileName: Self.archivedDisplayName(record: record, documentType: documentType)
+            )
+        }
+        return nil
+    }
+
+    private static func contentLength(in record: CKRecord) -> Int64? {
+        guard let number = record.encryptedValues[Field.contentLength] as? NSNumber else {
+            return nil
+        }
+        let value = number.int64Value
+        return value >= 0 ? value : nil
     }
 
     private static func defaultStagingRoot(fileManager: FileManager) -> URL {
@@ -440,6 +494,8 @@ public enum CloudKitImportArchiveCoordinator {
             )
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as DuplicateDocumentError {
+            throw error
         } catch {
             return ArchivedImportResult(
                 processedImport: processedImport,
@@ -448,6 +504,10 @@ public enum CloudKitImportArchiveCoordinator {
             )
         }
     }
+}
+
+private struct DuplicateDocumentMatch: Sendable {
+    let fileName: String
 }
 
 public enum CloudKitImportedDocumentStoreError: LocalizedError, Equatable {

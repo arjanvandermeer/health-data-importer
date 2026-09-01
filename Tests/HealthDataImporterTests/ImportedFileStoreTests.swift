@@ -22,6 +22,7 @@ struct ImportedFileStoreTests {
         #expect(stored.fileName == "source-report.pdf")
         #expect(stored.documentDate == "2024-03-18")
         #expect(stored.uploadedAt == uploadDate)
+        #expect(stored.contentLength == Int64(contents.count))
         #expect(stored.contentSHA256?.count == 64)
         #expect(try Data(contentsOf: store.fileURL(for: stored.id)) == contents)
 
