@@ -202,6 +202,7 @@ import HealthDataImporterCore
         importReadyMetrics: { _ in
             await acceptanceStarted.signal()
             await finishAcceptance.wait()
+            return HealthKitImportReceipt(objects: [])
         }
     )
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
