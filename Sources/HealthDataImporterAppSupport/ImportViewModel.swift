@@ -283,6 +283,11 @@ public final class ImportViewModel {
         }
     }
 
+    public func handleExternalDocument(_ url: URL) {
+        // All URL entry points acquire and balance security-scoped access in processWithDeadline.
+        startImport(at: url)
+    }
+
     public func startImport(at url: URL) {
         guard !state.isProcessing, state.reviewResult == nil else {
             return
