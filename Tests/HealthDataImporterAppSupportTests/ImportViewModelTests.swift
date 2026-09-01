@@ -11,6 +11,15 @@ import HealthDataImporterCore
     let starts = LockedCounter()
     let stops = LockedCounter()
     let submittedImports = LockedPendingHealthImports()
+    let archivedReceipts = LockedHealthKitReceipts()
+    let expectedReceipt = HealthKitImportReceipt(
+        objects: [
+            HealthKitImportedObjectReference(
+                externalUUID: UUID(),
+                typeIdentifier: "HKQuantityTypeIdentifier.height"
+            )
+        ]
+    )
     let storedFile = StoredImportedFile(
         id: UUID(),
         fileName: "report.pdf",
@@ -27,11 +36,15 @@ import HealthDataImporterCore
             await progress(.validatingResults)
             return makeValidatedImport()
         },
-        archive: { processed, _ in
+        archive: { processed, _, receipt in
             archiveCalls.increment()
+            archivedReceipts.append(receipt)
             return ArchivedImportResult(processedImport: processed, storedFile: storedFile, archiveWarning: nil)
         },
-        importReadyMetrics: { submittedImports.append($0) },
+        importReadyMetrics: {
+            submittedImports.append($0)
+            return expectedReceipt
+        },
         scanStoredFiles: {
             scanCalls.increment()
             return ImportedFileListing(files: [storedFile], issues: [])
@@ -74,6 +87,7 @@ import HealthDataImporterCore
     #expect(submittedImports.values[0].observations.map(\.sourceText) == ["Height 178 cm Self-reported"])
     #expect(viewModel.storedFiles == [storedFile])
     #expect(archiveCalls.value == 1)
+    #expect(archivedReceipts.values == [expectedReceipt])
     #expect(scanCalls.value == 1)
 
     viewModel.dismissResult()
@@ -413,7 +427,7 @@ import HealthDataImporterCore
     let stops = LockedCounter()
     let dependencies = ImportViewModelDependencies(
         process: { _, _, _ in makeValidatedImport() },
-        archive: { processed, _ in
+        archive: { processed, _, _ in
             ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
         },
         scanStoredFiles: { ImportedFileListing(files: [], issues: []) },
@@ -488,7 +502,7 @@ import HealthDataImporterCore
     let archiveCalls = LockedCounter()
     let dependencies = ImportViewModelDependencies(
         process: { _, _, _ in ProcessedImport(output: "{}", documentDate: nil) },
-        archive: { processed, _ in
+        archive: { processed, _, _ in
             archiveCalls.increment()
             return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
         },
@@ -512,7 +526,10 @@ import HealthDataImporterCore
     let importCalls = LockedCounter()
     let dependencies = makeDependencies(
         archiveCalls: archiveCalls,
-        importReadyMetrics: { _ in importCalls.increment() }
+        importReadyMetrics: { _ in
+            importCalls.increment()
+            return HealthKitImportReceipt(objects: [])
+        }
     )
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
 
@@ -575,7 +592,7 @@ import HealthDataImporterCore
     let archiveCalls = LockedCounter()
     let dependencies = ImportViewModelDependencies(
         process: { _, _, _ in makeValidatedImport() },
-        archive: { processed, _ in
+        archive: { processed, _, _ in
             archiveCalls.increment()
             return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
         },
@@ -604,7 +621,10 @@ import HealthDataImporterCore
     let importCalls = LockedCounter()
     let dependencies = makeDependencies(
         process: { _, _, _ in try makeReviewImport(decisions: [.rejected, .unsupported]) },
-        importReadyMetrics: { _ in importCalls.increment() }
+        importReadyMetrics: { _ in
+            importCalls.increment()
+            return HealthKitImportReceipt(objects: [])
+        }
     )
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
 
@@ -620,7 +640,9 @@ import HealthDataImporterCore
 private func makeDependencies(
     process: @escaping ImportViewModelDependencies.Processor = { _, _, _ in makeValidatedImport() },
     archiveCalls: LockedCounter = LockedCounter(),
-    importReadyMetrics: @escaping ImportViewModelDependencies.ReadyMetricImporter = { _ in },
+    importReadyMetrics: @escaping ImportViewModelDependencies.ReadyMetricImporter = { _ in
+        HealthKitImportReceipt(objects: [])
+    },
     startCalls: LockedCounter = LockedCounter(),
     stopCalls: LockedCounter = LockedCounter(),
     importTimeout: Duration = .seconds(300),
@@ -633,7 +655,7 @@ private func makeDependencies(
 ) -> ImportViewModelDependencies {
     ImportViewModelDependencies(
         process: process,
-        archive: { processed, _ in
+        archive: { processed, _, _ in
             archiveCalls.increment()
             return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
         },

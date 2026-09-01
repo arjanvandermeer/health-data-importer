@@ -8,6 +8,8 @@ enum ImportUITestScenario: String {
     case processing
     case review
     case documents
+    case documentsEmpty
+    case documentsSingle
     case summary
 
     static var current: Self? {
@@ -57,6 +59,30 @@ struct ImportUITestScenarioView: View {
                 )
             case .documents:
                 DocumentsScreen(
+                    files: [Self.sampleFile, Self.sampleFileWithoutOriginal],
+                    storageWarning: nil,
+                    refresh: {},
+                    selectDocument: { _ in },
+                    retrieveOriginal: { file, directory in
+                        try FileManager.default.createDirectory(
+                            at: directory,
+                            withIntermediateDirectories: true
+                        )
+                        let url = directory.appendingPathComponent(file.fileName)
+                        try Data("Preview".utf8).write(to: url)
+                        return url
+                    },
+                    deleteDocument: { _ in }
+                )
+            case .documentsEmpty:
+                DocumentsScreen(
+                    files: [],
+                    storageWarning: nil,
+                    refresh: {},
+                    selectDocument: { _ in }
+                )
+            case .documentsSingle:
+                DocumentsScreen(
                     files: [Self.sampleFile],
                     storageWarning: nil,
                     refresh: {},
@@ -75,6 +101,16 @@ struct ImportUITestScenarioView: View {
         uploadedAt: Date(timeIntervalSince1970: 1_750_032_000),
         storedFileName: "8F7367B4-8B8F-4C2C-A2D3-1CC0B71A3210-document.pdf",
         processedOutput: sampleOutput
+    )
+
+    private static let sampleFileWithoutOriginal = StoredImportedFile(
+        id: UUID(uuidString: "95B57FF1-78A8-4A53-AEF0-2570718C563D")!,
+        fileName: "A very long specialist health report filename for accessibility testing.html",
+        documentDate: nil,
+        uploadedAt: Date(timeIntervalSince1970: 1_750_031_000),
+        storedFileName: "95B57FF1-78A8-4A53-AEF0-2570718C563D",
+        processedOutput: sampleOutput,
+        originalRemovedAt: Date(timeIntervalSince1970: 1_750_031_100)
     )
 
     private static let sampleReview = try! ImportResultPresentation(

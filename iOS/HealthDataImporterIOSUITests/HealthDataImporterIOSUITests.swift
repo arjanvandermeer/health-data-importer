@@ -105,6 +105,74 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testDocumentsSortAndSwipeActionsRequireExplicitDestructiveConfirmation() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "documents"
+        app.launch()
+
+        XCTAssertTrue(app.descendants(matching: .any)["documents-screen"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["documents-sort-order"].exists)
+
+        let row = app.buttons["document-8F7367B4-8B8F-4C2C-A2D3-1CC0B71A3210"]
+        XCTAssertTrue(row.exists)
+        row.swipeRight()
+        XCTAssertTrue(app.buttons["view-original-8F7367B4-8B8F-4C2C-A2D3-1CC0B71A3210"].exists)
+
+        row.swipeLeft()
+        row.swipeLeft(velocity: .slow)
+        let delete = app.buttons["delete-document-data-8F7367B4-8B8F-4C2C-A2D3-1CC0B71A3210"]
+        XCTAssertTrue(delete.exists)
+        delete.tap()
+        XCTAssertTrue(app.buttons["Delete Document & Data"].exists)
+        app.swipeDown()
+        XCTAssertTrue(row.exists)
+    }
+
+    func testDocumentsAdaptsToDarkModeAndAccessibilityText() throws {
+        let profiles: [(String, [String])] = [
+            ("dark", ["-AppleInterfaceStyle", "Dark"]),
+            (
+                "accessibility-text",
+                ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityExtraExtraExtraLarge"]
+            )
+        ]
+
+        for profile in profiles {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "documents"
+            app.launchArguments += profile.1
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["documents-screen"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["A very long specialist health report filename for accessibility testing.html"].exists)
+
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "documents-\(profile.0)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
+    func testDocumentsEmptyAndSingleRowStates() throws {
+        let states = [
+            (scenario: "documentsEmpty", screenshot: "documents-empty"),
+            (scenario: "documentsSingle", screenshot: "documents-single")
+        ]
+
+        for state in states {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = state.scenario
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["documents-screen"].waitForExistence(timeout: 10))
+
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = state.screenshot
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
     private func assertVisualState(
         _ scenario: String,
         rootIdentifier: String,

@@ -89,7 +89,7 @@ import Testing
     )
 
     await #expect(throws: HealthKitMetricImportError.self) {
-        try await importer.importMetrics(
+        _ = try await importer.importMetrics(
             PendingHealthImport(
                 documentDate: "2026-07-05",
                 observations: [rejected, unsupported],
@@ -108,7 +108,7 @@ import Testing
     let importer = HealthKitReadyMetricImporter(store: store)
 
     await #expect(throws: HealthKitMetricImportError.self) {
-        try await importer.importMetrics(
+        _ = try await importer.importMetrics(
             PendingHealthImport(
                 documentDate: "2026-07-05",
                 observations: [makeHealthKitObservation(index: 0, date: "05/07/2026")],
@@ -165,13 +165,19 @@ import Testing
     )
     let importer = HealthKitReadyMetricImporter(store: store)
 
-    try await importer.importMetrics(makePendingHealthImport())
+    let receipt = try await importer.importMetrics(makePendingHealthImport())
 
     let snapshot = await store.snapshot()
     #expect(snapshot.authorizationRequests == [[scalarType]])
     #expect(snapshot.containsChecks.count == 1)
     #expect(snapshot.saved.count == 1)
     #expect(snapshot.saved[0].payload.primaryTypeIdentifier == scalarType)
+    #expect(receipt.objects == [
+        HealthKitImportedObjectReference(
+            externalUUID: snapshot.saved[0].externalUUID,
+            typeIdentifier: scalarType
+        )
+    ])
 }
 
 @Test func healthKitImporterRequestsAllBloodPressureTypes() async throws {
@@ -196,7 +202,7 @@ import Testing
         sourceText: "Blood pressure 122/78 mmHg"
     )
 
-    try await importer.importMetrics(
+    let receipt = try await importer.importMetrics(
         PendingHealthImport(
             documentDate: "2026-07-05",
             observations: [observation],
@@ -207,20 +213,21 @@ import Testing
     let snapshot = await store.snapshot()
     #expect(snapshot.authorizationRequests == [identifiers])
     #expect(snapshot.saved.count == 1)
+    #expect(receipt.objects.map(\.typeIdentifier) == ["HKCorrelationTypeIdentifier.bloodPressure"])
 }
 
 @Test func healthKitImporterKeepsReviewRecoverableWhenUnavailableOrDenied() async throws {
     let unavailableStore = MockHealthKitImportStore(available: false)
     let unavailableImporter = HealthKitReadyMetricImporter(store: unavailableStore)
     await #expect(throws: HealthKitMetricImportError.self) {
-        try await unavailableImporter.importMetrics(makePendingHealthImport())
+        _ = try await unavailableImporter.importMetrics(makePendingHealthImport())
     }
 
     let type = "HKQuantityTypeIdentifier.height"
     let deniedStore = MockHealthKitImportStore(statuses: [type: .denied])
     let deniedImporter = HealthKitReadyMetricImporter(store: deniedStore)
     await #expect(throws: HealthKitMetricImportError.self) {
-        try await deniedImporter.importMetrics(makePendingHealthImport())
+        _ = try await deniedImporter.importMetrics(makePendingHealthImport())
     }
     let snapshot = await deniedStore.snapshot()
     #expect(snapshot.authorizationRequests.isEmpty)
@@ -236,7 +243,7 @@ import Testing
     let importer = HealthKitReadyMetricImporter(store: store)
 
     do {
-        try await importer.importMetrics(makePendingHealthImport())
+        _ = try await importer.importMetrics(makePendingHealthImport())
         Issue.record("Expected authorization failure")
     } catch let error as HealthKitMetricImportError {
         guard case .authorizationFailed = error else {
@@ -254,8 +261,8 @@ import Testing
     let importer = HealthKitReadyMetricImporter(store: store)
     let pendingImport = makePendingHealthImport()
 
-    try await importer.importMetrics(pendingImport)
-    try await importer.importMetrics(pendingImport)
+    _ = try await importer.importMetrics(pendingImport)
+    _ = try await importer.importMetrics(pendingImport)
 
     let snapshot = await store.snapshot()
     #expect(snapshot.containsChecks.count == 2)
@@ -279,7 +286,7 @@ import Testing
     )
 
     do {
-        try await importer.importMetrics(pendingImport)
+        _ = try await importer.importMetrics(pendingImport)
         Issue.record("Expected a partial HealthKit write failure")
     } catch let error as HealthKitMetricImportError {
         guard case .writeFailed(let completed, let failures) = error else {
@@ -290,7 +297,7 @@ import Testing
         #expect(failures.map(\.observationIndex) == [1])
     }
 
-    try await importer.importMetrics(pendingImport)
+    _ = try await importer.importMetrics(pendingImport)
     let snapshot = await store.snapshot()
     #expect(snapshot.saved.map(\.observationIndex) == [0, 1])
     #expect(snapshot.saveAttempts == [0, 1, 1])
@@ -321,6 +328,7 @@ import Testing
     let received = LockedPendingHealthImports()
     let dependencies = makeHealthKitViewModelDependencies { pending in
         received.append(pending)
+        return HealthKitImportReceipt(objects: [])
     }
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
 
@@ -457,6 +465,10 @@ private actor MockHealthKitImportStore: HealthKitImportStore {
         existingExternalUUIDs.insert(request.externalUUID)
     }
 
+    func deleteSample(externalUUID: UUID, typeIdentifier: String) async throws -> Int {
+        existingExternalUUIDs.remove(externalUUID) == nil ? 0 : 1
+    }
+
     func waitUntilContainsCheckStarted() async {
         while !containsCheckStarted {
             await Task.yield()
@@ -492,7 +504,7 @@ private func makeHealthKitViewModelDependencies(
 ) -> ImportViewModelDependencies {
     ImportViewModelDependencies(
         process: { _, _, _ in makeValidatedImport() },
-        archive: { processed, _ in
+        archive: { processed, _, _ in
             ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
         },
         importReadyMetrics: importReadyMetrics,
