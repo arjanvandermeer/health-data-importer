@@ -522,6 +522,9 @@ struct SummaryScreen: View {
     @State private var previewURL: URL?
     @State private var errorMessage: String?
     @State private var confirmation: RemovalConfirmation?
+    @State private var isPerformingDocumentAction = false
+
+    private let store = CloudKitImportedDocumentStore()
 
     let recordChanged: () -> Void
     let recordDeleted: () -> Void
@@ -588,6 +591,15 @@ struct SummaryScreen: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Summary")
         .quickLookPreview($previewURL)
+        .onChange(of: previewURL) { oldValue, newValue in
+            if newValue == nil {
+                removePreview(at: oldValue)
+            }
+        }
+        .onDisappear {
+            removePreview(at: previewURL)
+            previewURL = nil
+        }
         .confirmationDialog(
             confirmation?.title ?? "",
             isPresented: Binding(
@@ -633,11 +645,16 @@ struct SummaryScreen: View {
     @ViewBuilder
     private var documentActionButtons: some View {
         Button(action: viewOriginal) {
-            Label("View original", systemImage: "text.page.badge.magnifyingglass")
+            if isPerformingDocumentAction {
+                ProgressView()
+            } else {
+                Label("View original", systemImage: "text.page.badge.magnifyingglass")
+            }
         }
         .buttonStyle(.plain)
         .foregroundStyle(.blue)
         .frame(minHeight: 44)
+        .disabled(isPerformingDocumentAction)
 
         Button(role: .destructive) {
             confirmation = .original
@@ -646,6 +663,7 @@ struct SummaryScreen: View {
         }
         .buttonStyle(.plain)
         .frame(minHeight: 44)
+        .disabled(isPerformingDocumentAction)
     }
 
     private var documentDetails: String {
@@ -659,35 +677,58 @@ struct SummaryScreen: View {
 
     private func viewOriginal() {
         SentryImportTelemetry.recordAction("view_original_document")
-        do {
-            previewURL = try ImportedFileStore().fileURL(for: file.id)
-        } catch {
-            errorMessage = error.localizedDescription
+        isPerformingDocumentAction = true
+        errorMessage = nil
+        Task {
+            defer { isPerformingDocumentAction = false }
+            do {
+                let directory = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("HealthDataImporterPreview", isDirectory: true)
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                previewURL = try await store.retrieve(id: file.id, to: directory)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
     private func removeOriginal() {
         SentryImportTelemetry.recordAction("remove_original_document")
-        do {
-            let store = try ImportedFileStore()
-            try store.removeOriginal(id: file.id)
-            file = try store.list().first(where: { $0.id == file.id }) ?? file
-            confirmation = nil
-            recordChanged()
-        } catch {
-            errorMessage = error.localizedDescription
+        isPerformingDocumentAction = true
+        errorMessage = nil
+        Task {
+            defer { isPerformingDocumentAction = false }
+            do {
+                file = try await store.removeOriginal(id: file.id)
+                confirmation = nil
+                recordChanged()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
     private func removeHealthData() {
         SentryImportTelemetry.recordAction("delete_imported_file")
-        do {
-            try ImportedFileStore().deleteHealthData(id: file.id)
-            confirmation = nil
-            recordDeleted()
-        } catch {
-            errorMessage = error.localizedDescription
+        isPerformingDocumentAction = true
+        errorMessage = nil
+        Task {
+            defer { isPerformingDocumentAction = false }
+            do {
+                try await store.delete(id: file.id)
+                confirmation = nil
+                recordDeleted()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
+    }
+
+    private func removePreview(at url: URL?) {
+        guard let url else {
+            return
+        }
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
 }
 

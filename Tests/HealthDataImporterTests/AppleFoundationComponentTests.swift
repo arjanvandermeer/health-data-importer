@@ -200,6 +200,87 @@ import FoundationModels
     ])
 }
 
+@Test func appleFoundationPostprocessorDropsInventedPatientPlaceholdersButKeepsSourceTokens() throws {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = componentDocument(
+        text: """
+        Patient name TOKEN_AAAA Report ID TOKEN_AAAB
+        Date of birth TOKEN_AAAC
+        Age TOKEN_AAAD
+        """
+    )
+    var extraction = componentExtraction(observations: [])
+    extraction.patient = AppleFoundationPatient(
+        name: "TOKEN_AAAA",
+        age: "TOKEN_AGE",
+        dateOfBirth: "TOKEN_AAAC",
+        sex: "---",
+        identifiers: [
+            AppleFoundationPatientIdentifier(
+                type: "TOKEN_IDENTIFIER_TYPE",
+                value: "TOKEN_IDENTIFIER_VALUE",
+                sourceText: "TOKEN_IDENTIFIER_TYPE TOKEN_IDENTIFIER_VALUE"
+            ),
+            AppleFoundationPatientIdentifier(
+                type: "Report ID",
+                value: "TOKEN_AAAB",
+                sourceText: "Patient name TOKEN_AAAA Report ID TOKEN_AAAB"
+            )
+        ],
+        sourceText: "Patient name TOKEN_AAAA Report ID TOKEN_AAAB"
+    )
+
+    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(
+        extraction,
+        document: document
+    )
+
+    #expect(sanitized.patient.name == "TOKEN_AAAA")
+    #expect(sanitized.patient.age == nil)
+    #expect(sanitized.patient.dateOfBirth == "TOKEN_AAAC")
+    #expect(sanitized.patient.sex == nil)
+    #expect(sanitized.patient.identifiers.count == 1)
+    #expect(sanitized.patient.identifiers.first?.type == "Report ID")
+    #expect(sanitized.patient.identifiers.first?.value == "TOKEN_AAAB")
+    #expect(
+        sanitized.warnings.contains(
+            "Apple Foundation generated patient metadata that was not present in source text; those fields were cleared before validation."
+        )
+    )
+}
+
+@Test func appleFoundationPostprocessorScrubsInventedPlaceholdersFromAllMetadataSections() {
+    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
+        return
+    }
+
+    let document = componentDocument(text: "Clinic Example Wellness Clinic\nCondition asthma")
+    var extraction = componentExtraction(observations: [])
+    extraction.sourceSummary.inferredPrimaryDate = "TOKEN_DATE"
+    extraction.sourceSummary.primaryDateBasis = "TOKEN_DATE_BASIS"
+    extraction.clinician.name = "TOKEN_CLINICIAN"
+    extraction.organization.name = "Example Wellness Clinic"
+    extraction.organization.address = "TOKEN_ADDRESS"
+    extraction.conditions = ["asthma", "TOKEN_CONDITION"]
+
+    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(extraction, document: document)
+
+    #expect(sanitized.sourceSummary.inferredPrimaryDate == nil)
+    #expect(sanitized.sourceSummary.primaryDateBasis == "unknown")
+    #expect(sanitized.clinician.name == nil)
+    #expect(sanitized.organization.name == "Example Wellness Clinic")
+    #expect(sanitized.organization.address == nil)
+    #expect(sanitized.conditions == ["asthma"])
+    #expect(
+        sanitized.warnings.contains(
+            "Apple Foundation generated placeholder metadata that was not present in source text; it was removed before validation."
+        )
+    )
+}
+
 @Test func appleFoundationEvidenceResolversRepairObservationAndPatientFields() {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return

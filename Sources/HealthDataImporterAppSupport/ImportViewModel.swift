@@ -86,7 +86,7 @@ public struct ImportViewModelDependencies: Sendable {
         LLMConfiguration,
         @escaping ImportProgressHandler
     ) async throws -> ProcessedImport
-    public typealias Archiver = @Sendable (ProcessedImport, URL) -> ArchivedImportResult
+    public typealias Archiver = @Sendable (ProcessedImport, URL) async throws -> ArchivedImportResult
     public typealias StoredFileScanner = @Sendable () async throws -> ImportedFileListing
     public typealias SecurityScopeStarter = @Sendable (URL) -> Bool
     public typealias SecurityScopeStopper = @Sendable (URL) -> Void
@@ -150,10 +150,10 @@ public struct ImportViewModelDependencies: Sendable {
             )
         },
         archive: { processedImport, url in
-            ImportArchiveCoordinator.archive(processedImport, originalFileURL: url)
+            try await CloudKitImportArchiveCoordinator.archive(processedImport, originalFileURL: url)
         },
         scanStoredFiles: {
-            try ImportedFileStore().scan()
+            try await CloudKitImportedDocumentStore().scan()
         },
         startSecurityScopedAccess: { url in
             url.startAccessingSecurityScopedResource()
@@ -314,12 +314,12 @@ public final class ImportViewModel {
     private func performImport(at url: URL, operationID: UUID) async {
         do {
             let processed = try await processWithDeadline(at: url, operationID: operationID)
-            try Task.checkCancellation()
             guard activeOperationID == operationID else {
                 return
             }
 
-            let archived = dependencies.archive(processed, url)
+            try Task.checkCancellation()
+            let archived = try await dependencies.archive(processed, url)
             try Task.checkCancellation()
             let presentation = try ImportResultPresentation(
                 processedImport: archived.processedImport,

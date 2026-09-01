@@ -2,13 +2,14 @@ import Foundation
 import Testing
 @testable import HealthDataImporterCore
 
-@Test func extractionPipelineOwnsTokenizationAndDetokenization() async throws {
+@Test func extractionPipelineOwnsTokenizationAndDoesNotExposeOriginalFileName() async throws {
     let capture = PipelineProviderCapture()
     let provider = PipelineEchoProvider(capture: capture)
     let pipeline = ExtractionPipeline(
         providerFactory: ModelProviderFactory(providerOverride: provider)
     )
-    let document = testModelDocument(text: "Height 178 cm")
+    let originalFileName = "Alex Sample cardiology report 2026.pdf"
+    let document = testModelDocument(fileName: originalFileName, text: "Height 178 cm")
 
     let result = try await pipeline.extract(
         from: document,
@@ -23,10 +24,17 @@ import Testing
     #expect(captured.fileName == "TOKEN_FILENAME")
     #expect(captured.text.contains("TOKEN_"))
     #expect(!captured.text.contains("178"))
-    #expect(summary["fileName"] as? String == document.fileName)
+    #expect(summary["fileName"] as? String == "Health document.pdf")
     #expect(observations.first?["value"] as? String == "178")
     #expect(!result.content.contains("TOKEN_FILENAME"))
     #expect(!result.content.contains("TOKEN_AAAA"))
+    #expect(!result.content.contains(originalFileName))
+}
+
+@Test func modelFacingFileNameOmitsUnknownExtensions() {
+    let document = testModelDocument(fileName: "Patient Name.private", text: "Height 178 cm")
+
+    #expect(document.modelFacingFileName == "Health document")
 }
 
 @Test func providerFactoryPreservesAnExplicitOverride() {
@@ -312,10 +320,10 @@ private enum ArchitectureTestError: Error {
     case missingToken
 }
 
-private func testModelDocument(text: String) -> ImportedDocument {
+private func testModelDocument(fileName: String = "report.pdf", text: String) -> ImportedDocument {
     ImportedDocument(
-        url: URL(fileURLWithPath: "/tmp/report.pdf"),
-        fileName: "report.pdf",
+        url: URL(fileURLWithPath: "/tmp/\(fileName)"),
+        fileName: fileName,
         documentType: "pdf",
         text: text,
         originalCharacterCount: text.count,
