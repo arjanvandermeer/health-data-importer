@@ -118,7 +118,8 @@ or call OpenRouter. Extraction requires an Apple Intelligence-capable device
 with Apple Intelligence enabled and its model ready. The simulator can exercise
 the interface, but model extraction may be unavailable.
 
-The app uses a four-screen flow: Upload, Processing, Documents, and Summary.
+The app uses a five-screen flow: Upload, Processing, Import Review, Documents,
+and Summary.
 Upload shows one of seven approved doctor portraits for the current app session,
 the Apple Foundation Models capability, and, when archived imports exist, a
 View Uploaded Documents action. The picker offers only PDF and HTML because
@@ -130,6 +131,22 @@ if the model returns late. Each import has a five-minute deadline. PDF and HTML
 reading runs away from the main UI thread and checks for cancellation while
 extracting. A timeout produces a recoverable error and a late model response can
 never be archived.
+
+Successful extraction now pauses at Import Review before any Apple Health
+write or document archive. Every extracted metric appears exactly once as Ready
+to import, Rejected with its validator reason, or Not supported by Apple Health.
+Accept submits only the ready observations through the Apple Health import
+capability; navigation and archival occur only after that capability reports
+success. Reject discards the pending review without calling the capability or
+archiving. The concrete HealthKit writer is tracked separately, so an app build
+without that capability keeps the review visible and reports a recoverable
+unavailable message instead of simulating success.
+
+Import Review also exposes selectable, scrollable views of the original OCR
+text, exact tokenized model input, unmodified model response, and locally
+untokenized response. These sensitive representations remain in memory for the
+pending review only. They are never placed on the clipboard automatically,
+archived, logged, added to analytics, or attached to Sentry.
 
 The Apple provider has a separate on-device context budget. It sends at most
 6,000 characters of deterministic evidence-aware document text, prioritizing
@@ -163,8 +180,8 @@ post-action and must be assigned to a TestFlight group separately. The app
 declares that it uses only exempt system encryption, so routine builds do not
 require a new export-compliance questionnaire.
 
-After a successful import, the validated extraction and original file are
-archived and the app opens Documents. Each row uses the imported document's
+After a successful accepted Apple Health write, the validated extraction and
+original file are archived and the app opens Documents. Each row uses the imported document's
 title, report date, and clinician metadata. Summary displays only observations
 that have a deterministic Apple Health key and passed validation; rejected and
 unsupported values are never presented as importable health data. Removing the

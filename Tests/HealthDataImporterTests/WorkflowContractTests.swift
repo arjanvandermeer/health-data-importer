@@ -102,7 +102,7 @@ import Testing
     #expect(!appSource.contains("Text(resultText)"))
 }
 
-@Test func iosImportWorkflowContainsTheApprovedFourScreenNavigationContract() throws {
+@Test func iosImportWorkflowContainsImportReviewBeforeHistoricalDocuments() throws {
     let repositoryRoot = workflowRepositoryRoot()
     let appSource = try String(
         contentsOf: repositoryRoot
@@ -120,24 +120,52 @@ import Testing
         encoding: .utf8
     )
 
-    for screen in ["UploadScreen", "ProcessingScreen", "DocumentsScreen", "SummaryScreen"] {
+    for screen in ["UploadScreen", "ProcessingScreen", "ImportReviewScreen", "DocumentsScreen", "SummaryScreen"] {
         #expect(appSource.contains("struct \(screen)"))
     }
     #expect(appSource.contains("Upload Health Document"))
     #expect(appSource.contains("View Uploaded Documents"))
     #expect(appSource.contains("Finding supported health data"))
     #expect(appSource.contains("Remove All Health Data"))
+    #expect(appSource.contains("Original OCR data"))
+    #expect(appSource.contains("Sent to model"))
+    #expect(appSource.contains("Received from model"))
+    #expect(appSource.contains("Untokenized data"))
+    #expect(appSource.contains("viewModel.acceptReview()"))
+    #expect(appSource.contains("viewModel.rejectReview()"))
     #expect(appSource.contains("accessibilityReduceMotion"))
     #expect(appSource.contains("viewModel.retryImport()"))
     #expect(appSource.contains("Button(\"Cancel\", action: cancel)"))
     #expect(appSource.contains("accessibilityIdentifier(\"cancel-upload\")"))
-    for screen in ["upload-screen", "processing-screen", "documents-screen", "summary-screen"] {
+    for screen in ["upload-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
         #expect(appSource.contains("accessibilityIdentifier(\"\(screen)\")"))
         #expect(uiTests.contains("\"\(screen)\""))
     }
     #expect(uiTests.contains("XCTAttachment(screenshot: app.screenshot())"))
     #expect(project.contains("HealthDataImporterIOSUITests.xctest"))
     #expect(project.contains("com.apple.product-type.bundle.ui-testing"))
+}
+
+@Test func processingVerificationPayloadsStayOutOfTelemetryAndClipboardCode() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let telemetry = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/SentryImportTelemetry.swift"),
+        encoding: .utf8
+    )
+    let home = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+
+    for sensitiveName in ["originalOCRData", "modelInput", "modelResponse", "untokenizedData"] {
+        #expect(!telemetry.contains(sensitiveName))
+    }
+    #expect(!home.contains("UIPasteboard"))
+    #expect(!home.contains("NSPasteboard"))
+    #expect(home.contains(".textSelection(.enabled)"))
+    #expect(home.contains("SentryImportTelemetry.recordAction(sheet.telemetryAction)"))
 }
 
 @Test func iosImportWorkflowAlwaysUsesTheOnDeviceAppleModel() throws {

@@ -30,21 +30,28 @@ struct ExtractionPipeline: Sendable {
 
         await progress(.extracting)
         try Task.checkCancellation()
-        let content = try await provider.extractAppleHealthData(
+        let exchange = try await provider.extractAppleHealthDataExchange(
             from: tokenizedDocument,
             configuration: configuration,
             prompt: prompt
         )
+        let normalizedContent = try responseNormalizer.normalize(
+            exchange.rawResponse,
+            from: provider,
+            document: tokenizedDocument,
+            tokenizer: tokenizer,
+            locallyInferredDate: locallyInferredDate
+        )
 
         return ModelExtractionResult(
-            content: try responseNormalizer.normalize(
-                content,
-                from: provider,
-                document: tokenizedDocument,
-                tokenizer: tokenizer,
-                locallyInferredDate: locallyInferredDate
-            ),
-            promptSource: prompt.source
+            content: normalizedContent,
+            promptSource: prompt.source,
+            processingData: ProcessingDataRepresentations(
+                originalOCRData: document.text,
+                modelInput: exchange.modelInput,
+                modelResponse: exchange.rawResponse,
+                untokenizedData: normalizedContent
+            )
         )
     }
 }

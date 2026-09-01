@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 
 private enum ImportRoute: Hashable {
     case processing
+    case review
     case documents
     case summary(UUID)
 }
@@ -89,8 +90,35 @@ struct ImportHomeView: View {
                     SentryImportTelemetry.recordAction("retry_import")
                     viewModel.retryImport()
                 },
-                cancel: cancelProcessing
+                cancel: cancelProcessing,
+                continueToReview: {
+                    if viewModel.state.reviewResult != nil, path.last != .review {
+                        path.append(.review)
+                    }
+                }
             )
+        case .review:
+            if let result = viewModel.state.reviewResult {
+                ImportReviewScreen(
+                    result: result,
+                    isSubmitting: viewModel.state.isImportingReviewedMetrics,
+                    failure: viewModel.reviewFailure,
+                    accept: {
+                        SentryImportTelemetry.recordAction("accept_import_review")
+                        viewModel.acceptReview()
+                    },
+                    reject: {
+                        SentryImportTelemetry.recordAction("reject_import_review")
+                        viewModel.rejectReview()
+                    }
+                )
+            } else {
+                ContentUnavailableView(
+                    "Review unavailable",
+                    systemImage: "doc.text.magnifyingglass",
+                    description: Text("Upload the document again to recreate the review.")
+                )
+            }
         case .documents:
             DocumentsScreen(
                 files: viewModel.storedFiles,
@@ -129,6 +157,13 @@ struct ImportHomeView: View {
         if state.isProcessing {
             if path.last != .processing {
                 path.append(.processing)
+            }
+        } else if state.reviewResult != nil {
+            if path.last != .review {
+                if !path.contains(.processing) {
+                    path = [.processing]
+                }
+                path.append(.review)
             }
         } else if state.completedResult != nil {
             path = [.documents]
@@ -260,6 +295,7 @@ struct ProcessingScreen: View {
     let canRetry: Bool
     let retry: () -> Void
     let cancel: () -> Void
+    let continueToReview: () -> Void
 
     var body: some View {
         ScrollView {
@@ -310,7 +346,14 @@ struct ProcessingScreen: View {
                         .accessibilityElement(children: .combine)
                 }
 
-                if state.failure == nil {
+                if state.reviewResult != nil {
+                    Button(action: continueToReview) {
+                        Label("Review Results", systemImage: "checklist")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("continue-to-import-review")
+                } else if state.failure == nil {
                     Button(role: .cancel, action: cancel) {
                         Text("Cancel")
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -329,7 +372,7 @@ struct ProcessingScreen: View {
 
     private var supportedDataStatus: ProcessingStepStatus {
         switch state {
-        case .validatingResults, .completed:
+        case .validatingResults, .reviewing, .importing, .completed:
             .complete
         case .failed:
             .failed
@@ -342,7 +385,7 @@ struct ProcessingScreen: View {
         switch state {
         case .validatingResults:
             .active
-        case .completed:
+        case .reviewing, .importing, .completed:
             .complete
         case .failed:
             .failed
@@ -428,6 +471,403 @@ private struct ProcessingStepRow: View {
         case .complete: "Complete"
         case .failed: "Failed"
         }
+    }
+}
+
+struct ImportReviewScreen: View {
+    @State private var presentedData: ProcessingDataSheet?
+
+    let result: ImportResultPresentation
+    let isSubmitting: Bool
+    let failure: ImportWorkflowFailure?
+    let accept: () -> Void
+    let reject: () -> Void
+
+    private var ready: [ImportObservationPresentation] {
+        result.observations(for: .accepted)
+    }
+
+    private var rejected: [ImportObservationPresentation] {
+        result.observations(for: .rejected)
+    }
+
+    private var unsupported: [ImportObservationPresentation] {
+        result.observations(for: .unsupported)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                documentContext
+                outcomeCounts
+                validationResults
+                decisionActions
+
+                if let failure {
+                    StatusMessageView(
+                        title: failure.title,
+                        message: failure.message,
+                        systemImage: "exclamationmark.triangle",
+                        color: .red
+                    )
+                    .padding()
+                    .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+
+                processingDataActions
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+        }
+        .accessibilityIdentifier("import-review-screen")
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Review Import")
+        .sheet(item: $presentedData) { sheet in
+            ProcessingDataSheetView(
+                sheet: sheet,
+                content: sheet.content(from: result.processingData)
+            )
+        }
+    }
+
+    private var documentContext: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(result.documentTitle)
+                .font(.headline)
+            Text("\(result.observations.count) metrics found · Nothing has been written to Apple Health yet")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var outcomeCounts: some View {
+        HStack(spacing: 8) {
+            ImportOutcomeCount(
+                count: ready.count,
+                title: "Ready",
+                color: .green
+            )
+            ImportOutcomeCount(
+                count: rejected.count,
+                title: "Rejected",
+                color: .red
+            )
+            ImportOutcomeCount(
+                count: unsupported.count,
+                title: "Unsupported",
+                color: .orange
+            )
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var validationResults: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ImportOutcomeSection(
+                title: "READY TO IMPORT",
+                color: .green,
+                systemImage: "checkmark.circle.fill",
+                observations: ready
+            )
+            ImportOutcomeSection(
+                title: "REJECTED",
+                color: .red,
+                systemImage: "xmark.circle.fill",
+                observations: rejected
+            )
+            ImportOutcomeSection(
+                title: "NOT SUPPORTED BY APPLE HEALTH",
+                color: .orange,
+                systemImage: "exclamationmark.circle.fill",
+                observations: unsupported
+            )
+
+            if result.observations.isEmpty {
+                ContentUnavailableView(
+                    "No Extracted Metrics",
+                    systemImage: "heart.text.square",
+                    description: Text("Reject this import or inspect the processing data.")
+                )
+                .frame(maxWidth: .infinity, minHeight: 160)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 2)
+    }
+
+    private var decisionActions: some View {
+        ViewThatFits {
+            HStack(spacing: 8) { decisionButtons }
+            VStack(spacing: 8) { decisionButtons }
+        }
+    }
+
+    @ViewBuilder
+    private var decisionButtons: some View {
+        Button(action: accept) {
+            if isSubmitting {
+                ProgressView()
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            } else {
+                Text(acceptButtonTitle)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .disabled(ready.isEmpty || isSubmitting)
+        .accessibilityIdentifier("accept-ready-metrics")
+
+        Button(role: .destructive, action: reject) {
+            Text("Reject Import")
+                .frame(maxWidth: .infinity, minHeight: 48)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .disabled(isSubmitting)
+        .accessibilityIdentifier("reject-import")
+    }
+
+    private var processingDataActions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Processing data")
+                    .font(.headline)
+                Text("Sensitive source and model data for verification")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 8),
+                    GridItem(.flexible(), spacing: 8)
+                ],
+                spacing: 8
+            ) {
+                ForEach(ProcessingDataSheet.allCases) { sheet in
+                    Button(sheet.buttonTitle) {
+                        SentryImportTelemetry.recordAction(sheet.telemetryAction)
+                        presentedData = sheet
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .accessibilityIdentifier(sheet.accessibilityIdentifier)
+                }
+            }
+        }
+    }
+
+    private var acceptButtonTitle: String {
+        if ready.isEmpty {
+            return "No Ready Metrics"
+        }
+        return "Accept \(ready.count) \(ready.count == 1 ? "Metric" : "Metrics")"
+    }
+}
+
+private struct ImportOutcomeCount: View {
+    let count: Int
+    let title: String
+    let color: Color
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(count, format: .number)
+                .font(.title3.weight(.semibold))
+            Text(title)
+                .font(.caption)
+        }
+        .foregroundStyle(color)
+        .frame(maxWidth: .infinity, minHeight: 58)
+        .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(count) \(title)")
+    }
+}
+
+private struct ImportOutcomeSection: View {
+    let title: String
+    let color: Color
+    let systemImage: String
+    let observations: [ImportObservationPresentation]
+
+    var body: some View {
+        if !observations.isEmpty {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(color)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
+
+            ForEach(observations) { observation in
+                ImportObservationRow(
+                    observation: observation,
+                    outcomeTitle: title,
+                    color: color,
+                    systemImage: systemImage
+                )
+            }
+        }
+    }
+}
+
+private struct ImportObservationRow: View {
+    let observation: ImportObservationPresentation
+    let outcomeTitle: String
+    let color: Color
+    let systemImage: String
+
+    private var reason: String? {
+        observation.decision == .accepted ? nil : observation.reasons.first
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: systemImage)
+                .foregroundStyle(color)
+                .frame(width: 20, height: 20)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(metricDescription)
+                    .font(observation.decision == .accepted ? .subheadline : .subheadline.weight(.semibold))
+                if let reason {
+                    Text(reason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 7)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityDescription)
+    }
+
+    private var metricDescription: String {
+        [observation.name, observation.displayValue]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
+    private var accessibilityDescription: String {
+        [outcomeTitle, observation.name, observation.displayValue, reason]
+            .compactMap { $0 }
+            .joined(separator: ", ")
+    }
+}
+
+private enum ProcessingDataSheet: String, CaseIterable, Identifiable {
+    case originalOCR
+    case modelInput
+    case modelResponse
+    case untokenized
+
+    var id: String { rawValue }
+
+    var buttonTitle: String {
+        return switch self {
+        case .originalOCR: "Original OCR data"
+        case .modelInput: "Sent to model"
+        case .modelResponse: "Received from model"
+        case .untokenized: "Untokenized data"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .originalOCR: "Original OCR data"
+        case .modelInput: "Data sent to model"
+        case .modelResponse: "Data received from model"
+        case .untokenized: "Untokenized data"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .originalOCR:
+            "Raw text recognized from the uploaded document before tokenization."
+        case .modelInput:
+            "Sensitive values are represented by reversible local tokens."
+        case .modelResponse:
+            "Unmodified model output before local detokenization and validation."
+        case .untokenized:
+            "Human-readable model output after local tokens have been restored."
+        }
+    }
+
+    var telemetryAction: String {
+        switch self {
+        case .originalOCR: "view_processing_data_ocr"
+        case .modelInput: "view_processing_data_model_input"
+        case .modelResponse: "view_processing_data_model_response"
+        case .untokenized: "view_processing_data_untokenized"
+        }
+    }
+
+    var accessibilityIdentifier: String {
+        "processing-data-\(rawValue)"
+    }
+
+    func content(from data: ProcessingDataRepresentations?) -> String {
+        guard let data else {
+            return "This processing representation is unavailable for this import."
+        }
+        return switch self {
+        case .originalOCR: data.originalOCRData
+        case .modelInput: data.modelInput
+        case .modelResponse: data.modelResponse
+        case .untokenized: data.untokenizedData
+        }
+    }
+}
+
+private struct ProcessingDataSheetView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let sheet: ProcessingDataSheet
+    let content: String
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(sheet.detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+
+                    Text(content)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .background(
+                            Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                }
+                .padding(20)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle(sheet.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .accessibilityIdentifier("processing-data-sheet-\(sheet.rawValue)")
     }
 }
 

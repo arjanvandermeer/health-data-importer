@@ -12,9 +12,65 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(app.buttons["view-uploaded-documents"].exists)
         }
         try assertVisualState("processing", rootIdentifier: "processing-screen")
+        try assertVisualState("review", rootIdentifier: "import-review-screen") { app in
+            XCTAssertTrue(app.buttons["accept-ready-metrics"].exists)
+            XCTAssertTrue(app.buttons["reject-import"].exists)
+        }
         try assertVisualState("documents", rootIdentifier: "documents-screen")
         try assertVisualState("summary", rootIdentifier: "summary-screen") { app in
             XCTAssertTrue(app.buttons["remove-all-health-data"].exists)
+        }
+    }
+
+    func testProcessingDataSheets() throws {
+        for sheet in ["originalOCR", "modelInput", "modelResponse", "untokenized"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "review"
+            app.launch()
+
+            XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 10))
+            let button = app.buttons["processing-data-\(sheet)"]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            button.tap()
+            XCTAssertTrue(
+                app.descendants(matching: .any)["processing-data-sheet-\(sheet)"].waitForExistence(timeout: 5)
+            )
+
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "processing-data-\(sheet)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
+    func testReviewAdaptsToDarkModeLargeTextAndReducedMotion() throws {
+        let profiles: [(name: String, arguments: [String])] = [
+            ("dark", ["-AppleInterfaceStyle", "Dark"]),
+            (
+                "accessibility-text",
+                [
+                    "-UIPreferredContentSizeCategoryName",
+                    "UICTContentSizeCategoryAccessibilityExtraExtraExtraLarge"
+                ]
+            ),
+            ("reduced-motion", ["-UIAccessibilityReduceMotionEnabled", "YES"])
+        ]
+
+        for profile in profiles {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "review"
+            app.launchArguments += profile.arguments
+            app.launch()
+
+            XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["reject-import"].exists)
+
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "review-\(profile.name)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
         }
     }
 

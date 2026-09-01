@@ -122,7 +122,70 @@ func makeValidatedImport(documentDate: String? = "2026-07-05") -> ProcessedImpor
           }
         }
         """,
-        documentDate: documentDate
+        documentDate: documentDate,
+        processingData: ProcessingDataRepresentations(
+            originalOCRData: "Height 178 cm",
+            modelInput: "Height TOKEN_AAAA cm",
+            modelResponse: #"{"observations":[{"value":"TOKEN_AAAA","unit":"cm"}]}"#,
+            untokenizedData: #"{"observations":[{"value":"178","unit":"cm"}]}"#
+        )
+    )
+}
+
+func makeReviewImport(decisions: [ImportObservationDecision]) throws -> ProcessedImport {
+    let extractionObservations: [[String: Any]] = decisions.enumerated().map { index, _ in
+        [
+            "name": "Metric \(index + 1)",
+            "value": "\(index + 1)",
+            "unit": "count",
+            "date": "2026-07-05",
+            "sourceText": "Metric \(index + 1): \(index + 1) count"
+        ]
+    }
+    let validatedObservations: [[String: Any]] = decisions.enumerated().map { index, decision in
+        var observation: [String: Any] = [
+            "index": index,
+            "name": "Metric \(index + 1)",
+            "value": "\(index + 1)",
+            "unit": "count",
+            "date": "2026-07-05",
+            "appleHealthCategory": decision == .unsupported ? "other" : "lab",
+            "decision": decision.rawValue,
+            "reasons": decision == .accepted ? [] : ["Validation reason \(index + 1)"]
+        ]
+        if decision != .unsupported {
+            observation["appleHealthKey"] = "HKQuantityTypeIdentifier.metric\(index + 1)"
+            observation["canonicalValue"] = index + 1
+            observation["canonicalUnit"] = "count"
+        }
+        return observation
+    }
+    let root: [String: Any] = [
+        "extraction": [
+            "sourceSummary": ["fileName": "report.pdf", "truncated": false],
+            "observations": extractionObservations
+        ],
+        "identityValidation": ["decision": "accept", "reasons": []],
+        "validation": [
+            "summary": [
+                "totalObservations": decisions.count,
+                "accepted": decisions.filter { $0 == .accepted }.count,
+                "rejected": decisions.filter { $0 == .rejected }.count,
+                "unsupported": decisions.filter { $0 == .unsupported }.count
+            ],
+            "observations": validatedObservations
+        ]
+    ]
+    let data = try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
+    return ProcessedImport(
+        output: String(decoding: data, as: UTF8.self),
+        documentDate: "2026-07-05",
+        processingData: ProcessingDataRepresentations(
+            originalOCRData: "original",
+            modelInput: "tokenized",
+            modelResponse: "raw",
+            untokenizedData: "restored"
+        )
     )
 }
 
@@ -149,6 +212,19 @@ final class LockedTelemetryEvents: @unchecked Sendable {
 
     func append(_ event: ImportTelemetryEvent) {
         lock.withLock { storage.append(event) }
+    }
+}
+
+final class LockedPendingHealthImports: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [PendingHealthImport] = []
+
+    var values: [PendingHealthImport] {
+        lock.withLock { storage }
+    }
+
+    func append(_ value: PendingHealthImport) {
+        lock.withLock { storage.append(value) }
     }
 }
 

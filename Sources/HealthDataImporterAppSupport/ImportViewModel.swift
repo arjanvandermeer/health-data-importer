@@ -32,6 +32,27 @@ public struct ImportWorkflowFailure: Hashable, Sendable {
     }
 }
 
+public struct PendingHealthImport: Hashable, Sendable {
+    public let documentDate: String?
+    public let observations: [ImportObservationPresentation]
+
+    public init(documentDate: String?, observations: [ImportObservationPresentation]) {
+        self.documentDate = documentDate
+        self.observations = observations
+    }
+}
+
+public enum ImportReviewAcceptanceError: LocalizedError, Sendable {
+    case capabilityUnavailable
+
+    public var errorDescription: String? {
+        switch self {
+        case .capabilityUnavailable:
+            "Apple Health import is not available yet. Your reviewed results are still here."
+        }
+    }
+}
+
 public enum ImportWorkflowState: Hashable, Sendable {
     case idle
     case selecting
@@ -39,6 +60,8 @@ public enum ImportWorkflowState: Hashable, Sendable {
     case validatingInput(fileName: String)
     case extracting(fileName: String)
     case validatingResults(fileName: String)
+    case reviewing(ImportResultPresentation)
+    case importing(ImportResultPresentation)
     case completed(ImportResultPresentation)
     case failed(ImportWorkflowFailure)
     case cancelled
@@ -75,6 +98,19 @@ public enum ImportWorkflowState: Hashable, Sendable {
         if case .completed(let result) = self { result } else { nil }
     }
 
+    public var reviewResult: ImportResultPresentation? {
+        switch self {
+        case .reviewing(let result), .importing(let result):
+            result
+        default:
+            nil
+        }
+    }
+
+    public var isImportingReviewedMetrics: Bool {
+        if case .importing = self { true } else { false }
+    }
+
     public var failure: ImportWorkflowFailure? {
         if case .failed(let failure) = self { failure } else { nil }
     }
@@ -87,6 +123,7 @@ public struct ImportViewModelDependencies: Sendable {
         @escaping ImportProgressHandler
     ) async throws -> ProcessedImport
     public typealias Archiver = @Sendable (ProcessedImport, URL) async throws -> ArchivedImportResult
+    public typealias ReadyMetricImporter = @Sendable (PendingHealthImport) async throws -> Void
     public typealias StoredFileScanner = @Sendable () async throws -> ImportedFileListing
     public typealias SecurityScopeStarter = @Sendable (URL) -> Bool
     public typealias SecurityScopeStopper = @Sendable (URL) -> Void
@@ -96,6 +133,7 @@ public struct ImportViewModelDependencies: Sendable {
 
     let process: Processor
     let archive: Archiver
+    let importReadyMetrics: ReadyMetricImporter
     let scanStoredFiles: StoredFileScanner
     let startSecurityScopedAccess: SecurityScopeStarter
     let stopSecurityScopedAccess: SecurityScopeStopper
@@ -107,6 +145,9 @@ public struct ImportViewModelDependencies: Sendable {
     public init(
         process: @escaping Processor,
         archive: @escaping Archiver,
+        importReadyMetrics: @escaping ReadyMetricImporter = { _ in
+            throw ImportReviewAcceptanceError.capabilityUnavailable
+        },
         scanStoredFiles: @escaping StoredFileScanner,
         startSecurityScopedAccess: @escaping SecurityScopeStarter,
         stopSecurityScopedAccess: @escaping SecurityScopeStopper,
@@ -117,6 +158,7 @@ public struct ImportViewModelDependencies: Sendable {
     ) {
         self.process = process
         self.archive = archive
+        self.importReadyMetrics = importReadyMetrics
         self.scanStoredFiles = scanStoredFiles
         self.startSecurityScopedAccess = startSecurityScopedAccess
         self.stopSecurityScopedAccess = stopSecurityScopedAccess
@@ -130,6 +172,7 @@ public struct ImportViewModelDependencies: Sendable {
         ImportViewModelDependencies(
             process: process,
             archive: archive,
+            importReadyMetrics: importReadyMetrics,
             scanStoredFiles: scanStoredFiles,
             startSecurityScopedAccess: startSecurityScopedAccess,
             stopSecurityScopedAccess: stopSecurityScopedAccess,
@@ -152,6 +195,9 @@ public struct ImportViewModelDependencies: Sendable {
         archive: { processedImport, url in
             try await CloudKitImportArchiveCoordinator.archive(processedImport, originalFileURL: url)
         },
+        importReadyMetrics: { _ in
+            throw ImportReviewAcceptanceError.capabilityUnavailable
+        },
         scanStoredFiles: {
             try await CloudKitImportedDocumentStore().scan()
         },
@@ -170,6 +216,7 @@ public final class ImportViewModel {
     public private(set) var state: ImportWorkflowState = .idle
     public private(set) var storedFiles: [StoredImportedFile] = []
     public private(set) var storageWarning: String?
+    public private(set) var reviewFailure: ImportWorkflowFailure?
     public let providerCapability: ImportProviderCapability
     public let supportedFileExtensions: Set<String>
 
@@ -180,6 +227,8 @@ public final class ImportViewModel {
     @ObservationIgnored private var importStartedAt: TimeInterval?
     @ObservationIgnored private var lastProcessingStage = ImportProcessingStage.reading.rawValue
     @ObservationIgnored private var lastSelectedURL: URL?
+    @ObservationIgnored private var pendingProcessedImport: ProcessedImport?
+    @ObservationIgnored private var pendingSourceURL: URL?
 
     public var canRetry: Bool {
         state.failure != nil && lastSelectedURL != nil
@@ -200,7 +249,7 @@ public final class ImportViewModel {
     }
 
     public func beginSelection() {
-        guard !state.isProcessing else {
+        guard !state.isProcessing, state.reviewResult == nil else {
             return
         }
         state = .selecting
@@ -235,7 +284,7 @@ public final class ImportViewModel {
     }
 
     public func startImport(at url: URL) {
-        guard !state.isProcessing else {
+        guard !state.isProcessing, state.reviewResult == nil else {
             return
         }
         guard DocumentImportCapabilities.supportsOnIOS(fileURL: url) else {
@@ -288,8 +337,58 @@ public final class ImportViewModel {
 
     public func dismissResult() {
         if case .completed = state {
+            clearPendingReview()
             state = .idle
         }
+    }
+
+    public func acceptReview() {
+        guard case .reviewing(let presentation) = state else {
+            return
+        }
+        let readyObservations = presentation.readyObservations
+        guard !readyObservations.isEmpty else {
+            reviewFailure = ImportWorkflowFailure(
+                title: "No metrics are ready",
+                message: "Reject this import or review the validation results before continuing."
+            )
+            return
+        }
+        guard let processedImport = pendingProcessedImport,
+              let sourceURL = pendingSourceURL else {
+            reviewFailure = ImportWorkflowFailure(
+                title: "Import review expired",
+                message: "Upload the document again to recreate the pending review."
+            )
+            return
+        }
+
+        reviewFailure = nil
+        let operationID = UUID()
+        activeOperationID = operationID
+        state = .importing(presentation)
+        let pendingImport = PendingHealthImport(
+            documentDate: presentation.documentDate,
+            observations: readyObservations
+        )
+        importTask = Task { [weak self] in
+            await self?.performReviewAcceptance(
+                pendingImport,
+                processedImport: processedImport,
+                sourceURL: sourceURL,
+                presentation: presentation
+            )
+        }
+    }
+
+    public func rejectReview() {
+        guard case .reviewing = state else {
+            return
+        }
+        recordTerminalOutcome(.cancelled)
+        clearPendingReview()
+        lastSelectedURL = nil
+        state = .cancelled
     }
 
     public func refreshStoredFiles() async {
@@ -318,24 +417,22 @@ public final class ImportViewModel {
                 return
             }
 
-            try Task.checkCancellation()
-            let archived = try await dependencies.archive(processed, url)
-            try Task.checkCancellation()
             let presentation = try ImportResultPresentation(
-                processedImport: archived.processedImport,
-                archiveWarning: archived.archiveWarning
+                processedImport: processed,
+                sourceFileName: url.lastPathComponent
             )
             try Task.checkCancellation()
             guard activeOperationID == operationID else {
                 return
             }
 
-            state = .completed(presentation)
-            recordTerminalOutcome(.succeeded)
+            pendingProcessedImport = processed
+            pendingSourceURL = url
+            reviewFailure = nil
+            state = .reviewing(presentation)
             lastSelectedURL = nil
             activeOperationID = nil
             importTask = nil
-            await refreshStoredFiles()
         } catch let error as ImportDeadlineExceeded {
             guard activeOperationID == operationID else {
                 return
@@ -371,6 +468,55 @@ public final class ImportViewModel {
             activeOperationID = nil
             importTask = nil
         }
+    }
+
+    private func performReviewAcceptance(
+        _ pendingImport: PendingHealthImport,
+        processedImport: ProcessedImport,
+        sourceURL: URL,
+        presentation: ImportResultPresentation
+    ) async {
+        do {
+            try await dependencies.importReadyMetrics(pendingImport)
+            try Task.checkCancellation()
+
+            let archived = try await dependencies.archive(processedImport, sourceURL)
+            let completedPresentation = try ImportResultPresentation(
+                processedImport: archived.processedImport,
+                archiveWarning: archived.archiveWarning,
+                sourceFileName: sourceURL.lastPathComponent
+            )
+            try Task.checkCancellation()
+
+            state = .completed(completedPresentation)
+            recordTerminalOutcome(.succeeded)
+            clearPendingReview()
+            activeOperationID = nil
+            importTask = nil
+            await refreshStoredFiles()
+        } catch is CancellationError {
+            state = .reviewing(presentation)
+            reviewFailure = ImportWorkflowFailure(
+                title: "Apple Health import was cancelled",
+                message: "No completion was recorded. You can safely try again."
+            )
+            activeOperationID = nil
+            importTask = nil
+        } catch {
+            state = .reviewing(presentation)
+            reviewFailure = ImportWorkflowFailure(
+                title: "Apple Health import could not be completed",
+                message: error.localizedDescription
+            )
+            activeOperationID = nil
+            importTask = nil
+        }
+    }
+
+    private func clearPendingReview() {
+        pendingProcessedImport = nil
+        pendingSourceURL = nil
+        reviewFailure = nil
     }
 
     private func apply(

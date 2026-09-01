@@ -29,6 +29,12 @@ import Testing
     #expect(!result.content.contains("TOKEN_FILENAME"))
     #expect(!result.content.contains("TOKEN_AAAA"))
     #expect(!result.content.contains(originalFileName))
+    #expect(result.processingData.originalOCRData == "Height 178 cm")
+    #expect(result.processingData.modelInput.contains("TOKEN_"))
+    #expect(!result.processingData.modelInput.contains("178"))
+    #expect(result.processingData.modelResponse.contains("TOKEN_"))
+    #expect(result.processingData.untokenizedData == result.content)
+    #expect(!result.processingData.untokenizedData.contains("TOKEN_AAAA"))
 }
 
 @Test func modelFacingFileNameOmitsUnknownExtensions() {

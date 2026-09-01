@@ -111,6 +111,7 @@ public struct ImportResultPresentation: Hashable, Sendable {
     public let observations: [ImportObservationPresentation]
     public let warnings: [String]
     public let rawJSON: String
+    public let processingData: ProcessingDataRepresentations?
     private let archivedFileName: String?
 
     public var documentTitle: String {
@@ -123,6 +124,7 @@ public struct ImportResultPresentation: Hashable, Sendable {
         let stem = URL(fileURLWithPath: fileName).deletingPathExtension().lastPathComponent
         return stem
             .replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: " - ", with: " — ")
             .replacingOccurrences(of: "-", with: " ")
             .split(whereSeparator: \Character.isWhitespace)
             .map { $0.localizedCapitalized }
@@ -138,11 +140,19 @@ public struct ImportResultPresentation: Hashable, Sendable {
         observations.filter { $0.decision == .accepted && $0.appleHealthKey != nil }
     }
 
-    public init(processedImport: ProcessedImport, archiveWarning: String? = nil) throws {
+    public var readyObservations: [ImportObservationPresentation] {
+        observations.filter { $0.decision == .accepted }
+    }
+
+    public init(
+        processedImport: ProcessedImport,
+        archiveWarning: String? = nil,
+        sourceFileName: String? = nil
+    ) throws {
         try self.init(
             processedImport: processedImport,
             archiveWarning: archiveWarning,
-            archivedFileName: nil
+            archivedFileName: sourceFileName
         )
     }
 
@@ -230,6 +240,7 @@ public struct ImportResultPresentation: Hashable, Sendable {
         var seenWarnings = Set<String>()
         self.warnings = warnings.filter { seenWarnings.insert($0).inserted }
         self.rawJSON = processedImport.output
+        self.processingData = processedImport.processingData
         self.archivedFileName = archivedFileName
     }
 
