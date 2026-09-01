@@ -119,6 +119,7 @@ public actor CloudKitImportedDocumentStore {
 
     private enum Field {
         static let documentAsset = "documentAsset"
+        static let fileName = "fileName"
         static let documentType = "documentType"
         static let documentDate = "documentDate"
         static let uploadedAt = "uploadedAt"
@@ -127,6 +128,7 @@ public actor CloudKitImportedDocumentStore {
         static let originalRemovedAt = "originalRemovedAt"
 
         static let listingKeys = [
+            fileName,
             documentType,
             documentDate,
             uploadedAt,
@@ -199,6 +201,11 @@ public actor CloudKitImportedDocumentStore {
         )
         record[Field.documentAsset] = CKAsset(fileURL: stagedURL)
         let documentType = sourceURL.pathExtension.lowercased()
+        let fileName = Self.canonicalDisplayName(
+            sourceURL.lastPathComponent,
+            documentType: documentType
+        )
+        record.encryptedValues[Field.fileName] = fileName as NSString
         record.encryptedValues[Field.documentType] = documentType as NSString
         if let documentDate = processedImport.documentDate {
             record.encryptedValues[Field.documentDate] = documentDate as NSString
@@ -219,7 +226,7 @@ public actor CloudKitImportedDocumentStore {
         }
         return StoredImportedFile(
             id: id,
-            fileName: Self.privateDisplayName(documentType: documentType),
+            fileName: fileName,
             documentDate: processedImport.documentDate,
             uploadedAt: uploadedAt,
             storedFileName: id.uuidString,
@@ -253,7 +260,7 @@ public actor CloudKitImportedDocumentStore {
             files.append(
                 StoredImportedFile(
                     id: id,
-                    fileName: Self.privateDisplayName(documentType: documentType),
+                    fileName: Self.archivedDisplayName(record: record, documentType: documentType),
                     documentDate: record.encryptedValues[Field.documentDate] as? String,
                     uploadedAt: uploadedAt,
                     storedFileName: record.recordID.recordName,
@@ -285,9 +292,10 @@ public actor CloudKitImportedDocumentStore {
         }
 
         try fileManager.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
-        let destination = destinationDirectory.appendingPathComponent(
-            Self.privateDisplayName(documentType: documentType),
-            isDirectory: false
+        let displayName = Self.archivedDisplayName(record: record, documentType: documentType)
+        let destination = try Self.containedDestinationURL(
+            named: displayName,
+            in: destinationDirectory
         )
         guard !fileManager.fileExists(atPath: destination.path) else {
             throw CloudKitImportedDocumentStoreError.destinationExists(destination.path)
@@ -324,7 +332,7 @@ public actor CloudKitImportedDocumentStore {
 
         return StoredImportedFile(
             id: id,
-            fileName: Self.privateDisplayName(documentType: documentType),
+            fileName: Self.archivedDisplayName(record: record, documentType: documentType),
             documentDate: record.encryptedValues[Field.documentDate] as? String,
             uploadedAt: uploadedAt,
             storedFileName: record.recordID.recordName,
@@ -363,16 +371,54 @@ public actor CloudKitImportedDocumentStore {
         return root.appendingPathComponent("HealthDataImporter/CloudKitStaging", isDirectory: true)
     }
 
-    private static func sanitizedFileName(_ value: String) -> String {
+    private static func sanitizedFileName(_ value: String) -> String? {
         let invalid = CharacterSet(charactersIn: "/\\:").union(.controlCharacters)
         let scalars = value.unicodeScalars.map { invalid.contains($0) ? "_" : String($0) }
         let sanitized = scalars.joined().trimmingCharacters(in: .whitespacesAndNewlines)
-        return sanitized.isEmpty ? "document" : sanitized
+        guard !sanitized.isEmpty, sanitized != ".", sanitized != ".." else {
+            return nil
+        }
+        return sanitized
+    }
+
+    private static func archivedDisplayName(record: CKRecord, documentType: String) -> String {
+        canonicalDisplayName(
+            record.encryptedValues[Field.fileName] as? String ?? "",
+            documentType: documentType
+        )
+    }
+
+    private static func canonicalDisplayName(_ value: String, documentType: String) -> String {
+        guard let candidate = sanitizedFileName(value),
+              !isLegacyPrivateDisplayName(candidate, documentType: documentType) else {
+            return privateDisplayName(documentType: documentType)
+        }
+        return candidate
+    }
+
+    static func containedDestinationURL(named fileName: String, in directory: URL) throws -> URL {
+        let root = directory.standardizedFileURL
+        let destination = root
+            .appendingPathComponent(fileName, isDirectory: false)
+            .standardizedFileURL
+        guard destination.deletingLastPathComponent() == root else {
+            throw CloudKitImportedDocumentStoreError.invalidRecord(fileName)
+        }
+        return destination
+    }
+
+    private static func isLegacyPrivateDisplayName(_ value: String, documentType: String) -> Bool {
+        let normalized = value.lowercased()
+        return normalized.hasPrefix("token_filename")
+            || normalized == "health document"
+            || normalized == privateDisplayName(documentType: documentType).lowercased()
     }
 
     private static func privateDisplayName(documentType: String) -> String {
-        let safeType = sanitizedFileName(documentType.lowercased())
-        return safeType == "document" ? "Health document" : "Health document.\(safeType)"
+        guard let safeType = sanitizedFileName(documentType.lowercased()) else {
+            return "Health document"
+        }
+        return "Health document.\(safeType)"
     }
 }
 

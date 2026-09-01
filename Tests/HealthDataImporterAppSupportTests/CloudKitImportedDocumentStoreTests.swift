@@ -13,7 +13,7 @@ import CloudKit
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
 
-    let source = root.appendingPathComponent("report.pdf")
+    let source = root.appendingPathComponent("Geoffrey's Résumé 2026.pdf")
     let sourceData = Data("private document".utf8)
     try sourceData.write(to: source)
 
@@ -31,7 +31,7 @@ import CloudKit
         applyCompleteFileProtection: { url in probe.recordProtection(url) }
     )
     let processed = ProcessedImport(
-        output: #"{"patient":{"name":"Alex Sample"}}"#,
+        output: #"{"sourceSummary":{"fileName":"TOKEN_FILENAME"}}"#,
         documentDate: "2026-07-05"
     )
 
@@ -52,13 +52,13 @@ import CloudKit
     #expect(snapshot.recordType == "HealthDocument")
     #expect(snapshot.normalFieldKeys == ["documentAsset"])
     #expect(Set(snapshot.encryptedFieldKeys) == [
-        "contentSHA256", "documentDate", "documentType", "extractionJSON", "uploadedAt"
+        "contentSHA256", "documentDate", "documentType", "extractionJSON", "fileName", "uploadedAt"
     ])
-    #expect(snapshot.fileName == nil)
+    #expect(snapshot.fileName == "Geoffrey's Résumé 2026.pdf")
     #expect(snapshot.documentDate == "2026-07-05")
     #expect(snapshot.extractionJSON == processed.output)
     #expect(stored.id.uuidString == snapshot.recordName)
-    #expect(stored.fileName == "Health document.pdf")
+    #expect(stored.fileName == "Geoffrey's Résumé 2026.pdf")
     #expect(stored.processedOutput == processed.output)
 }
 
@@ -197,6 +197,7 @@ import CloudKit
         recordID: CKRecord.ID(recordName: id.uuidString)
     )
     record["documentAsset"] = CKAsset(fileURL: assetURL)
+    record.encryptedValues["fileName"] = "Geoffrey's Résumé 2026.pdf" as NSString
     record.encryptedValues["documentType"] = "pdf" as NSString
     record.encryptedValues["contentSHA256"] = sha256(assetData) as NSString
     let probe = SecurityScopeProbe()
@@ -216,7 +217,7 @@ import CloudKit
         to: root.appendingPathComponent("preview", isDirectory: true)
     )
 
-    #expect(retrieved.lastPathComponent == "Health document.pdf")
+    #expect(retrieved.lastPathComponent == "Geoffrey's Résumé 2026.pdf")
     #expect(try Data(contentsOf: retrieved) == assetData)
     #expect(probe.protectedPaths == [retrieved.path])
 }
@@ -290,6 +291,104 @@ import CloudKit
     #expect(listing.files.allSatisfy { $0.processedOutput == #"{"validation":{"summary":{}}}"# })
     #expect(listing.issues.count == 1)
     #expect(listing.issues.first?.message.contains("missing required metadata") == true)
+}
+
+@Test func cloudKitScanPreservesDuplicateCanonicalNamesAndFallsBackForLegacyMetadata() async throws {
+    let canonicalName = "Annual check – José.pdf"
+    let canonicalOne = cloudKitListingRecord(
+        id: UUID(),
+        fileName: canonicalName,
+        documentType: "pdf",
+        documentDate: nil,
+        uploadedAt: Date(timeIntervalSince1970: 4)
+    )
+    let canonicalTwo = cloudKitListingRecord(
+        id: UUID(),
+        fileName: canonicalName,
+        documentType: "pdf",
+        documentDate: nil,
+        uploadedAt: Date(timeIntervalSince1970: 3)
+    )
+    let tokenized = cloudKitListingRecord(
+        id: UUID(),
+        fileName: "TOKEN_FILENAME_AAAA",
+        documentType: "html",
+        documentDate: nil,
+        uploadedAt: Date(timeIntervalSince1970: 2)
+    )
+    let generic = cloudKitListingRecord(
+        id: UUID(),
+        fileName: "Health document.pdf",
+        documentType: "pdf",
+        documentDate: nil,
+        uploadedAt: Date(timeIntervalSince1970: 1)
+    )
+    let emptyLegacy = cloudKitListingRecord(
+        id: UUID(),
+        fileName: "",
+        documentType: "",
+        documentDate: nil,
+        uploadedAt: Date(timeIntervalSince1970: 0)
+    )
+    let store = cloudKitTestStore(
+        database: RecordingCloudKitDocumentDatabase(
+            recordsToReturn: [emptyLegacy, generic, tokenized, canonicalTwo, canonicalOne]
+        )
+    )
+
+    let firstListing = try await store.scan()
+    let secondListing = try await store.scan()
+
+    #expect(firstListing.files.map(\.fileName) == [
+        canonicalName,
+        canonicalName,
+        "Health document.html",
+        "Health document.pdf",
+        "Health document"
+    ])
+    #expect(secondListing.files.map(\.fileName) == firstListing.files.map(\.fileName))
+}
+
+@Test func cloudKitDestinationContainmentRejectsTraversalBeforeFileAccess() throws {
+    let destinationDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+
+    #expect(throws: CloudKitImportedDocumentStoreError.self) {
+        try CloudKitImportedDocumentStore.containedDestinationURL(
+            named: "../outside.pdf",
+            in: destinationDirectory
+        )
+    }
+}
+
+@Test func cloudKitRetrievalSanitizesUntrustedArchivedLeafNamesAndKeepsContainment() async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let assetURL = root.appendingPathComponent("cloud-asset")
+    let assetData = Data("private document".utf8)
+    try assetData.write(to: assetURL)
+    let id = UUID()
+    let record = CKRecord(
+        recordType: CloudKitImportedDocumentStore.recordType,
+        recordID: CKRecord.ID(recordName: id.uuidString)
+    )
+    record["documentAsset"] = CKAsset(fileURL: assetURL)
+    record.encryptedValues["fileName"] = "../../Patient:\nReport.pdf" as NSString
+    record.encryptedValues["documentType"] = "pdf" as NSString
+    record.encryptedValues["contentSHA256"] = sha256(assetData) as NSString
+    let destinationDirectory = root.appendingPathComponent("preview", isDirectory: true)
+    let store = cloudKitTestStore(
+        database: RecordingCloudKitDocumentDatabase(recordToFetch: record)
+    )
+
+    let retrieved = try await store.retrieve(id: id, to: destinationDirectory)
+
+    #expect(retrieved.deletingLastPathComponent().standardizedFileURL == destinationDirectory.standardizedFileURL)
+    #expect(retrieved.lastPathComponent == ".._.._Patient__Report.pdf")
+    #expect(try Data(contentsOf: retrieved) == assetData)
 }
 
 @Test func cloudKitDeleteUsesThePrivateRecordIdentifier() async throws {
@@ -476,7 +575,7 @@ import CloudKit
         store: store
     )
 
-    #expect(result.storedFile?.fileName == "Health document.pdf")
+    #expect(result.storedFile?.fileName == "original.pdf")
     #expect(result.archiveWarning == nil)
 }
 
@@ -755,6 +854,7 @@ private func sha256(_ data: Data) -> String {
 
 private func cloudKitListingRecord(
     id: UUID,
+    fileName: String? = nil,
     documentType: String,
     documentDate: String?,
     uploadedAt: Date
@@ -763,6 +863,9 @@ private func cloudKitListingRecord(
         recordType: CloudKitImportedDocumentStore.recordType,
         recordID: CKRecord.ID(recordName: id.uuidString)
     )
+    if let fileName {
+        record.encryptedValues["fileName"] = fileName as NSString
+    }
     record.encryptedValues["documentType"] = documentType as NSString
     record.encryptedValues["uploadedAt"] = uploadedAt as NSDate
     record.encryptedValues["contentSHA256"] = String(repeating: "a", count: 64) as NSString

@@ -192,9 +192,13 @@ Apple Health data, because this app does not write to Apple Health yet.
 
 On iOS, successful imports are stored in the signed-in user's private CloudKit
 database, not in the app developer's account and not as visible files in iCloud
-Drive. The original document is a CloudKit asset, but its original filename is
-not retained. Extracted JSON, document date, upload date, document type, and
-content digest use CloudKit encrypted fields. Local staging and retrieved preview copies use complete iOS
+Drive. The original document is a CloudKit asset. Its safe original filename is
+retained in an encrypted CloudKit field so the app can identify and restore the
+document for its owner; it is never taken from model output. Legacy records that
+do not contain a trustworthy filename use `Health document.<ext>` without
+renaming or discarding their archived asset. Extracted JSON, document date,
+upload date, document type, and content digest also use CloudKit encrypted
+fields. Local staging and retrieved preview copies use complete iOS
 Data Protection and are removed when they are no longer needed. The app never
 falls back to a public or shared CloudKit database. Advanced Data Protection,
 when enabled by the user for their Apple Account, provides Apple's strongest
@@ -202,9 +206,9 @@ iCloud protection; the app cannot enable that account setting itself.
 
 The iOS CloudKit production environment must contain a `HealthDocument` record
 type with one Asset field named `documentAsset` and the encrypted fields
-`documentType`, `documentDate`, `uploadedAt`, `contentSHA256`, `extractionJSON`,
-and `originalRemovedAt`. Promote that schema to production before distributing a
-TestFlight build that uses this storage path.
+`fileName`, `documentType`, `documentDate`, `uploadedAt`, `contentSHA256`,
+`extractionJSON`, and `originalRemovedAt`. Promote that schema to production
+before distributing a TestFlight build that uses this storage path.
 
 PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
 
@@ -241,7 +245,7 @@ Sample PDF inputs live in `Samples/`.
 
 ## Tokenization and privacy
 
-Before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is replaced first with a neutral display name such as `Health document.pdf`; the model never receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called.
+Before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is retained only as private archive metadata. A separate model-facing copy is replaced first with a neutral display name such as `Health document.pdf`; neither OpenRouter nor Apple Foundation Models receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called.
 
 - The privacy-safe display filename is replaced with `TOKEN_FILENAME`. Detokenization restores only that neutral name, never the original filename.
 - Email addresses are replaced with `TOKEN_EMAIL_ADDRESS`, then `TOKEN_EMAIL_ADDRESS_AAAA`, and so on.
