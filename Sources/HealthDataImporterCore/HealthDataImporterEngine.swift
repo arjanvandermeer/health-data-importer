@@ -124,7 +124,8 @@ struct HealthDataImportPipeline {
             output: try formatResult(validated),
             documentDate: extractedDocumentDate(from: result) ?? locallyInferredDate,
             inputValidation: inputValidation,
-            promptSource: extraction.promptSource
+            promptSource: extraction.promptSource,
+            processingData: extraction.processingData
         )
     }
 
@@ -148,6 +149,43 @@ struct HealthDataImportPipeline {
 struct ModelExtractionResult: Sendable, Equatable {
     let content: String
     let promptSource: PromptSource
+    let processingData: ProcessingDataRepresentations
+
+    init(
+        content: String,
+        promptSource: PromptSource,
+        processingData: ProcessingDataRepresentations = .empty
+    ) {
+        self.content = content
+        self.promptSource = promptSource
+        self.processingData = processingData
+    }
+}
+
+public struct ProcessingDataRepresentations: Sendable, Equatable, Hashable {
+    public let originalOCRData: String
+    public let modelInput: String
+    public let modelResponse: String
+    public let untokenizedData: String
+
+    public init(
+        originalOCRData: String,
+        modelInput: String,
+        modelResponse: String,
+        untokenizedData: String
+    ) {
+        self.originalOCRData = originalOCRData
+        self.modelInput = modelInput
+        self.modelResponse = modelResponse
+        self.untokenizedData = untokenizedData
+    }
+
+    static let empty = ProcessingDataRepresentations(
+        originalOCRData: "",
+        modelInput: "",
+        modelResponse: "",
+        untokenizedData: ""
+    )
 }
 
 public struct ProcessedImport: Sendable {
@@ -155,17 +193,20 @@ public struct ProcessedImport: Sendable {
     public let documentDate: String?
     public let inputValidation: PromptInjectionValidationOutcome
     public let promptSource: PromptSource?
+    public let processingData: ProcessingDataRepresentations?
 
     public init(
         output: String,
         documentDate: String?,
         inputValidation: PromptInjectionValidationOutcome = .allowed,
-        promptSource: PromptSource? = nil
+        promptSource: PromptSource? = nil,
+        processingData: ProcessingDataRepresentations? = nil
     ) {
         self.output = output
         self.documentDate = documentDate
         self.inputValidation = inputValidation
         self.promptSource = promptSource
+        self.processingData = processingData
     }
 }
 

@@ -3,6 +3,11 @@ enum ModelResponseNormalization: Sendable {
     case openRouter
 }
 
+struct ModelProviderExchange: Sendable, Equatable {
+    let modelInput: String
+    let rawResponse: String
+}
+
 protocol HealthDataModelProvider: Sendable {
     var responseNormalization: ModelResponseNormalization { get }
 
@@ -11,10 +16,31 @@ protocol HealthDataModelProvider: Sendable {
         configuration: LLMConfiguration,
         prompt: ResolvedPrompt
     ) async throws -> String
+
+    func extractAppleHealthDataExchange(
+        from document: ImportedDocument,
+        configuration: LLMConfiguration,
+        prompt: ResolvedPrompt
+    ) async throws -> ModelProviderExchange
 }
 
 extension HealthDataModelProvider {
     var responseNormalization: ModelResponseNormalization { .standard }
+
+    func extractAppleHealthDataExchange(
+        from document: ImportedDocument,
+        configuration: LLMConfiguration,
+        prompt: ResolvedPrompt
+    ) async throws -> ModelProviderExchange {
+        ModelProviderExchange(
+            modelInput: Prompt.userMessage(for: document),
+            rawResponse: try await extractAppleHealthData(
+                from: document,
+                configuration: configuration,
+                prompt: prompt
+            )
+        )
+    }
 }
 
 struct ModelProviderFactory: Sendable {

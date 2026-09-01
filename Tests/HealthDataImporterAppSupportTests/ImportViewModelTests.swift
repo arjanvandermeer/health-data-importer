@@ -4,12 +4,13 @@ import Testing
 import HealthDataImporterCore
 
 @MainActor
-@Test func viewModelCompletesWithStructuredResultAndRefreshesStoredFiles() async {
+@Test func viewModelPausesForReviewThenImportsOnlyReadyMetricsAndArchives() async {
     let processCalls = LockedCounter()
     let archiveCalls = LockedCounter()
     let scanCalls = LockedCounter()
     let starts = LockedCounter()
     let stops = LockedCounter()
+    let submittedImports = LockedPendingHealthImports()
     let storedFile = StoredImportedFile(
         id: UUID(),
         fileName: "report.pdf",
@@ -30,6 +31,7 @@ import HealthDataImporterCore
             archiveCalls.increment()
             return ArchivedImportResult(processedImport: processed, storedFile: storedFile, archiveWarning: nil)
         },
+        importReadyMetrics: { submittedImports.append($0) },
         scanStoredFiles: {
             scanCalls.increment()
             return ImportedFileListing(files: [storedFile], issues: [])
@@ -46,17 +48,33 @@ import HealthDataImporterCore
     viewModel.handleFileSelection(.success([URL(fileURLWithPath: "/tmp/report.pdf")]))
     await viewModel.waitForCurrentImport()
 
-    guard case .completed(let result) = viewModel.state else {
-        Issue.record("Expected completed state, got \(viewModel.state)")
+    guard case .reviewing(let result) = viewModel.state else {
+        Issue.record("Expected reviewing state, got \(viewModel.state)")
         return
     }
     #expect(result.summary.accepted == 1)
-    #expect(viewModel.storedFiles == [storedFile])
+    #expect(result.processingData?.originalOCRData == "Height 178 cm")
+    #expect(viewModel.storedFiles.isEmpty)
     #expect(processCalls.value == 1)
-    #expect(archiveCalls.value == 1)
-    #expect(scanCalls.value == 1)
+    #expect(archiveCalls.value == 0)
+    #expect(scanCalls.value == 0)
     #expect(starts.value == 1)
     #expect(stops.value == 1)
+
+    viewModel.acceptReview()
+    await viewModel.waitForCurrentImport()
+
+    guard case .completed(let completed) = viewModel.state else {
+        Issue.record("Expected completed state, got \(viewModel.state)")
+        return
+    }
+    #expect(completed.summary.accepted == 1)
+    #expect(submittedImports.values.count == 1)
+    #expect(submittedImports.values[0].observations.map(\.decision) == [.accepted])
+    #expect(submittedImports.values[0].observations.map(\.sourceText) == ["Height 178 cm Self-reported"])
+    #expect(viewModel.storedFiles == [storedFile])
+    #expect(archiveCalls.value == 1)
+    #expect(scanCalls.value == 1)
 
     viewModel.dismissResult()
     #expect(viewModel.state == .idle)
@@ -107,7 +125,7 @@ import HealthDataImporterCore
 
     viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
     await viewModel.waitForCurrentImport()
-    #expect(viewModel.state.completedResult != nil)
+    #expect(viewModel.state.reviewResult != nil)
     #expect(attempts.value == 2)
 }
 
@@ -130,7 +148,7 @@ import HealthDataImporterCore
     viewModel.retryImport()
     await viewModel.waitForCurrentImport()
 
-    #expect(viewModel.state.completedResult != nil)
+    #expect(viewModel.state.reviewResult != nil)
     #expect(attempts.value == 2)
     #expect(!viewModel.canRetry)
 }
@@ -297,6 +315,10 @@ import HealthDataImporterCore
     #expect(!ImportWorkflowState.idle.isProcessing)
     #expect(ImportWorkflowState.idle.progressTitle == nil)
     #expect(ImportWorkflowState.completed(completed).completedResult == completed)
+    #expect(ImportWorkflowState.reviewing(completed).reviewResult == completed)
+    #expect(ImportWorkflowState.importing(completed).reviewResult == completed)
+    #expect(ImportWorkflowState.importing(completed).isImportingReviewedMetrics)
+    #expect(!ImportWorkflowState.reviewing(completed).isImportingReviewedMetrics)
     #expect(ImportWorkflowState.idle.completedResult == nil)
     #expect(ImportWorkflowState.failed(failure).failure == failure)
     #expect(ImportWorkflowState.idle.failure == nil)
@@ -388,7 +410,7 @@ import HealthDataImporterCore
     viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.html"))
     await viewModel.waitForCurrentImport()
 
-    #expect(viewModel.state.completedResult != nil)
+    #expect(viewModel.state.reviewResult != nil)
     #expect(starts.value == 1)
     #expect(stops.value == 0)
 }
@@ -461,14 +483,126 @@ import HealthDataImporterCore
     viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
     await viewModel.waitForCurrentImport()
 
-    #expect(archiveCalls.value == 1)
+    #expect(archiveCalls.value == 0)
     #expect(viewModel.state.failure?.title == "Import could not be completed")
     #expect(viewModel.state.failure?.message.contains("display") == true)
+}
+
+@MainActor
+@Test func rejectingReviewDiscardsPendingStateWithoutImportingOrArchiving() async {
+    let archiveCalls = LockedCounter()
+    let importCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        archiveCalls: archiveCalls,
+        importReadyMetrics: { _ in importCalls.increment() }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.state.reviewResult != nil)
+
+    viewModel.rejectReview()
+
+    #expect(viewModel.state == .cancelled)
+    #expect(importCalls.value == 0)
+    #expect(archiveCalls.value == 0)
+    viewModel.acceptReview()
+    viewModel.rejectReview()
+    #expect(importCalls.value == 0)
+}
+
+@MainActor
+@Test func failedReadyMetricImportPreservesReviewForSafeRetry() async {
+    let archiveCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        archiveCalls: archiveCalls,
+        importReadyMetrics: { _ in throw AppSupportTestError.processingFailed }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    viewModel.acceptReview()
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult != nil)
+    #expect(viewModel.reviewFailure?.title == "Apple Health import could not be completed")
+    #expect(viewModel.reviewFailure?.message == "The test processor failed.")
+    #expect(archiveCalls.value == 0)
+}
+
+@MainActor
+@Test func cancelledReadyMetricImportPreservesReviewForSafeRetry() async {
+    let archiveCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        archiveCalls: archiveCalls,
+        importReadyMetrics: { _ in throw CancellationError() }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    viewModel.acceptReview()
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult != nil)
+    #expect(viewModel.reviewFailure?.title == "Apple Health import was cancelled")
+    #expect(viewModel.reviewFailure?.message == "No completion was recorded. You can safely try again.")
+    #expect(archiveCalls.value == 0)
+}
+
+@MainActor
+@Test func defaultReadyMetricImporterFailsTruthfullyAndPreservesReview() async {
+    let archiveCalls = LockedCounter()
+    let dependencies = ImportViewModelDependencies(
+        process: { _, _, _ in makeValidatedImport() },
+        archive: { processed, _ in
+            archiveCalls.increment()
+            return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
+        },
+        scanStoredFiles: { ImportedFileListing(files: [], issues: []) },
+        startSecurityScopedAccess: { _ in true },
+        stopSecurityScopedAccess: { _ in }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    viewModel.acceptReview()
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult != nil)
+    #expect(viewModel.reviewFailure?.title == "Apple Health import could not be completed")
+    #expect(viewModel.reviewFailure?.message ==
+        "Apple Health import is not available yet. Your reviewed results are still here.")
+    #expect(ImportReviewAcceptanceError.capabilityUnavailable.localizedDescription ==
+        "Apple Health import is not available yet. Your reviewed results are still here.")
+    #expect(archiveCalls.value == 0)
+}
+
+@MainActor
+@Test func reviewWithNoReadyMetricsCannotSubmit() async {
+    let importCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { _, _, _ in try makeReviewImport(decisions: [.rejected, .unsupported]) },
+        importReadyMetrics: { _ in importCalls.increment() }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    viewModel.acceptReview()
+
+    #expect(importCalls.value == 0)
+    #expect(viewModel.reviewFailure?.title == "No metrics are ready")
+    #expect(viewModel.state.reviewResult?.readyObservations.isEmpty == true)
 }
 
 private func makeDependencies(
     process: @escaping ImportViewModelDependencies.Processor = { _, _, _ in makeValidatedImport() },
     archiveCalls: LockedCounter = LockedCounter(),
+    importReadyMetrics: @escaping ImportViewModelDependencies.ReadyMetricImporter = { _ in },
     startCalls: LockedCounter = LockedCounter(),
     stopCalls: LockedCounter = LockedCounter(),
     importTimeout: Duration = .seconds(300),
@@ -485,6 +619,7 @@ private func makeDependencies(
             archiveCalls.increment()
             return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
         },
+        importReadyMetrics: importReadyMetrics,
         scanStoredFiles: scanner,
         startSecurityScopedAccess: { _ in
             startCalls.increment()

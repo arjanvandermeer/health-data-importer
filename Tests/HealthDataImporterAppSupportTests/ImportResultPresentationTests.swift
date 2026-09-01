@@ -24,9 +24,38 @@ import HealthDataImporterCore
     #expect(result.observations(for: .unsupported).map(\.name) == ["Novel score"])
     #expect(result.observations[0].appleHealthKey == "HKQuantityTypeIdentifier.height")
     #expect(result.observations[0].sourceText == "Height 178 cm Self-reported")
+    #expect(result.readyObservations.map(\.name) == ["Height"])
+    #expect(result.processingData == ProcessingDataRepresentations(
+        originalOCRData: "Height 178 cm",
+        modelInput: "Height TOKEN_AAAA cm",
+        modelResponse: #"{"observations":[{"value":"TOKEN_AAAA","unit":"cm"}]}"#,
+        untokenizedData: #"{"observations":[{"value":"178","unit":"cm"}]}"#
+    ))
     #expect(result.warnings.contains("The source document was truncated before extraction."))
     #expect(result.warnings.contains("No active-user date of birth source is available."))
     #expect(result.warnings.contains("The original could not be archived."))
+}
+
+@Test func reviewClassificationsCoverMixedAndSingleOutcomeSetsExactlyOnce() throws {
+    let scenarios: [[ImportObservationDecision]] = [
+        [.accepted, .rejected, .unsupported],
+        [.accepted, .accepted],
+        [.rejected, .rejected],
+        [.unsupported, .unsupported],
+        []
+    ]
+
+    for decisions in scenarios {
+        let result = try ImportResultPresentation(processedImport: makeReviewImport(decisions: decisions))
+        let grouped = ImportObservationDecision.allCases.flatMap { result.observations(for: $0) }
+
+        #expect(grouped.count == decisions.count)
+        #expect(Set(grouped.map(\.id)).count == decisions.count)
+        #expect(result.summary.total == decisions.count)
+        #expect(result.summary.accepted == decisions.filter { $0 == .accepted }.count)
+        #expect(result.summary.rejected == decisions.filter { $0 == .rejected }.count)
+        #expect(result.summary.unsupported == decisions.filter { $0 == .unsupported }.count)
+    }
 }
 
 @Test func documentSummaryUsesArchivedMetadataAndOnlyAcceptedHealthValues() throws {
@@ -45,6 +74,15 @@ import HealthDataImporterCore
     #expect(result.clinicianName == "Dr. Demo Clinician")
     #expect(result.observationsForHealthSummary.map(\.name) == ["Height"])
     #expect(result.observationsForHealthSummary.allSatisfy { $0.decision == .accepted })
+}
+
+@Test func pendingReviewTitlePreservesReadableDateSeparator() throws {
+    let result = try ImportResultPresentation(
+        processedImport: makeValidatedImport(),
+        sourceFileName: "Health Check - June 2025.pdf"
+    )
+
+    #expect(result.documentTitle == "Health Check — June 2025")
 }
 
 @Test func archivedDocumentWithoutValidatedOutputHasNoSummaryPresentation() {

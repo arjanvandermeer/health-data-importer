@@ -1,15 +1,23 @@
 import Foundation
-
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
-
 struct AppleFoundationModelProvider: HealthDataModelProvider {
-    func extractAppleHealthData(
-        from document: ImportedDocument,
+    func extractAppleHealthData(from document: ImportedDocument,
         configuration: LLMConfiguration,
         prompt: ResolvedPrompt
     ) async throws -> String {
+        try await extractAppleHealthDataExchange(
+            from: document,
+            configuration: configuration,
+            prompt: prompt
+        ).rawResponse
+    }
+    func extractAppleHealthDataExchange(
+        from document: ImportedDocument,
+        configuration: LLMConfiguration,
+        prompt: ResolvedPrompt
+    ) async throws -> ModelProviderExchange {
 #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) {
             let model = SystemLanguageModel.default
@@ -19,7 +27,6 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
                 instructions: prompt.content,
                 model: model
             )
-
             let session = LanguageModelSession(
                 model: model,
                 instructions: prompt.content
@@ -53,20 +60,20 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
             } catch {
                 throw LLMClientError.appleFoundationGenerationFailed(error.localizedDescription)
             }
-
             var extraction = pipelineOutput.metadata
             extraction.observations = pipelineOutput.reconciliation.observations
             let sanitized = AppleFoundationExtractionPostprocessor.sanitize(
                 extraction,
                 document: preparedRequest.document
             )
-
-            return try AppleFoundationJSONEncoder.encode(
-                sanitized,
-                diagnostics: pipelineOutput.reconciliation.diagnostics
+            return ModelProviderExchange(
+                modelInput: preparedRequest.userPrompt,
+                rawResponse: try AppleFoundationJSONEncoder.encode(
+                    sanitized,
+                    diagnostics: pipelineOutput.reconciliation.diagnostics
+                )
             )
         }
-
         throw LLMClientError.appleFoundationModelsUnavailable(
             "FoundationModels requires iOS 26, macOS 26, or visionOS 26 at runtime."
         )
@@ -76,7 +83,6 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
         )
 #endif
     }
-
 #if canImport(FoundationModels)
     @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
     static func deterministicGenerationOptions() -> GenerationOptions {
