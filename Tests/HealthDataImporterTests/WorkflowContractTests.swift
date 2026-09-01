@@ -354,7 +354,7 @@ import Testing
     #expect(Set(contentTypes) == ["com.adobe.pdf", "public.html"])
     #expect(infoPlist["LSSupportsOpeningDocumentsInPlace"] as? Bool == true)
     #expect(home.contains(".onOpenURL { url in"))
-    #expect(home.contains("viewModel.startImport(at: url)"))
+    #expect(home.contains("viewModel.handleExternalDocument(url)"))
     #expect(home.contains("SentryImportTelemetry.recordAction(\"external_document_opened\")"))
 }
 

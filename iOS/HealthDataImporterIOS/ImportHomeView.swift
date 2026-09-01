@@ -73,7 +73,7 @@ struct ImportHomeView: View {
         }
         .onOpenURL { url in
             SentryImportTelemetry.recordAction("external_document_opened")
-            viewModel.startImport(at: url)
+            viewModel.handleExternalDocument(url)
         }
         .sentryTrace("Import Home", waitForFullDisplay: true)
     }

@@ -104,6 +104,24 @@ import HealthDataImporterCore
 }
 
 @MainActor
+@Test func externallyOpenedDocumentBalancesSecurityScopedAccess() async {
+    let starts = LockedCounter()
+    let stops = LockedCounter()
+    let dependencies = makeDependencies(
+        startCalls: starts,
+        stopCalls: stops
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.handleExternalDocument(URL(fileURLWithPath: "/tmp/shared-report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult != nil)
+    #expect(starts.value == 1)
+    #expect(stops.value == 1)
+}
+
+@MainActor
 @Test func failedImportCanBeDismissedBeforeStartingAnotherImport() async {
     let attempts = LockedCounter()
     let dependencies = makeDependencies(process: { _, _, _ in
