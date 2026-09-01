@@ -20,6 +20,23 @@ export function shouldReopenIssue({ now, staleDays, activity }) {
   return !activity.hasPullRequest && now - activity.latestActivity > threshold;
 }
 
+export function isHumanActionRequired(labels) {
+  return labels.some((label) => {
+    const name = typeof label === "string" ? label : label?.name;
+    return /^(human[ -]?action[ -]?required)$/i.test(name ?? "");
+  });
+}
+
+export function humanActionRequiredLabels(labels) {
+  const names = labels
+    .map((label) => typeof label === "string" ? label : label?.name)
+    .filter((label) => label && !/^(in[ -]?progress|doing)$/i.test(label));
+  if (!isHumanActionRequired(names)) {
+    names.push("human action required");
+  }
+  return names;
+}
+
 export function isMeaningfulComment(comment) {
   const login = comment.user?.login ?? "";
   const body = comment.body ?? "";

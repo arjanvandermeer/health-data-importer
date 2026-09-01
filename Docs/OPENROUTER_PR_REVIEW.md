@@ -3,10 +3,13 @@
 The `OpenRouter PR review` GitHub Actions workflow reviews every new or updated
 pull request head without requiring a locally running Codex agent. GitHub runs
 the repository quality gate, sends review evidence to a configured OpenRouter
-chat-completions endpoint, and produces one of three outcomes:
+chat-completions endpoint, and produces one of four outcomes:
 
 - `APPROVE` when the code, issue checklist, prior findings, and checks are clear.
 - `REQUEST_CHANGES` for evidence-based code, acceptance-criterion, or policy blockers.
+- `HUMAN_ACTION_REQUIRED` when a trustworthy decision depends on visual,
+  physical-device, product-quality, or other human judgment unavailable in the
+  repository evidence. This is a neutral comment, not an approval or rejection.
 - `REVIEW_BLOCKED` when checks, review evidence, configuration, or the provider prevent a trustworthy review. This is a neutral comment, not a formal code-review decision.
 
 The workflow never merges a pull request and never writes to its branch. A
@@ -27,7 +30,9 @@ maintainer or separate merge automation remains responsible for merging.
    - `OPENROUTER_GITHUBPR_APIKEY_NOFILTERING`: a dedicated key used only by
      the automated PR-review model call, whose code diffs can legitimately
      contain prompt-injection test strings.
-4. Optionally add these Actions repository variables:
+4. Create the issue label `human action required` with a description that tells
+   maintainers automated work is paused pending their decision.
+5. Optionally add these Actions repository variables:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -70,6 +75,8 @@ repository file, workflow variable, pull request, issue, or Actions log.
   retried every 15 minutes, but a maintainer can retry it with manual dispatch.
 - A daily scheduler examines in-progress issues. Work with no meaningful
   activity for more than seven days and no related PR is returned to open.
+  Issues labeled `human action required` are excluded from both automated
+  pickup and stale reopening.
 
 The deterministic layer separates evidence into review-infrastructure,
 traceability-policy, acceptance-criterion, prior-finding, and code categories.
@@ -77,6 +84,14 @@ Failed or timed-out checks and incomplete diffs produce `REVIEW_BLOCKED`. A
 missing linked issue produces a policy-only `REQUEST_CHANGES`. Model findings
 must cite an exact changed file and line. The head SHA is fetched again before
 submission so a review cannot be attached to newer, unseen code.
+
+The linked issue is moved from `in progress` to `human action required` when
+the model returns `HUMAN_ACTION_REQUIRED` or when the PR receives three
+consecutive automated `REQUEST_CHANGES` decisions. Neutral `REVIEW_BLOCKED`
+outcomes do not count as failures, while an automated approval resets the
+failure count. The issue comment records the exact action a maintainer must
+take. Coding agents must not claim that issue until a maintainer clears the
+status.
 
 ## Security and privacy
 
@@ -118,8 +133,9 @@ commit creates a new head SHA and therefore a new review.
 
 The review body records the exact SHA, outcome, routed model when available,
 preflight result, acceptance-criterion evidence, prior-finding resolutions, and
-categorized blockers. Linked issues receive a comment only for formal
-`APPROVE` or `REQUEST_CHANGES` decisions; they stay open until the PR is merged.
+categorized blockers. Linked issues receive a comment for `APPROVE`,
+`REQUEST_CHANGES`, and `HUMAN_ACTION_REQUIRED` outcomes; they stay open until
+the PR is merged.
 
 If no review appears, check that the workflow exists on the default branch, the
 secret is present, Actions approvals are enabled, and the workflow run has not
