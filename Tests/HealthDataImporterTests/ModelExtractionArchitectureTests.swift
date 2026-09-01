@@ -43,6 +43,30 @@ import Testing
     #expect(document.modelFacingFileName == "Health document")
 }
 
+@Test func appleFoundationPipelineAlsoWithholdsTheCanonicalArchivedFileName() async throws {
+    let capture = PipelineProviderCapture()
+    let pipeline = ExtractionPipeline(
+        providerFactory: ModelProviderFactory(providerOverride: PipelineEchoProvider(capture: capture))
+    )
+    let canonicalFileName = "José's private cardiology report.pdf"
+
+    let result = try await pipeline.extract(
+        from: testModelDocument(fileName: canonicalFileName, text: "Height 178 cm"),
+        configuration: LLMConfiguration(
+            provider: .appleFoundation,
+            apiKey: "",
+            model: "apple-foundation",
+            apiKeySource: "test"
+        )
+    )
+    let captured = await capture.snapshot()
+
+    #expect(captured.fileName == "TOKEN_FILENAME")
+    #expect(!captured.text.contains(canonicalFileName))
+    #expect(!result.content.contains(canonicalFileName))
+    #expect(result.content.contains("Health document.pdf"))
+}
+
 @Test func providerFactoryPreservesAnExplicitOverride() {
     let override = StaticModelProvider(content: #"{"observations":[]}"#)
     let factory = ModelProviderFactory(providerOverride: override)
