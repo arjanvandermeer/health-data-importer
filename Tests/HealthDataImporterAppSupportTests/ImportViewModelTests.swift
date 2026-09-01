@@ -122,6 +122,95 @@ import HealthDataImporterCore
 }
 
 @MainActor
+@Test func externallyOpenedDocumentCancelsAndReplacesActiveProcessing() async {
+    let processCalls = LockedCounter()
+    let starts = LockedCounter()
+    let stops = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { url, _, progress in
+            processCalls.increment()
+            if url.lastPathComponent == "first.pdf" {
+                await progress(.extracting)
+                try await Task.sleep(for: .seconds(30))
+            }
+            return makeValidatedImport()
+        },
+        startCalls: starts,
+        stopCalls: stops
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/first.pdf"))
+    await waitUntil { viewModel.state == .extracting(fileName: "first.pdf") }
+
+    viewModel.handleExternalDocument(URL(fileURLWithPath: "/tmp/shared-report.pdf"))
+    await viewModel.waitForCurrentImport()
+    await waitUntil { stops.value == 2 }
+
+    #expect(viewModel.state.reviewResult?.documentTitle == "Shared Report")
+    #expect(processCalls.value == 2)
+    #expect(starts.value == 2)
+    #expect(stops.value == 2)
+}
+
+@MainActor
+@Test func externallyOpenedDocumentDiscardsPendingReviewAndStartsNewImport() async {
+    let processCalls = LockedCounter()
+    let dependencies = makeDependencies(process: { _, _, _ in
+        processCalls.increment()
+        return makeValidatedImport()
+    })
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/first.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.state.reviewResult?.documentTitle == "First")
+
+    viewModel.handleExternalDocument(URL(fileURLWithPath: "/tmp/shared-report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult?.documentTitle == "Shared Report")
+    #expect(processCalls.value == 2)
+}
+
+@MainActor
+@Test func externalDocumentWaitsForAcceptedHealthImportThenStartsAutomatically() async {
+    let acceptanceStarted = AsyncSignal()
+    let finishAcceptance = AsyncSignal()
+    let processCalls = LockedCounter()
+    let archiveCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { _, _, _ in
+            processCalls.increment()
+            return makeValidatedImport()
+        },
+        archiveCalls: archiveCalls,
+        importReadyMetrics: { _ in
+            await acceptanceStarted.signal()
+            await finishAcceptance.wait()
+        }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/first.pdf"))
+    await viewModel.waitForCurrentImport()
+    viewModel.acceptReview()
+    await acceptanceStarted.wait()
+
+    viewModel.handleExternalDocument(URL(fileURLWithPath: "/tmp/shared-report.pdf"))
+    #expect(viewModel.state.isImportingReviewedMetrics)
+    #expect(processCalls.value == 1)
+
+    await finishAcceptance.signal()
+    await waitUntil { viewModel.state.reviewResult?.documentTitle == "Shared Report" }
+
+    #expect(viewModel.state.reviewResult?.documentTitle == "Shared Report")
+    #expect(viewModel.reviewFailure == nil)
+    #expect(processCalls.value == 2)
+    #expect(archiveCalls.value == 1)
+}
+
+@MainActor
 @Test func failedImportCanBeDismissedBeforeStartingAnotherImport() async {
     let attempts = LockedCounter()
     let dependencies = makeDependencies(process: { _, _, _ in
