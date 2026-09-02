@@ -22,19 +22,22 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
     public var enableIntermediateScreen: Bool
     public var requireImportReview: Bool
     public var showProcessingDebugButtons: Bool
+    public var requireFaceID: Bool
 
     public init(
         modelSelection: ImportModelSelection = .appleFoundation,
         hostedModel: HostedImportModel = .gemini,
         enableIntermediateScreen: Bool = true,
         requireImportReview: Bool = true,
-        showProcessingDebugButtons: Bool = false
+        showProcessingDebugButtons: Bool = false,
+        requireFaceID: Bool = false
     ) {
         self.modelSelection = modelSelection
         self.hostedModel = hostedModel
         self.enableIntermediateScreen = enableIntermediateScreen
         self.requireImportReview = requireImportReview
         self.showProcessingDebugButtons = showProcessingDebugButtons
+        self.requireFaceID = requireFaceID
     }
 }
 
@@ -46,6 +49,7 @@ public final class ImportSettingsStore {
     public var enableIntermediateScreen: Bool { didSet { persist() } }
     public var requireImportReview: Bool { didSet { persist() } }
     public var showProcessingDebugButtons: Bool { didSet { persist() } }
+    public var requireFaceID: Bool { didSet { persist() } }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let keyPrefix: String
@@ -56,7 +60,8 @@ public final class ImportSettingsStore {
             hostedModel: hostedModel,
             enableIntermediateScreen: enableIntermediateScreen,
             requireImportReview: requireImportReview,
-            showProcessingDebugButtons: showProcessingDebugButtons
+            showProcessingDebugButtons: showProcessingDebugButtons,
+            requireFaceID: requireFaceID
         )
     }
 
@@ -89,6 +94,10 @@ public final class ImportSettingsStore {
             defaults: defaults,
             key: "\(keyPrefix).showProcessingDebugButtons"
         ) ?? fallback.showProcessingDebugButtons
+        requireFaceID = Self.boolValue(
+            defaults: defaults,
+            key: "\(keyPrefix).requireFaceID"
+        ) ?? fallback.requireFaceID
     }
 
     private func persist() {
@@ -97,6 +106,7 @@ public final class ImportSettingsStore {
         defaults.set(enableIntermediateScreen, forKey: "\(keyPrefix).enableIntermediateScreen")
         defaults.set(requireImportReview, forKey: "\(keyPrefix).requireImportReview")
         defaults.set(showProcessingDebugButtons, forKey: "\(keyPrefix).showProcessingDebugButtons")
+        defaults.set(requireFaceID, forKey: "\(keyPrefix).requireFaceID")
     }
 
     private static func enumValue<Value: RawRepresentable & Sendable>(

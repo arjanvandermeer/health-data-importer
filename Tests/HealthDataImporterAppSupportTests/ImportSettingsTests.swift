@@ -19,6 +19,7 @@ import Testing
     #expect(settings.enableIntermediateScreen)
     #expect(settings.requireImportReview)
     #expect(!settings.showProcessingDebugButtons)
+    #expect(!settings.requireFaceID)
 }
 
 @MainActor
@@ -34,6 +35,7 @@ import Testing
     settings.enableIntermediateScreen = false
     settings.requireImportReview = false
     settings.showProcessingDebugButtons = true
+    settings.requireFaceID = true
 
     let reloaded = ImportSettingsStore(defaults: defaults, keyPrefix: prefix)
     #expect(
@@ -42,7 +44,8 @@ import Testing
             hostedModel: .gemini,
             enableIntermediateScreen: false,
             requireImportReview: false,
-            showProcessingDebugButtons: true
+            showProcessingDebugButtons: true,
+            requireFaceID: true
         )
     )
 }
