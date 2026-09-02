@@ -28,6 +28,21 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         add(screenshot)
     }
 
+    func testStartupStorageFailureKeepsProductionRootUsable() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "startupStorageFailure"
+        app.launchArguments += [
+            "-health-data-importer.settings.v1.requireFaceID", "NO"
+        ]
+        app.launch()
+
+        let root = app.descendants(matching: .any)["upload-screen"]
+        XCTAssertTrue(root.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["upload-health-document"].isHittable)
+        XCTAssertTrue(app.staticTexts["Archive notice"].exists)
+        XCTAssertTrue(app.staticTexts["Stored documents are temporarily unavailable."].exists)
+    }
+
     func testPrincipalVisualStates() throws {
         try assertVisualState("upload", rootIdentifier: "upload-screen") { app in
             XCTAssertFalse(app.buttons["cancel-upload"].exists)

@@ -25,18 +25,24 @@ struct ImportHomeView: View {
 
     @MainActor
     init() {
-        self.init(faceIDAuthenticator: LocalFaceIDAuthenticator())
+        self.init(
+            faceIDAuthenticator: LocalFaceIDAuthenticator(),
+            dependencies: .live
+        )
     }
 
     @MainActor
-    init(faceIDAuthenticator: any FaceIDAuthenticating) {
+    init(
+        faceIDAuthenticator: any FaceIDAuthenticating,
+        dependencies: ImportViewModelDependencies = .live
+    ) {
         let settings = ImportSettingsStore()
         let faceIDLockController = FaceIDLockController(
             settings: settings,
             authenticator: faceIDAuthenticator
         )
         let configuration = Self.configuration(for: settings.snapshot)
-        let dependencies = ImportViewModelDependencies.live.recordingTelemetry(
+        let dependencies = dependencies.recordingTelemetry(
             with: SentryImportTelemetry.recorder
         )
         _viewModel = State(
