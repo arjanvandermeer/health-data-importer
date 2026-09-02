@@ -371,6 +371,7 @@ public final class ImportViewModel {
     public private(set) var storedFiles: [StoredImportedFile] = []
     public private(set) var storageWarning: String?
     public private(set) var reviewFailure: ImportWorkflowFailure?
+    public private(set) var completionNotice: ImportWorkflowFailure?
     public private(set) var providerCapability: ImportProviderCapability
     public let supportedFileExtensions: Set<String>
 
@@ -605,6 +606,10 @@ public final class ImportViewModel {
         }
     }
 
+    public func dismissCompletionNotice() {
+        completionNotice = nil
+    }
+
     public func acceptReview() {
         guard case .reviewing(let presentation) = state else {
             return
@@ -802,7 +807,21 @@ public final class ImportViewModel {
         do {
             try await dependencies.checkForDuplicate(sourceURL)
             try Task.checkCancellation()
-            let receipt = try await dependencies.importReadyMetrics(pendingImport)
+            let receipt: HealthKitImportReceipt
+            let notice: ImportWorkflowFailure?
+            do {
+                receipt = try await dependencies.importReadyMetrics(pendingImport)
+                notice = nil
+            } catch let error as HealthKitMetricImportError {
+                guard case .authorizationDenied = error else {
+                    throw error
+                }
+                receipt = HealthKitImportReceipt(objects: [])
+                notice = ImportWorkflowFailure(
+                    title: "Apple Health access not granted",
+                    message: "Your document was saved, but no metrics were added to Apple Health. You can allow access in Settings for future imports."
+                )
+            }
             try Task.checkCancellation()
 
             let archived = try await dependencies.archive(processedImport, sourceURL, receipt)
@@ -821,6 +840,7 @@ public final class ImportViewModel {
             try Task.checkCancellation()
 
             state = .completed(completedPresentation)
+            completionNotice = notice
             recordTerminalOutcome(.succeeded)
             clearPendingReview()
             activeOperationID = nil

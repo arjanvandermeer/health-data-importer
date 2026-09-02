@@ -140,6 +140,8 @@ import Testing
     #expect(appSource.contains("showProcessingDebugButtons"))
     #expect(appSource.contains("viewModel.acceptReview()"))
     #expect(appSource.contains("viewModel.rejectReview()"))
+    #expect(appSource.contains("completionNoticePresentation"))
+    #expect(appSource.contains("viewModel.dismissCompletionNotice()"))
     #expect(appSource.contains("accessibilityReduceMotion"))
     #expect(appSource.contains("viewModel.retryImport()"))
     #expect(!appSource.contains("accessibilityIdentifier(\"cancel-upload\")"))
