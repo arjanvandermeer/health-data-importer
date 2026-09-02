@@ -27,6 +27,7 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
     public let documentDate: String?
     public let uploadedAt: Date
     public let storedFileName: String
+    public let contentLength: Int64?
     public let contentSHA256: String?
     public let processedOutput: String?
     public let originalRemovedAt: Date?
@@ -40,6 +41,7 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
         documentDate: String?,
         uploadedAt: Date,
         storedFileName: String,
+        contentLength: Int64? = nil,
         contentSHA256: String? = nil,
         processedOutput: String? = nil,
         originalRemovedAt: Date? = nil,
@@ -50,6 +52,7 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
         self.documentDate = documentDate
         self.uploadedAt = uploadedAt
         self.storedFileName = storedFileName
+        self.contentLength = contentLength
         self.contentSHA256 = contentSHA256
         self.processedOutput = processedOutput
         self.originalRemovedAt = originalRemovedAt
@@ -189,13 +192,15 @@ public struct ImportedFileStore: @unchecked Sendable {
 
             do {
                 try fileCopier(sourceURL, destination)
+                let fingerprint = try DocumentFingerprint.read(from: destination)
                 let record = StoredImportedFile(
                     id: id,
                     fileName: sourceURL.lastPathComponent,
                     documentDate: documentDate,
                     uploadedAt: uploadedAt,
                     storedFileName: storedFileName,
-                    contentSHA256: try digest(at: destination),
+                    contentLength: fingerprint.contentLength,
+                    contentSHA256: fingerprint.sha256,
                     processedOutput: processedOutput
                 )
                 try writeMetadata(record)
@@ -328,6 +333,7 @@ public struct ImportedFileStore: @unchecked Sendable {
                 documentDate: record.documentDate,
                 uploadedAt: record.uploadedAt,
                 storedFileName: record.storedFileName,
+                contentLength: record.contentLength,
                 contentSHA256: record.contentSHA256,
                 processedOutput: record.processedOutput,
                 originalRemovedAt: removedAt,

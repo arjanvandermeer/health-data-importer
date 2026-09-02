@@ -133,6 +133,7 @@ public struct ImportViewModelDependencies: Sendable {
         URL,
         HealthKitImportReceipt
     ) async throws -> ArchivedImportResult
+    public typealias DuplicateChecker = @Sendable (URL) async throws -> Void
     public typealias ReadyMetricImporter = @Sendable (
         PendingHealthImport
     ) async throws -> HealthKitImportReceipt
@@ -145,6 +146,7 @@ public struct ImportViewModelDependencies: Sendable {
 
     let process: Processor
     let archive: Archiver
+    let checkForDuplicate: DuplicateChecker
     let importReadyMetrics: ReadyMetricImporter
     let scanStoredFiles: StoredFileScanner
     let startSecurityScopedAccess: SecurityScopeStarter
@@ -157,6 +159,7 @@ public struct ImportViewModelDependencies: Sendable {
     public init(
         process: @escaping Processor,
         archive: @escaping Archiver,
+        checkForDuplicate: @escaping DuplicateChecker = { _ in },
         importReadyMetrics: @escaping ReadyMetricImporter = { _ in
             throw ImportReviewAcceptanceError.capabilityUnavailable
         },
@@ -170,6 +173,7 @@ public struct ImportViewModelDependencies: Sendable {
     ) {
         self.process = process
         self.archive = archive
+        self.checkForDuplicate = checkForDuplicate
         self.importReadyMetrics = importReadyMetrics
         self.scanStoredFiles = scanStoredFiles
         self.startSecurityScopedAccess = startSecurityScopedAccess
@@ -184,6 +188,7 @@ public struct ImportViewModelDependencies: Sendable {
         ImportViewModelDependencies(
             process: process,
             archive: archive,
+            checkForDuplicate: checkForDuplicate,
             importReadyMetrics: importReadyMetrics,
             scanStoredFiles: scanStoredFiles,
             startSecurityScopedAccess: startSecurityScopedAccess,
@@ -194,6 +199,8 @@ public struct ImportViewModelDependencies: Sendable {
             recordTelemetry: recorder
         )
     }
+
+    private static let liveDocumentStore = CloudKitImportedDocumentStore()
 
     public static let live = ImportViewModelDependencies(
         process: { url, configuration, progress in
@@ -208,12 +215,16 @@ public struct ImportViewModelDependencies: Sendable {
             try await CloudKitImportArchiveCoordinator.archive(
                 processedImport,
                 originalFileURL: url,
-                healthKitImportReceipt: receipt
+                healthKitImportReceipt: receipt,
+                store: liveDocumentStore
             )
+        },
+        checkForDuplicate: { url in
+            try await liveDocumentStore.assertNotDuplicate(fileAt: url)
         },
         importReadyMetrics: { pendingImport in try await HealthKitReadyMetricImporter.live.importMetrics(pendingImport) },
         scanStoredFiles: {
-            try await CloudKitImportedDocumentStore().scan()
+            try await liveDocumentStore.scan()
         },
         startSecurityScopedAccess: { url in
             url.startAccessingSecurityScopedResource()
@@ -487,6 +498,20 @@ public final class ImportViewModel {
             recordTerminalOutcome(.cancelled)
             activeOperationID = nil
             importTask = nil
+        } catch let error as DuplicateDocumentError {
+            guard activeOperationID == operationID else {
+                return
+            }
+            state = .failed(
+                ImportWorkflowFailure(
+                    title: "Document already imported",
+                    message: error.localizedDescription
+                )
+            )
+            recordTerminalOutcome(.duplicate)
+            lastSelectedURL = nil
+            activeOperationID = nil
+            importTask = nil
         } catch {
             guard activeOperationID == operationID else {
                 return
@@ -510,6 +535,8 @@ public final class ImportViewModel {
         presentation: ImportResultPresentation
     ) async {
         do {
+            try await dependencies.checkForDuplicate(sourceURL)
+            try Task.checkCancellation()
             let receipt = try await dependencies.importReadyMetrics(pendingImport)
             try Task.checkCancellation()
 
@@ -534,6 +561,15 @@ public final class ImportViewModel {
                 title: "Apple Health import was cancelled",
                 message: "No completion was recorded. You can safely try again."
             )
+            activeOperationID = nil
+            importTask = nil
+        } catch let error as DuplicateDocumentError {
+            state = .reviewing(presentation)
+            reviewFailure = ImportWorkflowFailure(
+                title: "Document already imported",
+                message: error.localizedDescription
+            )
+            recordTerminalOutcome(.duplicate)
             activeOperationID = nil
             importTask = nil
         } catch {
@@ -599,6 +635,7 @@ public final class ImportViewModel {
     private func processWithDeadline(at url: URL, operationID: UUID) async throws -> ProcessedImport {
         let race = ImportDeadlineRace()
         let process = dependencies.process
+        let checkForDuplicate = dependencies.checkForDuplicate
         let startSecurityScopedAccess = dependencies.startSecurityScopedAccess
         let stopSecurityScopedAccess = dependencies.stopSecurityScopedAccess
         let configuration = configuration
@@ -612,6 +649,8 @@ public final class ImportViewModel {
                 }
             }
             do {
+                try await checkForDuplicate(url)
+                try Task.checkCancellation()
                 let processed = try await process(url, configuration) { stage in
                     await viewModel.apply(stage, fileName: fileName, operationID: operationID)
                 }

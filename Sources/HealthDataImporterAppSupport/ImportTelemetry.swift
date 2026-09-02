@@ -4,6 +4,7 @@ import HealthDataImporterCore
 public enum ImportTerminalOutcome: String, Hashable, Sendable {
     case succeeded
     case failed
+    case duplicate
     case cancelled
     case timedOut = "timed_out"
 }

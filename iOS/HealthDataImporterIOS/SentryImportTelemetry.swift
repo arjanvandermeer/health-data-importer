@@ -125,6 +125,8 @@ enum SentryImportTelemetry {
         switch outcome {
         case .succeeded:
             return .info
+        case .duplicate:
+            return .info
         case .cancelled:
             return .warning
         case .failed, .timedOut:
@@ -135,6 +137,8 @@ enum SentryImportTelemetry {
     private static func spanStatus(for outcome: ImportTerminalOutcome) -> SentrySpanStatus {
         switch outcome {
         case .succeeded:
+            return .ok
+        case .duplicate:
             return .ok
         case .cancelled:
             return .cancelled
