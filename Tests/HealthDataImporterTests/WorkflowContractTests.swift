@@ -120,12 +120,15 @@ import Testing
         encoding: .utf8
     )
 
-    for screen in ["UploadScreen", "ProcessingScreen", "ImportReviewScreen", "DocumentsScreen", "SummaryScreen"] {
+    for screen in ["UploadScreen", "BeforeAnalysisScreen", "ProcessingScreen", "ImportReviewScreen", "DocumentsScreen", "SummaryScreen"] {
         #expect(appSource.contains("struct \(screen)"))
     }
     #expect(appSource.contains("Upload Health Document"))
     #expect(appSource.contains("View Uploaded Documents"))
-    #expect(appSource.contains("Finding supported health data"))
+    #expect(appSource.contains("Analyzing health data"))
+    #expect(appSource.contains("Analyze Document"))
+    #expect(appSource.contains("PROCESSING DATA · DEBUG ENABLED"))
+    #expect(appSource.contains("Apple Health compatibility check"))
     #expect(appSource.contains("Remove All Health Data"))
     #expect(appSource.contains("Original OCR data"))
     #expect(appSource.contains("Sent to model"))
@@ -137,9 +140,10 @@ import Testing
     #expect(appSource.contains("viewModel.retryImport()"))
     #expect(!appSource.contains("accessibilityIdentifier(\"cancel-upload\")"))
     #expect(appSource.contains("viewModel.cancelImport()"))
-    #expect(appSource.contains("Button(role: .cancel, action: cancel)"))
+    #expect(appSource.contains("Button(\"Cancel Analysis\", role: .cancel, action: cancel)"))
+    #expect(appSource.contains("state.isProcessing || viewModel.state.isAwaitingAnalysis"))
     #expect(appSource.components(separatedBy: "accessibilityIdentifier(\"open-settings\")").count == 2)
-    for screen in ["upload-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
+    for screen in ["upload-screen", "before-analysis-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
         #expect(appSource.contains("accessibilityIdentifier(\"\(screen)\")"))
         #expect(uiTests.contains("\"\(screen)\""))
     }

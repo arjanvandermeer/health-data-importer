@@ -13,6 +13,24 @@ public protocol ActiveUserIdentityProviding: Sendable {
 }
 
 public extension HealthDataImporterEngine {
+    static func continueImport(
+        _ preparedImport: PreparedImport,
+        configuration: LLMConfiguration,
+        identityProvider: any ActiveUserIdentityProviding,
+        promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent,
+        progress: @escaping ImportProgressHandler = { _ in }
+    ) async throws -> ProcessedImport {
+        try await continueImport(
+            preparedImport,
+            configuration: configuration,
+            pipeline: .live(
+                identityProvider: identityProvider,
+                promptInjectionPolicy: promptInjectionPolicy
+            ),
+            progress: progress
+        )
+    }
+
     static func processImport(
         at fileURL: URL,
         configuration: LLMConfiguration,
