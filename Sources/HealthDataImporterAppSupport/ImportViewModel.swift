@@ -250,7 +250,9 @@ public final class ImportViewModel {
     @ObservationIgnored private var activeOperationID: UUID?
     @ObservationIgnored private var importTask: Task<Void, Never>?
     @ObservationIgnored private var importStartedAt: TimeInterval?
+    @ObservationIgnored private var currentStageStartedAt: TimeInterval?
     @ObservationIgnored private var lastProcessingStage = ImportProcessingStage.reading.rawValue
+    @ObservationIgnored private var stageMeasurements: [ImportStageMeasurement] = []
     @ObservationIgnored private var lastSelectedURL: URL?
     @ObservationIgnored private var pendingProcessedImport: ProcessedImport?
     @ObservationIgnored private var pendingSourceURL: URL?
@@ -341,8 +343,19 @@ public final class ImportViewModel {
         lastSelectedURL = url
         let operationID = UUID()
         activeOperationID = operationID
-        importStartedAt = dependencies.uptime()
+        let startedAt = dependencies.uptime()
+        importStartedAt = startedAt
+        currentStageStartedAt = startedAt
         lastProcessingStage = ImportProcessingStage.reading.rawValue
+        stageMeasurements = []
+        dependencies.recordTelemetry(
+            ImportTelemetryEvent(
+                kind: .started,
+                durationMilliseconds: 0,
+                lastStage: lastProcessingStage,
+                provider: configuration.provider.rawValue
+            )
+        )
         state = .reading(fileName: url.lastPathComponent)
         importTask = Task { [weak self] in
             await self?.performImport(at: url, operationID: operationID)
@@ -619,7 +632,18 @@ public final class ImportViewModel {
         guard activeOperationID == operationID else {
             return
         }
-        lastProcessingStage = stage.rawValue
+        if lastProcessingStage != stage.rawValue {
+            let transitionedAt = dependencies.uptime()
+            if let importStartedAt, let currentStageStartedAt {
+                recordCompletedStage(
+                    at: transitionedAt,
+                    importStartedAt: importStartedAt,
+                    stageStartedAt: currentStageStartedAt
+                )
+            }
+            lastProcessingStage = stage.rawValue
+            currentStageStartedAt = transitionedAt
+        }
         switch stage {
         case .reading:
             state = .reading(fileName: fileName)
@@ -700,15 +724,48 @@ public final class ImportViewModel {
         guard let importStartedAt else {
             return
         }
-        let elapsed = max(0, dependencies.uptime() - importStartedAt)
+        let finishedAt = dependencies.uptime()
+        recordCompletedStage(
+            at: finishedAt,
+            importStartedAt: importStartedAt,
+            stageStartedAt: currentStageStartedAt ?? importStartedAt
+        )
+        let elapsed = max(0, finishedAt - importStartedAt)
         dependencies.recordTelemetry(
             ImportTelemetryEvent(
+                kind: .finished,
                 outcome: outcome,
                 durationMilliseconds: Int64((elapsed * 1_000).rounded()),
                 lastStage: lastProcessingStage,
-                provider: configuration.provider.rawValue
+                provider: configuration.provider.rawValue,
+                stageMeasurements: stageMeasurements
             )
         )
         self.importStartedAt = nil
+        currentStageStartedAt = nil
+        stageMeasurements = []
+    }
+
+    private func recordCompletedStage(
+        at finishedAt: TimeInterval,
+        importStartedAt: TimeInterval,
+        stageStartedAt: TimeInterval
+    ) {
+        let duration = Int64((max(0, finishedAt - stageStartedAt) * 1_000).rounded())
+        let measurement = ImportStageMeasurement(
+            stage: lastProcessingStage,
+            durationMilliseconds: duration
+        )
+        stageMeasurements.append(measurement)
+        let totalDuration = Int64((max(0, finishedAt - importStartedAt) * 1_000).rounded())
+        dependencies.recordTelemetry(
+            ImportTelemetryEvent(
+                kind: .stageCompleted,
+                durationMilliseconds: totalDuration,
+                lastStage: lastProcessingStage,
+                provider: configuration.provider.rawValue,
+                stageMeasurements: [measurement]
+            )
+        )
     }
 }

@@ -180,10 +180,19 @@ tracing, time-to-full-display, SwiftUI screen transactions, user actions,
 network and file-I/O spans, and failed-request capture are enabled.
 
 Routine launches, successful or cancelled imports, and button activity use
-transactions or breadcrumbs rather than Sentry Issues. Only failed or timed-out
-imports create error events. Import telemetry is limited to terminal outcome,
-elapsed milliseconds, last processing stage, and provider. It never includes
-the selected filename, document text, patient or clinician fields,
+structured logs, metrics, transactions, or breadcrumbs rather than Sentry
+Issues. Only failed or timed-out imports create error events. The mobile event
+schema uses the stable log messages `mobile.app.launched`,
+`mobile.app.lifecycle`, `mobile.ui.action`, and `mobile.health_import`.
+Counters are emitted as `mobile.app.launch`, `mobile.app.lifecycle`,
+`mobile.ui.action`, and `health.import.event`; distributions are emitted as
+`health.import.duration` and `health.import.stage.duration` in milliseconds.
+Import transactions also carry `import.duration` and one
+`stage.<stage>.duration` measurement per completed processing stage.
+
+Import telemetry is limited to event kind, terminal outcome, elapsed
+milliseconds, processing stage, provider, app build, and short commit. It never
+includes the selected filename, document text, patient or clinician fields,
 observations, model output, screenshots, view hierarchy, or default user PII.
 Session Replay is intentionally disabled because the app displays sensitive
 health information. The DSN permits event ingestion only; do not add a Sentry
