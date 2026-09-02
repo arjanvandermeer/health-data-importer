@@ -89,6 +89,34 @@ test("an explicit base commit includes every change in a batched build", () => {
   assert.match(notes, /Import reviewed HealthKit metrics \(#115\)/);
 });
 
+test("a shallow Xcode Cloud checkout generates notes without requiring the parent object", () => {
+  const { repository } = makeRepository();
+  const cloneParent = mkdtempSync(path.join(tmpdir(), "health-importer-shallow-clone-"));
+  const shallowRepository = path.join(cloneParent, "repository");
+  execFileSync(
+    "git",
+    ["clone", "-q", "--depth", "1", `file://${repository}`, shallowRepository]
+  );
+  const head = git(shallowRepository, "rev-parse", "HEAD");
+  const outputDirectory = path.join(shallowRepository, "TestFlight");
+
+  runScript({ repository: shallowRepository, head, outputDirectory });
+
+  const notes = readFileSync(path.join(outputDirectory, "WhatToTest.en-US.txt"), "utf8");
+  assert.match(notes, /Import reviewed HealthKit metrics \(#115\)/);
+  assert.doesNotMatch(notes, /Baseline build/);
+});
+
+test("optional TestFlight notes cannot fail an otherwise successful archive", () => {
+  const { repository } = makeRepository();
+  const outputDirectory = path.join(repository, "TestFlight");
+
+  assert.doesNotThrow(() => {
+    runScript({ repository, head: "missing-commit", outputDirectory });
+  });
+  assert.throws(() => statSync(path.join(outputDirectory, "WhatToTest.en-US.txt")));
+});
+
 test("non-archive and failed archive actions do not publish tester notes", () => {
   const { repository, head } = makeRepository();
   const buildOutput = path.join(repository, "BuildNotes");
