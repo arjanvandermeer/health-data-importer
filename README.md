@@ -291,7 +291,15 @@ The app sends at most 90,000 extracted characters to the model. Larger documents
 
 Compression is selection, not summarization: retained source spans remain exact. The full normalized extraction remains in local memory for prompt-injection validation, while only the selected evidence is tokenized and passed to the configured model provider. A compressed import continues to report `truncated: true` so callers can warn that some source content was omitted.
 
-Sample PDF inputs live in `Samples/`.
+Sample PDF inputs live in `Samples/`. The iOS target includes that directory as
+a folder resource rather than listing individual files. Add or remove a PDF in
+`Samples/` and the next app build picks it up without a Swift or Xcode project
+edit. In the app, open **Documents → Settings → Developer Options** and choose
+**Install Sample Files**. The app copies every bundled PDF byte-for-byte to the
+on-device **Health Importer Samples** folder, replaces the folder safely when
+run again, applies complete file protection, and excludes the copies from
+backup. The folder is available in Files under **On My iPhone → Health Importer**.
+The expected-result JSON fixtures remain test-only and are not copied.
 
 ## Tokenization and privacy
 

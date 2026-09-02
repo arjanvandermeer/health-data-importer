@@ -173,6 +173,31 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testSettingsInstallsBundledSampleFilesAndShowsAccessibleFeedback() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+
+        XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
+        let install = app.buttons["install-sample-files"]
+        XCTAssertTrue(install.exists)
+        XCTAssertTrue(app.staticTexts["Copies bundled fictional reports to this device for testing."].exists)
+        install.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["sample-files-installed"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["3 sample files installed on this device."].exists)
+    }
+
+    func testSettingsSampleInstallationFailureUsesExplicitErrorText() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settingsError"
+        app.launch()
+
+        XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
+        app.buttons["install-sample-files"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["sample-files-install-error"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Try again."].exists)
+    }
+
     private func assertVisualState(
         _ scenario: String,
         rootIdentifier: String,

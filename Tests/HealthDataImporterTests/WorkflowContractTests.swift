@@ -147,6 +147,54 @@ import Testing
     #expect(project.contains("com.apple.product-type.bundle.ui-testing"))
 }
 
+@Test func iosDeveloperSettingsInstallBundledSamplePDFsLocally() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let project = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS.xcodeproj/project.pbxproj"),
+        encoding: .utf8
+    )
+    let appSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let installer = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("Sources/HealthDataImporterAppSupport/SampleFileInstaller.swift"),
+        encoding: .utf8
+    )
+    let infoPlist = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/Info.plist"),
+        encoding: .utf8
+    )
+    let uiTests = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOSUITests/HealthDataImporterIOSUITests.swift"),
+        encoding: .utf8
+    )
+
+    #expect(project.contains("lastKnownFileType = folder; name = Samples; path = ../Samples"))
+    #expect(project.contains("Samples in Resources"))
+    #expect(!project.contains("dummy_health_report.pdf in Resources"))
+    #expect(appSource.contains("struct SettingsScreen"))
+    #expect(appSource.contains("Developer Options"))
+    #expect(appSource.contains("Install Sample Files"))
+    #expect(appSource.contains("Copies bundled fictional reports to this device for testing."))
+    #expect(appSource.contains("exclamationmark.triangle.fill"))
+    #expect(appSource.contains("sample-files-installed"))
+    #expect(appSource.contains("sample-files-install-error"))
+    #expect(installer.contains("pathExtension.lowercased() == \"pdf\""))
+    #expect(installer.contains("for: .documentDirectory"))
+    #expect(installer.contains("FileProtectionType.complete"))
+    #expect(installer.contains("isExcludedFromBackup = true"))
+    #expect(!installer.contains("ubiquity"))
+    #expect(infoPlist.contains("<key>UIFileSharingEnabled</key>"))
+    #expect(uiTests.contains("install-sample-files"))
+    #expect(uiTests.contains("sample-files-install-error"))
+}
+
 @Test func processingVerificationPayloadsStayOutOfTelemetryAndClipboardCode() throws {
     let repositoryRoot = workflowRepositoryRoot()
     let telemetry = try String(
