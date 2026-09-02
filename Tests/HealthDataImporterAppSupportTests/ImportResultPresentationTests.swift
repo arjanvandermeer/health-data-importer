@@ -58,6 +58,35 @@ import HealthDataImporterCore
     }
 }
 
+@Test func reviewFiltersMapEveryOutcomeWithoutChangingReadyImportScope() throws {
+    let result = try ImportResultPresentation(
+        processedImport: makeReviewImport(decisions: [.accepted, .rejected, .unsupported, .accepted])
+    )
+
+    #expect(ImportReviewFilter.allCases.map(\.id) == ["ready", "rejected", "unsupported"])
+    #expect(ImportReviewFilter.ready.observations(in: result).map(\.id) == [0, 3])
+    #expect(ImportReviewFilter.rejected.observations(in: result).map(\.id) == [1])
+    #expect(ImportReviewFilter.unsupported.observations(in: result).map(\.id) == [2])
+
+    let activeFilter = ImportReviewFilter.rejected
+    #expect(activeFilter.observations(in: result).map(\.id) == [1])
+    #expect(result.readyObservations.map(\.id) == [0, 3])
+}
+
+@Test func reviewFiltersProvideClearEmptyStates() throws {
+    let result = try ImportResultPresentation(
+        processedImport: makeReviewImport(decisions: [.accepted])
+    )
+
+    #expect(ImportReviewFilter.ready.observations(in: result).count == 1)
+    #expect(ImportReviewFilter.rejected.observations(in: result).isEmpty)
+    #expect(ImportReviewFilter.rejected.emptyTitle == "No Rejected Metrics")
+    #expect(ImportReviewFilter.rejected.emptyDescription.contains("rejected by validation"))
+    #expect(ImportReviewFilter.unsupported.observations(in: result).isEmpty)
+    #expect(ImportReviewFilter.unsupported.emptyTitle == "No Unsupported Metrics")
+    #expect(ImportReviewFilter.unsupported.emptyDescription.contains("supported Apple Health type"))
+}
+
 @Test func documentSummaryUsesArchivedMetadataAndOnlyAcceptedHealthValues() throws {
     let stored = StoredImportedFile(
         id: UUID(),

@@ -107,6 +107,7 @@ struct ImportHomeView: View {
                     result: result,
                     isSubmitting: viewModel.state.isImportingReviewedMetrics,
                     failure: viewModel.reviewFailure,
+                    showProcessingDebugButtons: false,
                     accept: {
                         SentryImportTelemetry.recordAction("accept_import_review")
                         viewModel.acceptReview()
@@ -485,10 +486,12 @@ private struct ProcessingStepRow: View {
 
 struct ImportReviewScreen: View {
     @State private var presentedData: ProcessingDataSheet?
+    @State private var selectedFilter: ImportReviewFilter = .ready
 
     let result: ImportResultPresentation
     let isSubmitting: Bool
     let failure: ImportWorkflowFailure?
+    let showProcessingDebugButtons: Bool
     let accept: () -> Void
     let reject: () -> Void
 
@@ -504,13 +507,20 @@ struct ImportReviewScreen: View {
         result.observations(for: .unsupported)
     }
 
+    private var filteredObservations: [ImportObservationPresentation] {
+        selectedFilter.observations(in: result)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 documentContext
                 outcomeCounts
                 validationResults
-                decisionActions
+
+                if showProcessingDebugButtons {
+                    processingDataActions
+                }
 
                 if let failure {
                     StatusMessageView(
@@ -523,7 +533,7 @@ struct ImportReviewScreen: View {
                     .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
 
-                processingDataActions
+                decisionActions
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
@@ -543,7 +553,7 @@ struct ImportReviewScreen: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(result.documentTitle)
                 .font(.headline)
-            Text("\(result.observations.count) metrics found · Nothing has been written to Apple Health yet")
+            Text("\(result.observations.count) metrics found · Select a filter to review")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -560,50 +570,53 @@ struct ImportReviewScreen: View {
             ImportOutcomeCount(
                 count: ready.count,
                 title: "Ready",
-                color: .green
-            )
+                color: .green,
+                isSelected: selectedFilter == .ready,
+                accessibilityIdentifier: "review-filter-ready"
+            ) {
+                selectedFilter = .ready
+            }
             ImportOutcomeCount(
                 count: rejected.count,
                 title: "Rejected",
-                color: .red
-            )
+                color: .red,
+                isSelected: selectedFilter == .rejected,
+                accessibilityIdentifier: "review-filter-rejected"
+            ) {
+                selectedFilter = .rejected
+            }
             ImportOutcomeCount(
                 count: unsupported.count,
                 title: "Unsupported",
-                color: .orange
-            )
+                color: .orange,
+                isSelected: selectedFilter == .unsupported,
+                accessibilityIdentifier: "review-filter-unsupported"
+            ) {
+                selectedFilter = .unsupported
+            }
         }
         .accessibilityElement(children: .contain)
     }
 
     private var validationResults: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            ImportOutcomeSection(
-                title: "READY TO IMPORT",
-                color: .green,
-                systemImage: "checkmark.circle.fill",
-                observations: ready
-            )
-            ImportOutcomeSection(
-                title: "REJECTED",
-                color: .red,
-                systemImage: "xmark.circle.fill",
-                observations: rejected
-            )
-            ImportOutcomeSection(
-                title: "NOT SUPPORTED BY APPLE HEALTH",
-                color: .orange,
-                systemImage: "exclamationmark.circle.fill",
-                observations: unsupported
-            )
+            ForEach(filteredObservations) { observation in
+                ImportObservationRow(
+                    observation: observation,
+                    outcomeTitle: selectedFilter.title,
+                    color: selectedFilter.color,
+                    systemImage: selectedFilter.systemImage
+                )
+            }
 
-            if result.observations.isEmpty {
+            if filteredObservations.isEmpty {
                 ContentUnavailableView(
-                    "No Extracted Metrics",
-                    systemImage: "heart.text.square",
-                    description: Text("Reject this import or inspect the processing data.")
+                    selectedFilter.emptyTitle,
+                    systemImage: selectedFilter.systemImage,
+                    description: Text(selectedFilter.emptyDescription)
                 )
                 .frame(maxWidth: .infinity, minHeight: 160)
+                .accessibilityIdentifier("empty-review-filter")
             }
         }
         .padding(.horizontal, 16)
@@ -613,66 +626,75 @@ struct ImportReviewScreen: View {
     }
 
     private var decisionActions: some View {
-        ViewThatFits {
-            HStack(spacing: 8) { decisionButtons }
-            VStack(spacing: 8) { decisionButtons }
-        }
-    }
-
-    @ViewBuilder
-    private var decisionButtons: some View {
-        Button(action: accept) {
-            if isSubmitting {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 48)
-            } else {
-                Text(acceptButtonTitle)
-                    .frame(maxWidth: .infinity, minHeight: 48)
+        VStack(spacing: 10) {
+            Button(action: accept) {
+                if isSubmitting {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                } else {
+                    Text(acceptButtonTitle)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
             }
-        }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.capsule)
-        .disabled(ready.isEmpty || isSubmitting)
-        .accessibilityIdentifier("accept-ready-metrics")
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .disabled(ready.isEmpty || isSubmitting)
+            .accessibilityIdentifier("accept-ready-metrics")
 
-        Button(role: .destructive, action: reject) {
-            Text("Reject Import")
-                .frame(maxWidth: .infinity, minHeight: 48)
+            Button(role: .destructive, action: reject) {
+                Text("Reject Import")
+                    .frame(maxWidth: .infinity, minHeight: 50)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .disabled(isSubmitting)
+            .accessibilityIdentifier("reject-import")
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .disabled(isSubmitting)
-        .accessibilityIdentifier("reject-import")
+        .frame(maxWidth: .infinity)
     }
 
     private var processingDataActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Processing data")
-                    .font(.headline)
-                Text("Sensitive source and model data for verification")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("PROCESSING DATA · VISIBLE WHEN DEBUG IS ON")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
 
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: 8),
-                    GridItem(.flexible(), spacing: 8)
-                ],
-                spacing: 8
-            ) {
+            VStack(spacing: 0) {
                 ForEach(ProcessingDataSheet.allCases) { sheet in
-                    Button(sheet.buttonTitle) {
+                    Button {
                         SentryImportTelemetry.recordAction(sheet.telemetryAction)
                         presentedData = sheet
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(sheet.buttonTitle)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(sheet.rowDetail)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .padding(.horizontal, 16)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier(sheet.accessibilityIdentifier)
+
+                    if sheet != ProcessingDataSheet.allCases.last {
+                        Divider()
+                            .padding(.leading, 16)
+                    }
                 }
             }
+            .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
     }
 
@@ -680,7 +702,7 @@ struct ImportReviewScreen: View {
         if ready.isEmpty {
             return "No Ready Metrics"
         }
-        return "Accept \(ready.count) \(ready.count == 1 ? "Metric" : "Metrics")"
+        return "Accept \(ready.count) Ready \(ready.count == 1 ? "Metric" : "Metrics")"
     }
 }
 
@@ -688,44 +710,59 @@ private struct ImportOutcomeCount: View {
     let count: Int
     let title: String
     let color: Color
+    let isSelected: Bool
+    let accessibilityIdentifier: String
+    let select: () -> Void
 
     var body: some View {
-        VStack(spacing: 1) {
-            Text(count, format: .number)
-                .font(.title3.weight(.semibold))
-            Text(title)
-                .font(.caption)
+        Button(action: select) {
+            VStack(spacing: 2) {
+                Text(count, format: .number)
+                    .font(.title3.weight(.bold))
+                HStack(spacing: 3) {
+                    if isSelected {
+                        Image(systemName: "checkmark")
+                            .font(.caption2.weight(.bold))
+                    }
+                    Text(title.uppercased())
+                        .font(.caption2.weight(.semibold))
+                }
+            }
+            .foregroundStyle(isSelected ? Color.white : color)
+            .frame(maxWidth: .infinity, minHeight: 62)
+            .background(
+                isSelected ? color : Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .overlay {
+                if !isSelected {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Color(uiColor: .separator), lineWidth: 0.5)
+                }
+            }
         }
-        .foregroundStyle(color)
-        .frame(maxWidth: .infinity, minHeight: 58)
-        .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(count) \(title)")
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), \(count) metrics")
+        .accessibilityValue(isSelected ? "Selected filter" : "Not selected")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(accessibilityIdentifier)
     }
 }
 
-private struct ImportOutcomeSection: View {
-    let title: String
-    let color: Color
-    let systemImage: String
-    let observations: [ImportObservationPresentation]
+private extension ImportReviewFilter {
+    var color: Color {
+        switch self {
+        case .ready: .green
+        case .rejected: .red
+        case .unsupported: .orange
+        }
+    }
 
-    var body: some View {
-        if !observations.isEmpty {
-            Text(title)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(color)
-                .padding(.top, 4)
-                .padding(.bottom, 2)
-
-            ForEach(observations) { observation in
-                ImportObservationRow(
-                    observation: observation,
-                    outcomeTitle: title,
-                    color: color,
-                    systemImage: systemImage
-                )
-            }
+    var systemImage: String {
+        switch self {
+        case .ready: "checkmark.circle.fill"
+        case .rejected: "xmark.circle.fill"
+        case .unsupported: "exclamationmark.circle.fill"
         }
     }
 }
@@ -761,6 +798,7 @@ private struct ImportObservationRow: View {
         .padding(.vertical, 7)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityDescription)
+        .accessibilityIdentifier("review-observation-\(observation.index)")
     }
 
     private var metricDescription: String {
@@ -786,10 +824,19 @@ private enum ProcessingDataSheet: String, CaseIterable, Identifiable {
 
     var buttonTitle: String {
         return switch self {
-        case .originalOCR: "Original OCR data"
-        case .modelInput: "Sent to model"
-        case .modelResponse: "Received from model"
+        case .originalOCR: "OCR text"
+        case .modelInput: "Model input"
+        case .modelResponse: "Model response"
         case .untokenized: "Untokenized data"
+        }
+    }
+
+    var rowDetail: String {
+        switch self {
+        case .originalOCR: "Recognized document text"
+        case .modelInput: "Tokenized request"
+        case .modelResponse: "Structured extraction"
+        case .untokenized: "Local traceability source"
         }
     }
 

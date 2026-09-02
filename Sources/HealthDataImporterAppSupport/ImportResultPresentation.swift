@@ -51,6 +51,49 @@ public enum ImportObservationDecision: String, CaseIterable, Hashable, Sendable 
     }
 }
 
+public enum ImportReviewFilter: String, CaseIterable, Hashable, Identifiable, Sendable {
+    case ready
+    case rejected
+    case unsupported
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .ready: "Ready"
+        case .rejected: "Rejected"
+        case .unsupported: "Unsupported"
+        }
+    }
+
+    public var decision: ImportObservationDecision {
+        switch self {
+        case .ready: .accepted
+        case .rejected: .rejected
+        case .unsupported: .unsupported
+        }
+    }
+
+    public var emptyTitle: String {
+        "No \(title) Metrics"
+    }
+
+    public var emptyDescription: String {
+        switch self {
+        case .ready:
+            "No extracted metrics are eligible to write to Apple Health."
+        case .rejected:
+            "No extracted metrics were rejected by validation."
+        case .unsupported:
+            "Every extracted metric maps to a supported Apple Health type."
+        }
+    }
+
+    public func observations(in result: ImportResultPresentation) -> [ImportObservationPresentation] {
+        result.observations(for: decision)
+    }
+}
+
 public struct ImportObservationPresentation: Hashable, Identifiable, Sendable {
     public var id: Int { index }
     public let index: Int
