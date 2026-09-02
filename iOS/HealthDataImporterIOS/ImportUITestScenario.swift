@@ -19,6 +19,10 @@ enum ImportUITestScenario: String {
     case documentsSingle
     case settings
     case settingsError
+    case settingsFaceIDEnabled
+    case settingsFaceIDFailure
+    case settingsFaceIDUnavailable
+    case faceIDLocked
     case summary
 
     static var current: Self? {
@@ -175,8 +179,7 @@ struct ImportUITestScenarioView: View {
                     selectDocument: { _ in }
                 )
             case .settings:
-                SettingsScreen(
-                    settings: Self.makeSettingsStore(),
+                SettingsTestScenarioView(
                     installSamples: {
                         SampleFileInstallResult(
                             installedFileNames: ["one.pdf", "two.pdf", "three.pdf"],
@@ -185,24 +188,31 @@ struct ImportUITestScenarioView: View {
                     }
                 )
             case .settingsError:
-                SettingsScreen(
-                    settings: Self.makeSettingsStore(),
+                SettingsTestScenarioView(
                     installSamples: {
                         throw SampleFileInstallerError.bundledSamplesUnavailable
                     }
+                )
+            case .settingsFaceIDEnabled:
+                SettingsTestScenarioView(requireFaceID: true)
+            case .settingsFaceIDFailure:
+                SettingsTestScenarioView(authenticationResult: false)
+            case .settingsFaceIDUnavailable:
+                SettingsTestScenarioView(
+                    availability: .unavailable(
+                        reason: "Face ID isn't available on this device."
+                    )
+                )
+            case .faceIDLocked:
+                FaceIDLockScreen(
+                    isAuthenticating: false,
+                    failureMessage: nil,
+                    unlock: {}
                 )
             case .summary:
                 SummaryScreen(file: Self.sampleFile, recordChanged: {}, recordDeleted: {})
             }
         }
-    }
-
-    private static func makeSettingsStore() -> ImportSettingsStore {
-        ImportSettingsStore(
-            defaults: UserDefaults(
-                suiteName: "HealthDataImporterIOSUITests.\(UUID().uuidString)"
-            )!
-        )
     }
 
     private static let applePreparation = ImportPreparationContext(
@@ -293,5 +303,68 @@ struct ImportUITestScenarioView: View {
       }
     }
     """#
+}
+
+@MainActor
+private struct SettingsTestScenarioView: View {
+    @State private var settings: ImportSettingsStore
+    @State private var faceIDLockController: FaceIDLockController
+    private let installSamples: () throws -> SampleFileInstallResult
+
+    init(
+        requireFaceID: Bool = false,
+        availability: FaceIDAvailability = .available,
+        authenticationResult: Bool = true,
+        installSamples: @escaping () throws -> SampleFileInstallResult = {
+            SampleFileInstallResult(
+                installedFileNames: [],
+                destinationDirectory: FileManager.default.temporaryDirectory
+            )
+        }
+    ) {
+        let settings = ImportSettingsStore(
+            defaults: UserDefaults(
+                suiteName: "HealthDataImporterIOSUITests.\(UUID().uuidString)"
+            )!
+        )
+        settings.requireFaceID = requireFaceID
+        _settings = State(initialValue: settings)
+        _faceIDLockController = State(
+            initialValue: FaceIDLockController(
+                settings: settings,
+                authenticator: UITestFaceIDAuthenticator(
+                    availability: availability,
+                    authenticationResult: authenticationResult
+                )
+            )
+        )
+        self.installSamples = installSamples
+    }
+
+    var body: some View {
+        SettingsScreen(
+            settings: settings,
+            faceIDLockController: faceIDLockController,
+            installSamples: installSamples
+        )
+    }
+}
+
+@MainActor
+private final class UITestFaceIDAuthenticator: FaceIDAuthenticating {
+    let availability: FaceIDAvailability
+    private let authenticationResult: Bool
+
+    init(
+        availability: FaceIDAvailability,
+        authenticationResult: Bool
+    ) {
+        self.availability = availability
+        self.authenticationResult = authenticationResult
+    }
+
+    func authenticate(reason: String) async -> Bool {
+        authenticationResult
+    }
 }
 #endif

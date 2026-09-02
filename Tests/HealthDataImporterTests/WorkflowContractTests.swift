@@ -188,7 +188,9 @@ import Testing
     #expect(project.contains("lastKnownFileType = folder; name = Samples; path = ../Samples"))
     #expect(project.contains("Samples in Resources"))
     #expect(!project.contains("dummy_health_report.pdf in Resources"))
-    #expect(appSource.contains("SettingsScreen(settings: settings)"))
+    #expect(appSource.contains("SettingsScreen("))
+    #expect(appSource.contains("settings: settings"))
+    #expect(appSource.contains("faceIDLockController: faceIDLockController"))
     #expect(settingsSource.contains("struct SettingsScreen"))
     #expect(settingsSource.contains("DEVELOPER OPTIONS"))
     #expect(settingsSource.contains("Install Sample Files"))
@@ -447,6 +449,11 @@ import Testing
     #expect(home.contains(".onOpenURL { url in"))
     #expect(home.contains("path = []"))
     #expect(home.contains("viewModel.handleExternalDocument(url)"))
+    #expect(
+        home.contains(
+            "viewModel.handleExternalDocument(url)\n            updateNavigation(for: viewModel.state)"
+        )
+    )
     #expect(home.contains("SentryImportTelemetry.recordAction(\"external_document_opened\")"))
 }
 
