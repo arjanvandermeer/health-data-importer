@@ -14,6 +14,8 @@ enum ImportUITestScenario: String {
     case processingAutomatic
     case review
     case reviewDebug
+    case reviewDebugOff
+    case reviewReadyOnly
     case documents
     case documentsEmpty
     case documentsSingle
@@ -129,21 +131,12 @@ struct ImportUITestScenarioView: View {
                     cancel: {},
                     continueToReview: {}
                 )
-            case .review:
+            case .review, .reviewDebug, .reviewDebugOff, .reviewReadyOnly:
                 ImportReviewScreen(
-                    result: Self.sampleReview,
+                    result: scenario == .reviewReadyOnly ? Self.sampleReadyOnlyReview : Self.sampleReview,
                     isSubmitting: false,
                     failure: nil,
-                    showProcessingDebugButtons: false,
-                    accept: {},
-                    reject: {}
-                )
-            case .reviewDebug:
-                ImportReviewScreen(
-                    result: Self.sampleReview,
-                    isSubmitting: false,
-                    failure: nil,
-                    showProcessingDebugButtons: true,
+                    showProcessingDebugButtons: scenario == .reviewDebug,
                     accept: {},
                     reject: {}
                 )
@@ -280,6 +273,20 @@ struct ImportUITestScenarioView: View {
         sourceFileName: "Health Check - June 2025.pdf"
     )
 
+    private static let sampleReadyOnlyReview = try! ImportResultPresentation(
+        processedImport: ProcessedImport(
+            output: sampleReadyOnlyOutput,
+            documentDate: "2025-06-16",
+            processingData: ProcessingDataRepresentations(
+                originalOCRData: "Weight 72 kg",
+                modelInput: "Weight TOKEN_AAAA TOKEN_AAAB",
+                modelResponse: #"{"observations":[{"value":"TOKEN_AAAA","unit":"TOKEN_AAAB"}]}"#,
+                untokenizedData: #"{"observations":[{"value":"72","unit":"kg"}]}"#
+            )
+        ),
+        sourceFileName: "Health Check - June 2025.pdf"
+    )
+
     private static let sampleOutput = #"""
     {
       "extraction": {
@@ -299,6 +306,26 @@ struct ImportUITestScenarioView: View {
           {"index":0,"name":"Weight","value":"72","unit":"kg","date":"2025-06-16","appleHealthCategory":"bodyMeasurement","appleHealthKey":"HKQuantityTypeIdentifierBodyMass","canonicalValue":"72","canonicalUnit":"kg","decision":"accept","reasons":[]},
           {"index":1,"name":"Temperature","value":"51","unit":"C","date":"2025-06-16","appleHealthCategory":"vital","appleHealthKey":"HKQuantityTypeIdentifierBodyTemperature","canonicalValue":"51","canonicalUnit":"degC","decision":"reject","reasons":["Outside the supported safety range"]},
           {"index":2,"name":"LDL / HDL ratio","value":"2.4","date":"2025-06-16","appleHealthCategory":"other","decision":"unsupported","reasons":["No matching Apple Health data type"]}
+        ]
+      }
+    }
+    """#
+
+    private static let sampleReadyOnlyOutput = #"""
+    {
+      "extraction": {
+        "sourceSummary": {"fileName":"document.pdf","truncated":false},
+        "patient": {"name":"Sample Patient"},
+        "clinician": {"name":"Dr. Sample Clinician"},
+        "observations": [
+          {"name":"Weight","value":"72","unit":"kg","date":"2025-06-16","sourceText":"Weight 72 kg"}
+        ]
+      },
+      "identityValidation": {"decision":"accept","reasons":[]},
+      "validation": {
+        "summary": {"totalObservations":1,"accepted":1,"rejected":0,"unsupported":0},
+        "observations": [
+          {"index":0,"name":"Weight","value":"72","unit":"kg","date":"2025-06-16","appleHealthCategory":"bodyMeasurement","appleHealthKey":"HKQuantityTypeIdentifierBodyMass","canonicalValue":"72","canonicalUnit":"kg","decision":"accept","reasons":[]}
         ]
       }
     }

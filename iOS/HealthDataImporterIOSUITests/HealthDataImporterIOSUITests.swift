@@ -211,6 +211,59 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testReviewOutcomeFiltersKeepCountsAndReadyDecisionScope() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewDebugOff"
+        app.launch()
+
+        let root = app.descendants(matching: .any)["import-review-screen"]
+        XCTAssertTrue(root.waitForExistence(timeout: 10))
+
+        let ready = app.buttons["review-filter-ready"]
+        let rejected = app.buttons["review-filter-rejected"]
+        let unsupported = app.buttons["review-filter-unsupported"]
+        XCTAssertTrue(ready.exists)
+        XCTAssertTrue(rejected.exists)
+        XCTAssertTrue(unsupported.exists)
+        XCTAssertTrue(ready.isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-0"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["review-observation-1"].exists)
+
+        rejected.tap()
+        XCTAssertTrue(rejected.isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-1"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.descendants(matching: .any)["review-observation-0"].exists)
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Accept 1 Ready Metric")
+        XCTAssertTrue(app.buttons["accept-ready-metrics"].isEnabled)
+
+        unsupported.tap()
+        XCTAssertTrue(unsupported.isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-2"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.descendants(matching: .any)["review-observation-1"].exists)
+
+        let accept = app.buttons["accept-ready-metrics"]
+        let reject = app.buttons["reject-import"]
+        XCTAssertGreaterThanOrEqual(accept.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(reject.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(accept.frame.width, root.frame.width - 40)
+        XCTAssertEqual(accept.frame.width, reject.frame.width, accuracy: 1)
+    }
+
+    func testReviewEmptyFilterAndDebugVisibilityStates() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewReadyOnly"
+        app.launch()
+
+        XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 10))
+        app.buttons["review-filter-rejected"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["empty-review-filter"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["No Rejected Metrics"].exists)
+
+        for sheet in ["originalOCR", "modelInput", "modelResponse", "untokenized"] {
+            XCTAssertFalse(app.buttons["processing-data-\(sheet)"].exists)
+        }
+    }
+
     func testReviewAdaptsToDarkModeLargeTextAndReducedMotion() throws {
         let profiles: [(name: String, arguments: [String])] = [
             ("dark", ["-AppleInterfaceStyle", "Dark"]),
