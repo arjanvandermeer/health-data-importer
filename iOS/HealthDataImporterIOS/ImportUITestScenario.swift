@@ -6,7 +6,10 @@ import SwiftUI
 enum ImportUITestScenario: String {
     case upload
     case processing
+    case processingHosted
+    case processingAutomatic
     case review
+    case reviewDebug
     case documents
     case documentsEmpty
     case documentsSingle
@@ -45,6 +48,28 @@ struct ImportUITestScenarioView: View {
             case .processing:
                 ProcessingScreen(
                     state: .extracting(fileName: "Health report.pdf"),
+                    usesHostedModel: false,
+                    requiresImportReview: true,
+                    canRetry: false,
+                    retry: {},
+                    cancel: {},
+                    continueToReview: {}
+                )
+            case .processingHosted:
+                ProcessingScreen(
+                    state: .extracting(fileName: "Health report.pdf"),
+                    usesHostedModel: true,
+                    requiresImportReview: true,
+                    canRetry: false,
+                    retry: {},
+                    cancel: {},
+                    continueToReview: {}
+                )
+            case .processingAutomatic:
+                ProcessingScreen(
+                    state: .extracting(fileName: "Health report.pdf"),
+                    usesHostedModel: false,
+                    requiresImportReview: false,
                     canRetry: false,
                     retry: {},
                     cancel: {},
@@ -55,6 +80,16 @@ struct ImportUITestScenarioView: View {
                     result: Self.sampleReview,
                     isSubmitting: false,
                     failure: nil,
+                    showProcessingDebugButtons: false,
+                    accept: {},
+                    reject: {}
+                )
+            case .reviewDebug:
+                ImportReviewScreen(
+                    result: Self.sampleReview,
+                    isSubmitting: false,
+                    failure: nil,
+                    showProcessingDebugButtons: true,
                     accept: {},
                     reject: {}
                 )
@@ -90,20 +125,34 @@ struct ImportUITestScenarioView: View {
                     selectDocument: { _ in }
                 )
             case .settings:
-                SettingsScreen {
-                    SampleFileInstallResult(
-                        installedFileNames: ["one.pdf", "two.pdf", "three.pdf"],
-                        destinationDirectory: FileManager.default.temporaryDirectory
-                    )
-                }
+                SettingsScreen(
+                    settings: Self.makeSettingsStore(),
+                    installSamples: {
+                        SampleFileInstallResult(
+                            installedFileNames: ["one.pdf", "two.pdf", "three.pdf"],
+                            destinationDirectory: FileManager.default.temporaryDirectory
+                        )
+                    }
+                )
             case .settingsError:
-                SettingsScreen {
-                    throw SampleFileInstallerError.bundledSamplesUnavailable
-                }
+                SettingsScreen(
+                    settings: Self.makeSettingsStore(),
+                    installSamples: {
+                        throw SampleFileInstallerError.bundledSamplesUnavailable
+                    }
+                )
             case .summary:
                 SummaryScreen(file: Self.sampleFile, recordChanged: {}, recordDeleted: {})
             }
         }
+    }
+
+    private static func makeSettingsStore() -> ImportSettingsStore {
+        ImportSettingsStore(
+            defaults: UserDefaults(
+                suiteName: "HealthDataImporterIOSUITests.\(UUID().uuidString)"
+            )!
+        )
     }
 
     private static let sampleFile = StoredImportedFile(

@@ -936,6 +936,96 @@ import HealthDataImporterCore
     #expect(viewModel.state.reviewResult?.readyObservations.isEmpty == true)
 }
 
+@MainActor
+@Test func disabledReviewAutomaticallyImportsAcceptedMetricsAndArchivesOriginal() async {
+    let importCalls = LockedCounter()
+    let archiveCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        archiveCalls: archiveCalls,
+        importReadyMetrics: { _ in
+            importCalls.increment()
+            return HealthKitImportReceipt(objects: [])
+        }
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(requireReview: false),
+        dependencies: dependencies
+    )
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.completedResult != nil)
+    #expect(viewModel.state.reviewResult == nil)
+    #expect(importCalls.value == 1)
+    #expect(archiveCalls.value == 1)
+}
+
+@MainActor
+@Test func disabledReviewFallsBackToReviewWhenNoMetricsAreReady() async throws {
+    let importCalls = LockedCounter()
+    let archiveCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { _, _, _ in try makeReviewImport(decisions: [.rejected, .unsupported]) },
+        archiveCalls: archiveCalls,
+        importReadyMetrics: { _ in
+            importCalls.increment()
+            return HealthKitImportReceipt(objects: [])
+        }
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(requireReview: false),
+        dependencies: dependencies
+    )
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult != nil)
+    #expect(viewModel.reviewFailure?.title == "No metrics are ready")
+    #expect(importCalls.value == 0)
+    #expect(archiveCalls.value == 0)
+}
+
+@MainActor
+@Test func workflowConfigurationCanChangeOnlyOutsideAnActiveReview() async {
+    let appleConfiguration = LLMConfiguration(
+        provider: .appleFoundation,
+        apiKey: "",
+        model: "apple-foundation",
+        apiKeySource: "on-device"
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        dependencies: makeDependencies()
+    )
+
+    viewModel.apply(
+        configuration: appleConfiguration,
+        workflowOptions: ImportWorkflowOptions(requireReview: true)
+    )
+    #expect(viewModel.providerCapability.name == "Apple Foundation Models")
+
+    viewModel.apply(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(requireReview: true)
+    )
+    #expect(viewModel.providerCapability.name == "OpenRouter")
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.state.reviewResult != nil)
+
+    viewModel.apply(
+        configuration: appleConfiguration,
+        workflowOptions: ImportWorkflowOptions(requireReview: false)
+    )
+    #expect(viewModel.providerCapability.name == "OpenRouter")
+    #expect(viewModel.state.reviewResult != nil)
+}
+
 private func makeDependencies(
     process: @escaping ImportViewModelDependencies.Processor = { _, _, _ in makeValidatedImport() },
     checkForDuplicate: @escaping ImportViewModelDependencies.DuplicateChecker = { _ in },
