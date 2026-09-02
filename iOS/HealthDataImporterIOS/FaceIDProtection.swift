@@ -109,3 +109,22 @@ struct FaceIDLockScreen: View {
         .accessibilityIdentifier("face-id-lock-screen")
     }
 }
+
+struct LifecyclePrivacyScreen: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "heart.text.square.fill")
+                .font(.system(.largeTitle, design: .rounded, weight: .semibold))
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+
+            Text("Health Importer")
+                .font(.title2.weight(.bold))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground))
+        .ignoresSafeArea()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("lifecycle-privacy-screen")
+    }
+}

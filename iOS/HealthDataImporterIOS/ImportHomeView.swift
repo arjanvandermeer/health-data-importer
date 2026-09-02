@@ -25,18 +25,24 @@ struct ImportHomeView: View {
 
     @MainActor
     init() {
-        self.init(faceIDAuthenticator: LocalFaceIDAuthenticator())
+        self.init(
+            faceIDAuthenticator: LocalFaceIDAuthenticator(),
+            dependencies: .live
+        )
     }
 
     @MainActor
-    init(faceIDAuthenticator: any FaceIDAuthenticating) {
+    init(
+        faceIDAuthenticator: any FaceIDAuthenticating,
+        dependencies: ImportViewModelDependencies = .live
+    ) {
         let settings = ImportSettingsStore()
         let faceIDLockController = FaceIDLockController(
             settings: settings,
             authenticator: faceIDAuthenticator
         )
         let configuration = Self.configuration(for: settings.snapshot)
-        let dependencies = ImportViewModelDependencies.live.recordingTelemetry(
+        let dependencies = dependencies.recordingTelemetry(
             with: SentryImportTelemetry.recorder
         )
         _viewModel = State(
@@ -71,11 +77,11 @@ struct ImportHomeView: View {
                 )
                 .navigationDestination(for: ImportRoute.self) { route in
                     destination(for: route)
+                        .privacySensitive()
                 }
             }
-            .allowsHitTesting(!faceIDLockController.isLocked)
-            .accessibilityHidden(faceIDLockController.isLocked)
-            .privacySensitive()
+            .allowsHitTesting(!isContentObscured)
+            .accessibilityHidden(isContentObscured)
 
             if faceIDLockController.isLocked {
                 FaceIDLockScreen(
@@ -83,6 +89,8 @@ struct ImportHomeView: View {
                     failureMessage: faceIDLockController.failureMessage,
                     unlock: unlockWithFaceID
                 )
+            } else if scenePhase != .active {
+                LifecyclePrivacyScreen()
             }
         }
         .task {
@@ -312,6 +320,10 @@ struct ImportHomeView: View {
         Task {
             await faceIDLockController.unlockIfNeeded()
         }
+    }
+
+    private var isContentObscured: Bool {
+        faceIDLockController.isLocked || scenePhase != .active
     }
 
     private var filePickerPresentation: Binding<Bool> {

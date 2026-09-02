@@ -26,6 +26,7 @@ enum ImportUITestScenario: String {
     case settingsFaceIDFailure
     case settingsFaceIDUnavailable
     case faceIDLocked
+    case startupStorageFailure
     case summary
 
     static var current: Self? {
@@ -46,7 +47,15 @@ struct ImportUITestScenarioView: View {
     )
 
     var body: some View {
-        if scenario == .reviewPushed {
+        if scenario == .startupStorageFailure {
+            ImportHomeView(
+                faceIDAuthenticator: UITestFaceIDAuthenticator(
+                    availability: .available,
+                    authenticationResult: true
+                ),
+                dependencies: Self.startupStorageFailureDependencies
+            )
+        } else if scenario == .reviewPushed {
             PushedReviewUITestScenarioView(result: Self.sampleReview)
         } else {
             NavigationStack {
@@ -144,7 +153,7 @@ struct ImportUITestScenarioView: View {
                     accept: {},
                     reject: {}
                 )
-            case .reviewPushed:
+            case .reviewPushed, .startupStorageFailure:
                 EmptyView()
             case .documents:
                 DocumentsScreen(
@@ -337,6 +346,28 @@ struct ImportUITestScenarioView: View {
       }
     }
     """#
+
+    private static let startupStorageFailureDependencies = ImportViewModelDependencies(
+        process: { _, _, _ in throw UITestScenarioError.unexpectedImport },
+        archive: { _, _, _ in throw UITestScenarioError.unexpectedImport },
+        scanStoredFiles: { throw UITestScenarioError.storageUnavailable },
+        startSecurityScopedAccess: { _ in false },
+        stopSecurityScopedAccess: { _ in }
+    )
+}
+
+private enum UITestScenarioError: LocalizedError {
+    case storageUnavailable
+    case unexpectedImport
+
+    var errorDescription: String? {
+        switch self {
+        case .storageUnavailable:
+            "Stored documents are temporarily unavailable."
+        case .unexpectedImport:
+            "The UI test unexpectedly started an import."
+        }
+    }
 }
 
 @MainActor
