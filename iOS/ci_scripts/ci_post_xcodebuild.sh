@@ -1,5 +1,8 @@
 #!/bin/sh
-set -eu
+set -u
+
+generate_testflight_notes() {
+  set -e
 
 if [ "${CI_XCODEBUILD_ACTION:-}" != "archive" ] || [ "${CI_XCODEBUILD_EXIT_CODE:-1}" != "0" ]; then
   exit 0
@@ -30,7 +33,11 @@ if [ -n "$base_commit" ]; then
     exit 1
   fi
 else
-  base_commit=$(git -C "$repository_root" rev-parse "$head_commit^" 2>/dev/null || true)
+  parent_commit=$(git -C "$repository_root" rev-parse "$head_commit^" 2>/dev/null || true)
+  if [ -n "$parent_commit" ] && \
+     git -C "$repository_root" cat-file -e "$parent_commit^{commit}" 2>/dev/null; then
+    base_commit=$parent_commit
+  fi
 fi
 
 if [ -n "$base_commit" ]; then
@@ -107,3 +114,16 @@ trap 'rm -f -- "$temporary_path"' EXIT HUP INT TERM
 mv -- "$temporary_path" "$notes_path"
 trap - EXIT HUP INT TERM
 echo "Generated $notes_path"
+}
+
+(
+  set -e
+  generate_testflight_notes
+)
+status=$?
+
+if [ "$status" -ne 0 ]; then
+  echo "Unable to generate TestFlight notes; continuing without build notes." >&2
+fi
+
+exit 0
