@@ -66,6 +66,10 @@ struct ImportHomeView: View {
                     providerCapability: viewModel.providerCapability,
                     portraitAssetName: portraitAssetName,
                     storageWarning: viewModel.storageWarning,
+                    openSettings: {
+                        SentryImportTelemetry.recordAction("open_settings_from_home")
+                        path.append(.settings)
+                    },
                     selectDocument: {
                         SentryImportTelemetry.recordAction("select_health_document")
                         viewModel.beginSelection()
@@ -355,6 +359,7 @@ struct UploadScreen: View {
     let providerCapability: ImportProviderCapability
     let portraitAssetName: String
     let storageWarning: String?
+    let openSettings: () -> Void
     let selectDocument: () -> Void
     let viewDocuments: () -> Void
 
@@ -431,6 +436,14 @@ struct UploadScreen: View {
         .accessibilityIdentifier("upload-screen")
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: openSettings) {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                .accessibilityIdentifier("home-settings")
+            }
+        }
     }
 }
 
