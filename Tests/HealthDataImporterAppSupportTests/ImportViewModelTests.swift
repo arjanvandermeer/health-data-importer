@@ -286,6 +286,7 @@ import HealthDataImporterCore
     await viewModel.waitForCurrentImport()
     #expect(viewModel.state.reviewResult?.documentTitle == "First")
     viewModel.handleExternalDocument(URL(fileURLWithPath: "/tmp/shared-report.pdf"))
+    #expect(viewModel.state == .reading(fileName: "shared-report.pdf"))
     await viewModel.waitForCurrentImport()
 
     #expect(viewModel.state.reviewResult?.documentTitle == "Shared Report")
