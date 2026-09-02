@@ -5,6 +5,29 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testProductionRootRemainsVisibleAfterStartup() throws {
+        let app = XCUIApplication()
+        app.launchArguments += [
+            "-health-data-importer.settings.v1.requireFaceID", "NO"
+        ]
+        app.launch()
+
+        let root = app.descendants(matching: .any)["upload-screen"]
+        let uploadButton = app.buttons["upload-health-document"]
+        XCTAssertTrue(root.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(uploadButton.isHittable, app.debugDescription)
+
+        Thread.sleep(forTimeInterval: 3)
+
+        XCTAssertTrue(root.exists, "The production root disappeared after startup work completed.")
+        XCTAssertTrue(uploadButton.isHittable, "The production root became non-interactive after startup.")
+
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "production-root-after-startup"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testPrincipalVisualStates() throws {
         try assertVisualState("upload", rootIdentifier: "upload-screen") { app in
             XCTAssertFalse(app.buttons["cancel-upload"].exists)
@@ -170,7 +193,9 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launch()
 
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
-        app.switches["require-import-review"].tap()
+        let reviewToggle = app.switches["require-import-review"]
+        XCTAssertTrue(reveal(reviewToggle, in: app))
+        reviewToggle.tap()
 
         XCTAssertTrue(app.alerts["Turn Off Import Review?"].waitForExistence(timeout: 3))
         app.alerts["Turn Off Import Review?"].buttons["Turn Off Review"].tap()

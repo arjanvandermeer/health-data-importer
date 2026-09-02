@@ -71,11 +71,11 @@ struct ImportHomeView: View {
                 )
                 .navigationDestination(for: ImportRoute.self) { route in
                     destination(for: route)
+                        .privacySensitive()
                 }
             }
-            .allowsHitTesting(!faceIDLockController.isLocked)
-            .accessibilityHidden(faceIDLockController.isLocked)
-            .privacySensitive()
+            .allowsHitTesting(!isContentObscured)
+            .accessibilityHidden(isContentObscured)
 
             if faceIDLockController.isLocked {
                 FaceIDLockScreen(
@@ -83,6 +83,8 @@ struct ImportHomeView: View {
                     failureMessage: faceIDLockController.failureMessage,
                     unlock: unlockWithFaceID
                 )
+            } else if scenePhase != .active {
+                LifecyclePrivacyScreen()
             }
         }
         .task {
@@ -312,6 +314,10 @@ struct ImportHomeView: View {
         Task {
             await faceIDLockController.unlockIfNeeded()
         }
+    }
+
+    private var isContentObscured: Bool {
+        faceIDLockController.isLocked || scenePhase != .active
     }
 
     private var filePickerPresentation: Binding<Bool> {
