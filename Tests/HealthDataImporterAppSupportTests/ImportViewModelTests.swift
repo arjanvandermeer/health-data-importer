@@ -81,6 +81,7 @@ import HealthDataImporterCore
         Issue.record("Expected completed state, got \(viewModel.state)")
         return
     }
+    #expect(completed.processingData == nil)
     #expect(completed.summary.accepted == 1)
     #expect(submittedImports.values.count == 1)
     #expect(submittedImports.values[0].observations.map(\.decision) == [.accepted])
@@ -94,6 +95,273 @@ import HealthDataImporterCore
     #expect(viewModel.state == .idle)
     viewModel.cancelImport()
     #expect(viewModel.state == .idle)
+}
+
+@MainActor
+@Test func intermediateWorkflowPreparesLocallyAndWaitsForExplicitAnalysis() async {
+    let prepareCalls = LockedCounter()
+    let modelCalls = LockedCounter()
+    let context = ImportPreparationContext(
+        fileName: "report.pdf",
+        documentType: "pdf",
+        pageCount: 4,
+        fileSizeBytes: 2_400_000,
+        providerCapability: ImportProviderCapability(configuration: appSupportTestConfiguration),
+        originalOCRData: "Height 178 cm",
+        modelInput: "Height TOKEN_AAAA TOKEN_AAAB"
+    )
+    let dependencies = makeDependencies(
+        prepare: { _, _, progress in
+            prepareCalls.increment()
+            await progress(.reading)
+            await progress(.validatingInput)
+            return PreparedImportWorkflow(context: context) { progress in
+                modelCalls.increment()
+                await progress(.extracting)
+                await progress(.validatingResults)
+                return makeValidatedImport()
+            }
+        }
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: true),
+        dependencies: dependencies
+    )
+
+    viewModel.continueAnalysis()
+    #expect(viewModel.state == .idle)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(prepareCalls.value == 1)
+    #expect(modelCalls.value == 0)
+    #expect(viewModel.state.preparationContext == context)
+    #expect(viewModel.activePreparationContext == context)
+
+    viewModel.applyPendingPreparationSettings(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: true)
+    )
+    #expect(modelCalls.value == 0)
+
+    viewModel.continueAnalysis()
+    await viewModel.waitForCurrentImport()
+
+    #expect(modelCalls.value == 1)
+    #expect(viewModel.state.reviewResult != nil)
+}
+
+@MainActor
+@Test func disablingIntermediateScreenWhileAwaitingStartsAnalysis() async {
+    let modelCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        prepare: { _, configuration, _ in
+            PreparedImportWorkflow(
+                context: ImportPreparationContext(
+                    fileName: "report.pdf",
+                    documentType: "pdf",
+                    providerCapability: ImportProviderCapability(configuration: configuration),
+                    originalOCRData: "Height 178 cm",
+                    modelInput: "Height TOKEN_AAAA TOKEN_AAAB"
+                ),
+                continuation: { _ in
+                    modelCalls.increment()
+                    return makeValidatedImport()
+                }
+            )
+        }
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: true),
+        dependencies: dependencies
+    )
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    viewModel.applyPendingPreparationSettings(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: false)
+    )
+    await viewModel.waitForCurrentImport()
+
+    #expect(modelCalls.value == 1)
+    #expect(viewModel.state.reviewResult != nil)
+}
+
+@MainActor
+@Test func intermediatePreparationDeadlineFailsWithoutExposingPreparedData() async {
+    let preparationStarted = AsyncSignal()
+    let dependencies = makeDependencies(
+        prepare: { _, configuration, _ in
+            await preparationStarted.signal()
+            try await Task.sleep(for: .seconds(30))
+            return PreparedImportWorkflow(
+                context: ImportPreparationContext(
+                    fileName: "late.pdf",
+                    documentType: "pdf",
+                    providerCapability: ImportProviderCapability(configuration: configuration),
+                    originalOCRData: "late OCR",
+                    modelInput: "late input"
+                ),
+                continuation: { _ in makeValidatedImport() }
+            )
+        },
+        importTimeout: .seconds(300),
+        sleep: { _ in await preparationStarted.wait() }
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: true),
+        dependencies: dependencies
+    )
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.failure?.title == "Import timed out")
+    #expect(viewModel.activePreparationContext == nil)
+}
+
+@MainActor
+@Test func cancellingBeforeAnalysisClearsAllTemporaryPreparationData() async {
+    let context = ImportPreparationContext(
+        fileName: "report.pdf",
+        documentType: "pdf",
+        providerCapability: ImportProviderCapability(configuration: appSupportTestConfiguration),
+        originalOCRData: "sensitive OCR",
+        modelInput: "sensitive tokenized input"
+    )
+    let dependencies = makeDependencies(
+        prepare: { _, _, _ in
+            PreparedImportWorkflow(context: context) { _ in makeValidatedImport() }
+        }
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: true),
+        dependencies: dependencies
+    )
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.activePreparationContext != nil)
+
+    viewModel.cancelImport()
+
+    #expect(viewModel.state == .cancelled)
+    #expect(viewModel.activePreparationContext == nil)
+}
+
+@MainActor
+@Test func disabledIntermediateScreenSkipsPreparationAndStartsModelProcessing() async {
+    let prepareCalls = LockedCounter()
+    let processCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { _, _, _ in
+            processCalls.increment()
+            return makeValidatedImport()
+        },
+        prepare: { _, configuration, _ in
+            prepareCalls.increment()
+            return PreparedImportWorkflow(
+                context: ImportPreparationContext(
+                    fileName: "report.pdf",
+                    documentType: "pdf",
+                    providerCapability: ImportProviderCapability(configuration: configuration),
+                    originalOCRData: "",
+                    modelInput: ""
+                ),
+                continuation: { _ in makeValidatedImport() }
+            )
+        }
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: false),
+        dependencies: dependencies
+    )
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(prepareCalls.value == 0)
+    #expect(processCalls.value == 1)
+    #expect(viewModel.state.reviewResult != nil)
+}
+
+@MainActor
+@Test func changingProviderBeforeAnalysisRepreparesWithoutStartingEitherModel() async {
+    let prepareCalls = LockedCounter()
+    let modelCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        prepare: { _, configuration, _ in
+            prepareCalls.increment()
+            return PreparedImportWorkflow(
+                context: ImportPreparationContext(
+                    fileName: "report.pdf",
+                    documentType: "pdf",
+                    providerCapability: ImportProviderCapability(configuration: configuration),
+                    originalOCRData: "Height 178 cm",
+                    modelInput: "Height TOKEN_AAAA TOKEN_AAAB"
+                ),
+                continuation: { _ in
+                    modelCalls.increment()
+                    return makeValidatedImport()
+                }
+            )
+        }
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: true),
+        dependencies: dependencies
+    )
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.activePreparationContext?.providerCapability.name == "OpenRouter")
+
+    viewModel.applyPendingPreparationSettings(
+        configuration: LLMConfiguration(
+            provider: .appleFoundation,
+            apiKey: "",
+            model: "system",
+            apiKeySource: "none"
+        ),
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: true)
+    )
+    await viewModel.waitForCurrentImport()
+
+    #expect(prepareCalls.value == 2)
+    #expect(modelCalls.value == 0)
+    #expect(viewModel.activePreparationContext?.providerCapability.name == "Apple Foundation Models")
+}
+
+@Test func defaultPreparationDependencyWrapsLegacyProcessorWithoutRunningItEarly() async throws {
+    let processCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { _, _, _ in
+            processCalls.increment()
+            return makeValidatedImport()
+        }
+    )
+    let preparation = try await dependencies.prepare(
+        URL(fileURLWithPath: "/tmp/report.pdf"),
+        appSupportTestConfiguration,
+        { _ in }
+    )
+
+    #expect(processCalls.value == 0)
+    #expect(preparation.context.fileName == "report.pdf")
+    #expect(preparation.context.documentType == "pdf")
+    #expect(preparation.context.providerCapability.name == "OpenRouter")
+
+    _ = try await preparation.process { _ in }
+    #expect(processCalls.value == 1)
 }
 
 @MainActor
@@ -286,6 +554,7 @@ import HealthDataImporterCore
     await viewModel.waitForCurrentImport()
     #expect(viewModel.state.reviewResult?.documentTitle == "First")
     viewModel.handleExternalDocument(URL(fileURLWithPath: "/tmp/shared-report.pdf"))
+    #expect(viewModel.state == .reading(fileName: "shared-report.pdf"))
     await viewModel.waitForCurrentImport()
 
     #expect(viewModel.state.reviewResult?.documentTitle == "Shared Report")
@@ -642,7 +911,17 @@ import HealthDataImporterCore
     for (state, title) in processingStates {
         #expect(state.isProcessing)
         #expect(state.progressTitle == title)
+        #expect(state.fileName == "report.pdf")
     }
+    let preparationContext = ImportPreparationContext(
+        fileName: "prepared.pdf",
+        documentType: "pdf",
+        providerCapability: ImportProviderCapability(configuration: appSupportTestConfiguration),
+        originalOCRData: "",
+        modelInput: ""
+    )
+    #expect(ImportWorkflowState.awaitingAnalysis(preparationContext).fileName == "prepared.pdf")
+    #expect(ImportWorkflowState.idle.fileName == nil)
     #expect(!ImportWorkflowState.idle.isProcessing)
     #expect(ImportWorkflowState.idle.progressTitle == nil)
     #expect(ImportWorkflowState.completed(completed).completedResult == completed)
@@ -1002,7 +1281,7 @@ import HealthDataImporterCore
         dependencies: makeDependencies()
     )
 
-    viewModel.apply(
+    viewModel.applyPendingPreparationSettings(
         configuration: appleConfiguration,
         workflowOptions: ImportWorkflowOptions(requireReview: true)
     )
@@ -1028,6 +1307,7 @@ import HealthDataImporterCore
 
 private func makeDependencies(
     process: @escaping ImportViewModelDependencies.Processor = { _, _, _ in makeValidatedImport() },
+    prepare: ImportViewModelDependencies.Preparer? = nil,
     checkForDuplicate: @escaping ImportViewModelDependencies.DuplicateChecker = { _ in },
     archiveCalls: LockedCounter = LockedCounter(),
     importReadyMetrics: @escaping ImportViewModelDependencies.ReadyMetricImporter = { _ in
@@ -1045,6 +1325,7 @@ private func makeDependencies(
 ) -> ImportViewModelDependencies {
     ImportViewModelDependencies(
         process: process,
+        prepare: prepare,
         archive: { processed, _, _ in
             archiveCalls.increment()
             return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)

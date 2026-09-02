@@ -11,6 +11,12 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(app.buttons["upload-health-document"].exists)
             XCTAssertTrue(app.buttons["view-uploaded-documents"].exists)
         }
+        try assertVisualState("beforeAnalysis", rootIdentifier: "before-analysis-screen") { app in
+            XCTAssertTrue(app.buttons["analyze-document"].exists)
+            XCTAssertTrue(app.buttons["cancel-before-analysis"].exists)
+            XCTAssertTrue(app.buttons["before-analysis-settings"].exists)
+            XCTAssertFalse(app.buttons["before-analysis-data-originalOCR"].exists)
+        }
         try assertVisualState("processing", rootIdentifier: "processing-screen")
         try assertVisualState("review", rootIdentifier: "import-review-screen") { app in
             XCTAssertTrue(app.buttons["accept-ready-metrics"].exists)
@@ -23,12 +29,125 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testBeforeAnalysisProviderDisclosureAndDebugControls() throws {
+        try assertVisualState("beforeAnalysisHosted", rootIdentifier: "before-analysis-screen") { app in
+            XCTAssertTrue(app.staticTexts["Gemini"].exists)
+            XCTAssertTrue(app.staticTexts["Hosted · Tokenized"].exists)
+        }
+        try assertVisualState("beforeAnalysisDebug", rootIdentifier: "before-analysis-screen") { app in
+            XCTAssertTrue(app.buttons["before-analysis-data-originalOCR"].exists)
+            XCTAssertTrue(app.buttons["before-analysis-data-modelInput"].exists)
+            app.buttons["before-analysis-data-modelInput"].tap()
+            XCTAssertTrue(
+                app.descendants(matching: .any)["processing-data-sheet-modelInput"]
+                    .waitForExistence(timeout: 5)
+            )
+        }
+    }
+
+    func testProcessingDebugActionsExposeOnlyAvailableRepresentations() throws {
+        try assertVisualState("processingDebug", rootIdentifier: "processing-screen") { app in
+            XCTAssertTrue(app.buttons["processing-live-data-originalOCR"].isEnabled)
+            XCTAssertTrue(app.buttons["processing-live-data-modelInput"].isEnabled)
+            XCTAssertFalse(app.buttons["processing-live-data-modelResponse"].isEnabled)
+            XCTAssertFalse(app.buttons["processing-live-data-untokenized"].isEnabled)
+            XCTAssertTrue(app.buttons["cancel-analysis"].exists)
+        }
+    }
+
+    func testBeforeAnalysisAdaptsToDarkModeLargeTextAndReducedMotion() throws {
+        let profiles: [(String, [String])] = [
+            ("dark", ["-AppleInterfaceStyle", "Dark"]),
+            (
+                "accessibility-text",
+                ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityExtraExtraExtraLarge"]
+            ),
+            ("reduced-motion", ["-UIAccessibilityReduceMotionEnabled", "YES"])
+        ]
+
+        for profile in profiles {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "beforeAnalysis"
+            app.launchArguments += profile.1
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["before-analysis-screen"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["analyze-document"].exists)
+
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "before-analysis-\(profile.0)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
     func testSettingsScreenMatchesApprovedControls() throws {
         try assertVisualState("settings", rootIdentifier: "settings-screen") { app in
             XCTAssertTrue(app.descendants(matching: .any)["model-appleFoundation"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["model-hosted"].exists)
-            XCTAssertTrue(app.switches["require-import-review"].exists)
-            XCTAssertTrue(app.switches["show-processing-debug-buttons"].exists)
+            XCTAssertTrue(reveal(app.switches["require-face-id"], in: app))
+            XCTAssertTrue(reveal(app.switches["require-import-review"], in: app))
+            XCTAssertTrue(reveal(app.switches["show-processing-debug-buttons"], in: app))
+        }
+    }
+
+    func testFaceIDSettingMatchesApprovedEnabledAndUnavailableStates() throws {
+        try assertVisualState("settingsFaceIDEnabled", rootIdentifier: "settings-screen") { app in
+            let toggle = app.switches["require-face-id"]
+            XCTAssertTrue(toggle.exists)
+            XCTAssertEqual(toggle.value as? String, "1")
+            XCTAssertTrue(
+                app.staticTexts[
+                    "When on, Health Importer locks whenever you leave the app and uses Face ID to unlock."
+                ].exists
+            )
+        }
+
+        try assertVisualState("settingsFaceIDUnavailable", rootIdentifier: "settings-screen") { app in
+            let toggle = app.switches["require-face-id"]
+            XCTAssertTrue(toggle.exists)
+            XCTAssertFalse(toggle.isEnabled)
+            XCTAssertTrue(app.staticTexts["Face ID isn't available on this device."].exists)
+        }
+    }
+
+    func testFaceIDEnablementRequiresSuccessfulAuthentication() throws {
+        let enabledApp = XCUIApplication()
+        enabledApp.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        enabledApp.launch()
+        XCTAssertTrue(
+            enabledApp.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10)
+        )
+        let enabledToggle = enabledApp.switches["require-face-id"]
+        XCTAssertTrue(reveal(enabledToggle, in: enabledApp))
+        tapSwitchControl(enabledToggle)
+        XCTAssertTrue(
+            waitForSwitch(enabledToggle, value: "1"),
+            enabledApp.debugDescription
+        )
+        enabledApp.terminate()
+
+        let failedApp = XCUIApplication()
+        failedApp.launchEnvironment["UI_TEST_SCENARIO"] = "settingsFaceIDFailure"
+        failedApp.launch()
+        XCTAssertTrue(
+            failedApp.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10)
+        )
+        let failedToggle = failedApp.switches["require-face-id"]
+        XCTAssertTrue(reveal(failedToggle, in: failedApp))
+        tapSwitchControl(failedToggle)
+        XCTAssertTrue(
+            failedApp.descendants(matching: .any)["face-id-setting-failure"]
+                .waitForExistence(timeout: 3)
+        )
+        XCTAssertEqual(failedToggle.value as? String, "0")
+    }
+
+    func testFaceIDLockScreenDoesNotExposeImportControls() throws {
+        try assertVisualState("faceIDLocked", rootIdentifier: "face-id-lock-screen") { app in
+            XCTAssertTrue(app.buttons["unlock-with-face-id"].exists)
+            XCTAssertFalse(app.buttons["upload-health-document"].exists)
+            XCTAssertFalse(app.buttons["view-uploaded-documents"].exists)
         }
     }
 
@@ -89,6 +208,59 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             screenshot.lifetime = .keepAlways
             add(screenshot)
             app.terminate()
+        }
+    }
+
+    func testReviewOutcomeFiltersKeepCountsAndReadyDecisionScope() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewDebugOff"
+        app.launch()
+
+        let root = app.descendants(matching: .any)["import-review-screen"]
+        XCTAssertTrue(root.waitForExistence(timeout: 10))
+
+        let ready = app.buttons["review-filter-ready"]
+        let rejected = app.buttons["review-filter-rejected"]
+        let unsupported = app.buttons["review-filter-unsupported"]
+        XCTAssertTrue(ready.exists)
+        XCTAssertTrue(rejected.exists)
+        XCTAssertTrue(unsupported.exists)
+        XCTAssertTrue(ready.isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-0"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["review-observation-1"].exists)
+
+        rejected.tap()
+        XCTAssertTrue(rejected.isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-1"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.descendants(matching: .any)["review-observation-0"].exists)
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Accept 1 Ready Metric")
+        XCTAssertTrue(app.buttons["accept-ready-metrics"].isEnabled)
+
+        unsupported.tap()
+        XCTAssertTrue(unsupported.isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-2"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.descendants(matching: .any)["review-observation-1"].exists)
+
+        let accept = app.buttons["accept-ready-metrics"]
+        let reject = app.buttons["reject-import"]
+        XCTAssertGreaterThanOrEqual(accept.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(reject.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(accept.frame.width, root.frame.width - 40)
+        XCTAssertEqual(accept.frame.width, reject.frame.width, accuracy: 1)
+    }
+
+    func testReviewEmptyFilterAndDebugVisibilityStates() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewReadyOnly"
+        app.launch()
+
+        XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 10))
+        app.buttons["review-filter-rejected"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["empty-review-filter"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["No Rejected Metrics"].exists)
+
+        for sheet in ["originalOCR", "modelInput", "modelResponse", "untokenized"] {
+            XCTAssertFalse(app.buttons["processing-data-\(sheet)"].exists)
         }
     }
 
@@ -280,10 +452,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-        for _ in 0..<4 where !element.exists {
+        for _ in 0..<4 where !element.isHittable {
             app.swipeUp()
         }
-        return element.exists
+        return element.isHittable
+    }
+
+    private func tapSwitchControl(_ element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    }
+
+    private func waitForSwitch(_ element: XCUIElement, value: String) -> Bool {
+        let predicate = NSPredicate(format: "value == %@", value)
+        return XCTWaiter.wait(
+            for: [XCTNSPredicateExpectation(predicate: predicate, object: element)],
+            timeout: 3
+        ) == .completed
     }
 
     private func assertVisualState(

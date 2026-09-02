@@ -120,26 +120,34 @@ import Testing
         encoding: .utf8
     )
 
-    for screen in ["UploadScreen", "ProcessingScreen", "ImportReviewScreen", "DocumentsScreen", "SummaryScreen"] {
+    for screen in ["UploadScreen", "BeforeAnalysisScreen", "ProcessingScreen", "ImportReviewScreen", "DocumentsScreen", "SummaryScreen"] {
         #expect(appSource.contains("struct \(screen)"))
     }
     #expect(appSource.contains("Upload Health Document"))
     #expect(appSource.contains("View Uploaded Documents"))
-    #expect(appSource.contains("Finding supported health data"))
+    #expect(appSource.contains("Analyzing health data"))
+    #expect(appSource.contains("Analyze Document"))
+    #expect(appSource.contains("PROCESSING DATA · DEBUG ENABLED"))
+    #expect(appSource.contains("Apple Health compatibility check"))
     #expect(appSource.contains("Remove All Health Data"))
-    #expect(appSource.contains("Original OCR data"))
-    #expect(appSource.contains("Sent to model"))
-    #expect(appSource.contains("Received from model"))
+    #expect(appSource.contains("OCR text"))
+    #expect(appSource.contains("Model input"))
+    #expect(appSource.contains("Model response"))
     #expect(appSource.contains("Untokenized data"))
+    #expect(appSource.contains("review-filter-ready"))
+    #expect(appSource.contains("review-filter-rejected"))
+    #expect(appSource.contains("review-filter-unsupported"))
+    #expect(appSource.contains("showProcessingDebugButtons"))
     #expect(appSource.contains("viewModel.acceptReview()"))
     #expect(appSource.contains("viewModel.rejectReview()"))
     #expect(appSource.contains("accessibilityReduceMotion"))
     #expect(appSource.contains("viewModel.retryImport()"))
     #expect(!appSource.contains("accessibilityIdentifier(\"cancel-upload\")"))
     #expect(appSource.contains("viewModel.cancelImport()"))
-    #expect(appSource.contains("Button(role: .cancel, action: cancel)"))
+    #expect(appSource.contains("Button(\"Cancel Analysis\", role: .cancel, action: cancel)"))
+    #expect(appSource.contains("state.isProcessing || viewModel.state.isAwaitingAnalysis"))
     #expect(appSource.components(separatedBy: "accessibilityIdentifier(\"open-settings\")").count == 2)
-    for screen in ["upload-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
+    for screen in ["upload-screen", "before-analysis-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
         #expect(appSource.contains("accessibilityIdentifier(\"\(screen)\")"))
         #expect(uiTests.contains("\"\(screen)\""))
     }
@@ -184,7 +192,9 @@ import Testing
     #expect(project.contains("lastKnownFileType = folder; name = Samples; path = ../Samples"))
     #expect(project.contains("Samples in Resources"))
     #expect(!project.contains("dummy_health_report.pdf in Resources"))
-    #expect(appSource.contains("SettingsScreen(settings: settings)"))
+    #expect(appSource.contains("SettingsScreen("))
+    #expect(appSource.contains("settings: settings"))
+    #expect(appSource.contains("faceIDLockController: faceIDLockController"))
     #expect(settingsSource.contains("struct SettingsScreen"))
     #expect(settingsSource.contains("DEVELOPER OPTIONS"))
     #expect(settingsSource.contains("Install Sample Files"))
@@ -443,6 +453,11 @@ import Testing
     #expect(home.contains(".onOpenURL { url in"))
     #expect(home.contains("path = []"))
     #expect(home.contains("viewModel.handleExternalDocument(url)"))
+    #expect(
+        home.contains(
+            "viewModel.handleExternalDocument(url)\n            updateNavigation(for: viewModel.state)"
+        )
+    )
     #expect(home.contains("SentryImportTelemetry.recordAction(\"external_document_opened\")"))
 }
 

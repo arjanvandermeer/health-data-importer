@@ -9,7 +9,65 @@ public enum ImportProcessingStage: String, CaseIterable, Sendable {
 
 public typealias ImportProgressHandler = @Sendable (ImportProcessingStage) async -> Void
 
+public struct PreparedImport: Sendable {
+    public let sourceFileName: String
+    public let documentType: String
+    public let pageCount: Int?
+    public let fileSizeBytes: Int64?
+    public let originalOCRData: String
+    public let modelInput: String
+
+    fileprivate let document: ImportedDocument
+    fileprivate let locallyInferredDate: String?
+    fileprivate let inputValidation: PromptInjectionValidationOutcome
+
+    fileprivate init(
+        document: ImportedDocument,
+        locallyInferredDate: String?,
+        inputValidation: PromptInjectionValidationOutcome,
+        modelInput: String
+    ) {
+        sourceFileName = document.fileName
+        documentType = document.documentType
+        pageCount = document.pageCount
+        fileSizeBytes = try? document.url.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(Int64.init)
+        originalOCRData = document.text
+        self.modelInput = modelInput
+        self.document = document
+        self.locallyInferredDate = locallyInferredDate
+        self.inputValidation = inputValidation
+    }
+}
+
 public enum HealthDataImporterEngine {
+    public static func prepareImport(
+        at fileURL: URL,
+        configuration: LLMConfiguration,
+        promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent,
+        progress: @escaping ImportProgressHandler = { _ in }
+    ) async throws -> PreparedImport {
+        try await prepareImport(
+            at: fileURL,
+            configuration: configuration,
+            pipeline: .live(promptInjectionPolicy: promptInjectionPolicy),
+            progress: progress
+        )
+    }
+
+    public static func continueImport(
+        _ preparedImport: PreparedImport,
+        configuration: LLMConfiguration,
+        promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent,
+        progress: @escaping ImportProgressHandler = { _ in }
+    ) async throws -> ProcessedImport {
+        try await continueImport(
+            preparedImport,
+            configuration: configuration,
+            pipeline: .live(promptInjectionPolicy: promptInjectionPolicy),
+            progress: progress
+        )
+    }
+
     public static func processFile(
         at fileURL: URL,
         configuration: LLMConfiguration,
@@ -66,6 +124,28 @@ public enum HealthDataImporterEngine {
     ) async throws -> ProcessedImport {
         try await pipeline.processImport(at: fileURL, configuration: configuration, progress: progress)
     }
+
+    static func prepareImport(
+        at fileURL: URL,
+        configuration: LLMConfiguration,
+        pipeline: HealthDataImportPipeline,
+        progress: @escaping ImportProgressHandler
+    ) async throws -> PreparedImport {
+        try await pipeline.prepareImport(at: fileURL, configuration: configuration, progress: progress)
+    }
+
+    static func continueImport(
+        _ preparedImport: PreparedImport,
+        configuration: LLMConfiguration,
+        pipeline: HealthDataImportPipeline,
+        progress: @escaping ImportProgressHandler
+    ) async throws -> ProcessedImport {
+        try await pipeline.processPreparedImport(
+            preparedImport,
+            configuration: configuration,
+            progress: progress
+        )
+    }
 }
 
 struct HealthDataImportPipeline {
@@ -89,6 +169,55 @@ struct HealthDataImportPipeline {
     let validateResult: ResultValidator
     let formatResult: ResultFormatter
 
+    func prepareImport(
+        at fileURL: URL,
+        configuration: LLMConfiguration,
+        progress: @escaping ImportProgressHandler = { _ in }
+    ) async throws -> PreparedImport {
+        await progress(.reading)
+        try Task.checkCancellation()
+        let document = try readDocument(fileURL)
+        let locallyInferredDate = inferDocumentDate(document.text)
+        await progress(.validatingInput)
+        try Task.checkCancellation()
+        let inputValidation = try validateInput(document)
+        try Task.checkCancellation()
+        let modelInput = try await ExtractionPipeline(
+            providerFactory: ModelProviderFactory()
+        ).modelInputPreview(for: document, configuration: configuration)
+        try Task.checkCancellation()
+        return PreparedImport(
+            document: document,
+            locallyInferredDate: locallyInferredDate,
+            inputValidation: inputValidation,
+            modelInput: modelInput
+        )
+    }
+
+    func processPreparedImport(
+        _ preparedImport: PreparedImport,
+        configuration: LLMConfiguration,
+        progress: @escaping ImportProgressHandler = { _ in }
+    ) async throws -> ProcessedImport {
+        let extraction = try await extractModelResult(preparedImport.document, configuration, progress)
+        let result = extraction.content
+        try Task.checkCancellation()
+        await progress(.validatingResults)
+        try Task.checkCancellation()
+        let identityValidation = try await validateIdentity(result)
+        try Task.checkCancellation()
+        let validated = try validateResult(result, identityValidation)
+        try Task.checkCancellation()
+
+        return ProcessedImport(
+            output: try formatResult(validated),
+            documentDate: extractedDocumentDate(from: result) ?? preparedImport.locallyInferredDate,
+            inputValidation: preparedImport.inputValidation,
+            promptSource: extraction.promptSource,
+            processingData: extraction.processingData
+        )
+    }
+
     func processFile(
         at fileURL: URL,
         configuration: LLMConfiguration,
@@ -102,30 +231,15 @@ struct HealthDataImportPipeline {
         configuration: LLMConfiguration,
         progress: @escaping ImportProgressHandler = { _ in }
     ) async throws -> ProcessedImport {
-        await progress(.reading)
-        try Task.checkCancellation()
-        let document = try readDocument(fileURL)
-        let locallyInferredDate = inferDocumentDate(document.text)
-        await progress(.validatingInput)
-        try Task.checkCancellation()
-        let inputValidation = try validateInput(document)
-        try Task.checkCancellation()
-        let extraction = try await extractModelResult(document, configuration, progress)
-        let result = extraction.content
-        try Task.checkCancellation()
-        await progress(.validatingResults)
-        try Task.checkCancellation()
-        let identityValidation = try await validateIdentity(result)
-        try Task.checkCancellation()
-        let validated = try validateResult(result, identityValidation)
-        try Task.checkCancellation()
-
-        return ProcessedImport(
-            output: try formatResult(validated),
-            documentDate: extractedDocumentDate(from: result) ?? locallyInferredDate,
-            inputValidation: inputValidation,
-            promptSource: extraction.promptSource,
-            processingData: extraction.processingData
+        let preparedImport = try await prepareImport(
+            at: fileURL,
+            configuration: configuration,
+            progress: progress
+        )
+        return try await processPreparedImport(
+            preparedImport,
+            configuration: configuration,
+            progress: progress
         )
     }
 

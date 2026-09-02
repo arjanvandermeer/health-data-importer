@@ -5,17 +5,27 @@ import SwiftUI
 
 enum ImportUITestScenario: String {
     case upload
+    case beforeAnalysis
+    case beforeAnalysisHosted
+    case beforeAnalysisDebug
     case processing
+    case processingDebug
     case processingHosted
     case processingAutomatic
     case review
     case reviewDebug
     case reviewPushed
+    case reviewDebugOff
+    case reviewReadyOnly
     case documents
     case documentsEmpty
     case documentsSingle
     case settings
     case settingsError
+    case settingsFaceIDEnabled
+    case settingsFaceIDFailure
+    case settingsFaceIDUnavailable
+    case faceIDLocked
     case summary
 
     static var current: Self? {
@@ -49,11 +59,51 @@ struct ImportUITestScenarioView: View {
                     selectDocument: {},
                     viewDocuments: {}
                 )
+            case .beforeAnalysis:
+                BeforeAnalysisScreen(
+                    context: Self.applePreparation,
+                    showProcessingDebugButtons: false,
+                    openSettings: {},
+                    analyze: {},
+                    cancel: {}
+                )
+            case .beforeAnalysisHosted:
+                BeforeAnalysisScreen(
+                    context: Self.hostedPreparation,
+                    showProcessingDebugButtons: false,
+                    openSettings: {},
+                    analyze: {},
+                    cancel: {}
+                )
+            case .beforeAnalysisDebug:
+                BeforeAnalysisScreen(
+                    context: Self.applePreparation,
+                    showProcessingDebugButtons: true,
+                    openSettings: {},
+                    analyze: {},
+                    cancel: {}
+                )
             case .processing:
                 ProcessingScreen(
                     state: .extracting(fileName: "Health report.pdf"),
+                    context: Self.applePreparation,
                     usesHostedModel: false,
                     requiresImportReview: true,
+                    showProcessingDebugButtons: false,
+                    processingData: nil,
+                    canRetry: false,
+                    retry: {},
+                    cancel: {},
+                    continueToReview: {}
+                )
+            case .processingDebug:
+                ProcessingScreen(
+                    state: .extracting(fileName: "Health report.pdf"),
+                    context: Self.applePreparation,
+                    usesHostedModel: false,
+                    requiresImportReview: true,
+                    showProcessingDebugButtons: true,
+                    processingData: nil,
                     canRetry: false,
                     retry: {},
                     cancel: {},
@@ -62,8 +112,11 @@ struct ImportUITestScenarioView: View {
             case .processingHosted:
                 ProcessingScreen(
                     state: .extracting(fileName: "Health report.pdf"),
+                    context: Self.hostedPreparation,
                     usesHostedModel: true,
                     requiresImportReview: true,
+                    showProcessingDebugButtons: false,
+                    processingData: nil,
                     canRetry: false,
                     retry: {},
                     cancel: {},
@@ -72,28 +125,22 @@ struct ImportUITestScenarioView: View {
             case .processingAutomatic:
                 ProcessingScreen(
                     state: .extracting(fileName: "Health report.pdf"),
+                    context: Self.applePreparation,
                     usesHostedModel: false,
                     requiresImportReview: false,
+                    showProcessingDebugButtons: false,
+                    processingData: nil,
                     canRetry: false,
                     retry: {},
                     cancel: {},
                     continueToReview: {}
                 )
-            case .review:
+            case .review, .reviewDebug, .reviewDebugOff, .reviewReadyOnly:
                 ImportReviewScreen(
-                    result: Self.sampleReview,
+                    result: scenario == .reviewReadyOnly ? Self.sampleReadyOnlyReview : Self.sampleReview,
                     isSubmitting: false,
                     failure: nil,
-                    showProcessingDebugButtons: false,
-                    accept: {},
-                    reject: {}
-                )
-            case .reviewDebug:
-                ImportReviewScreen(
-                    result: Self.sampleReview,
-                    isSubmitting: false,
-                    failure: nil,
-                    showProcessingDebugButtons: true,
+                    showProcessingDebugButtons: scenario == .reviewDebug,
                     accept: {},
                     reject: {}
                 )
@@ -131,8 +178,7 @@ struct ImportUITestScenarioView: View {
                     selectDocument: { _ in }
                 )
             case .settings:
-                SettingsScreen(
-                    settings: Self.makeSettingsStore(),
+                SettingsTestScenarioView(
                     installSamples: {
                         SampleFileInstallResult(
                             installedFileNames: ["one.pdf", "two.pdf", "three.pdf"],
@@ -141,11 +187,26 @@ struct ImportUITestScenarioView: View {
                     }
                 )
             case .settingsError:
-                SettingsScreen(
-                    settings: Self.makeSettingsStore(),
+                SettingsTestScenarioView(
                     installSamples: {
                         throw SampleFileInstallerError.bundledSamplesUnavailable
                     }
+                )
+            case .settingsFaceIDEnabled:
+                SettingsTestScenarioView(requireFaceID: true)
+            case .settingsFaceIDFailure:
+                SettingsTestScenarioView(authenticationResult: false)
+            case .settingsFaceIDUnavailable:
+                SettingsTestScenarioView(
+                    availability: .unavailable(
+                        reason: "Face ID isn't available on this device."
+                    )
+                )
+            case .faceIDLocked:
+                FaceIDLockScreen(
+                    isAuthenticating: false,
+                    failureMessage: nil,
+                    unlock: {}
                 )
             case .summary:
                 SummaryScreen(file: Self.sampleFile, recordChanged: {}, recordDeleted: {})
@@ -154,13 +215,37 @@ struct ImportUITestScenarioView: View {
         }
     }
 
-    private static func makeSettingsStore() -> ImportSettingsStore {
-        ImportSettingsStore(
-            defaults: UserDefaults(
-                suiteName: "HealthDataImporterIOSUITests.\(UUID().uuidString)"
-            )!
-        )
-    }
+    private static let applePreparation = ImportPreparationContext(
+        fileName: "Health_Check_June_2025.pdf",
+        documentType: "pdf",
+        pageCount: 4,
+        fileSizeBytes: 2_400_000,
+        providerCapability: ImportProviderCapability(
+            configuration: LLMConfiguration(
+                provider: .appleFoundation,
+                apiKey: "",
+                model: "apple-foundation",
+                apiKeySource: "on-device"
+            )
+        ),
+        originalOCRData: "Weight 72 kg\nTemperature 51 C",
+        modelInput: "Weight TOKEN_AAAA TOKEN_AAAB"
+    )
+
+    private static let hostedPreparation = ImportPreparationContext(
+        fileName: "Health_Check_June_2025.pdf",
+        documentType: "pdf",
+        pageCount: 4,
+        fileSizeBytes: 2_400_000,
+        providerCapability: ImportProviderCapability(configuration: LLMConfiguration(
+            provider: .openRouter,
+            apiKey: "",
+            model: "google/gemini-2.5-flash-lite",
+            apiKeySource: "test"
+        )),
+        originalOCRData: "Weight 72 kg\nTemperature 51 C",
+        modelInput: "Weight TOKEN_AAAA TOKEN_AAAB"
+    )
 
     private static let sampleFile = StoredImportedFile(
         id: UUID(uuidString: "8F7367B4-8B8F-4C2C-A2D3-1CC0B71A3210")!,
@@ -195,6 +280,20 @@ struct ImportUITestScenarioView: View {
         sourceFileName: "Health Check - June 2025.pdf"
     )
 
+    private static let sampleReadyOnlyReview = try! ImportResultPresentation(
+        processedImport: ProcessedImport(
+            output: sampleReadyOnlyOutput,
+            documentDate: "2025-06-16",
+            processingData: ProcessingDataRepresentations(
+                originalOCRData: "Weight 72 kg",
+                modelInput: "Weight TOKEN_AAAA TOKEN_AAAB",
+                modelResponse: #"{"observations":[{"value":"TOKEN_AAAA","unit":"TOKEN_AAAB"}]}"#,
+                untokenizedData: #"{"observations":[{"value":"72","unit":"kg"}]}"#
+            )
+        ),
+        sourceFileName: "Health Check - June 2025.pdf"
+    )
+
     private static let sampleOutput = #"""
     {
       "extraction": {
@@ -218,6 +317,89 @@ struct ImportUITestScenarioView: View {
       }
     }
     """#
+
+    private static let sampleReadyOnlyOutput = #"""
+    {
+      "extraction": {
+        "sourceSummary": {"fileName":"document.pdf","truncated":false},
+        "patient": {"name":"Sample Patient"},
+        "clinician": {"name":"Dr. Sample Clinician"},
+        "observations": [
+          {"name":"Weight","value":"72","unit":"kg","date":"2025-06-16","sourceText":"Weight 72 kg"}
+        ]
+      },
+      "identityValidation": {"decision":"accept","reasons":[]},
+      "validation": {
+        "summary": {"totalObservations":1,"accepted":1,"rejected":0,"unsupported":0},
+        "observations": [
+          {"index":0,"name":"Weight","value":"72","unit":"kg","date":"2025-06-16","appleHealthCategory":"bodyMeasurement","appleHealthKey":"HKQuantityTypeIdentifierBodyMass","canonicalValue":"72","canonicalUnit":"kg","decision":"accept","reasons":[]}
+        ]
+      }
+    }
+    """#
+}
+
+@MainActor
+private struct SettingsTestScenarioView: View {
+    @State private var settings: ImportSettingsStore
+    @State private var faceIDLockController: FaceIDLockController
+    private let installSamples: () throws -> SampleFileInstallResult
+
+    init(
+        requireFaceID: Bool = false,
+        availability: FaceIDAvailability = .available,
+        authenticationResult: Bool = true,
+        installSamples: @escaping () throws -> SampleFileInstallResult = {
+            SampleFileInstallResult(
+                installedFileNames: [],
+                destinationDirectory: FileManager.default.temporaryDirectory
+            )
+        }
+    ) {
+        let settings = ImportSettingsStore(
+            defaults: UserDefaults(
+                suiteName: "HealthDataImporterIOSUITests.\(UUID().uuidString)"
+            )!
+        )
+        settings.requireFaceID = requireFaceID
+        _settings = State(initialValue: settings)
+        _faceIDLockController = State(
+            initialValue: FaceIDLockController(
+                settings: settings,
+                authenticator: UITestFaceIDAuthenticator(
+                    availability: availability,
+                    authenticationResult: authenticationResult
+                )
+            )
+        )
+        self.installSamples = installSamples
+    }
+
+    var body: some View {
+        SettingsScreen(
+            settings: settings,
+            faceIDLockController: faceIDLockController,
+            installSamples: installSamples
+        )
+    }
+}
+
+@MainActor
+private final class UITestFaceIDAuthenticator: FaceIDAuthenticating {
+    let availability: FaceIDAvailability
+    private let authenticationResult: Bool
+
+    init(
+        availability: FaceIDAvailability,
+        authenticationResult: Bool
+    ) {
+        self.availability = availability
+        self.authenticationResult = authenticationResult
+    }
+
+    func authenticate(reason: String) async -> Bool {
+        authenticationResult
+    }
 }
 
 private struct PushedReviewUITestScenarioView: View {
@@ -233,8 +415,11 @@ private struct PushedReviewUITestScenarioView: View {
         NavigationStack(path: $path) {
             ProcessingScreen(
                 state: .extracting(fileName: "Health report.pdf"),
+                context: nil,
                 usesHostedModel: false,
                 requiresImportReview: true,
+                showProcessingDebugButtons: false,
+                processingData: nil,
                 canRetry: false,
                 retry: {},
                 cancel: {},
