@@ -76,6 +76,25 @@ struct SystemHealthKitImportStore: HealthKitImportStore, @unchecked Sendable {
         }
     }
 
+    func deleteSample(externalUUID: UUID, typeIdentifier: String) async throws -> Int {
+        let type = try sampleType(for: typeIdentifier)
+        let predicate = HKQuery.predicateForObjects(
+            withMetadataKey: HKMetadataKeyExternalUUID,
+            allowedValues: [externalUUID.uuidString]
+        )
+        return try await withCheckedThrowingContinuation { continuation in
+            healthStore.deleteObjects(of: type, predicate: predicate) { success, count, error in
+                if let error {
+                    continuation.resume(throwing: mapped(error))
+                } else if success {
+                    continuation.resume(returning: count)
+                } else {
+                    continuation.resume(throwing: SystemHealthKitImportStoreError.deletionFailed)
+                }
+            }
+        }
+    }
+
     private func makeSample(for request: HealthKitWriteRequest) throws -> HKSample {
         switch request.payload {
         case .quantity(let identifier, let value, let unitString):
@@ -207,6 +226,7 @@ private enum SystemHealthKitImportStoreError: LocalizedError {
     case healthDataRestricted
     case healthDataUnavailable
     case invalidTypeIdentifier(String)
+    case deletionFailed
 
     var errorDescription: String? {
         switch self {
@@ -220,6 +240,8 @@ private enum SystemHealthKitImportStoreError: LocalizedError {
             "Apple Health data is unavailable on this device."
         case .invalidTypeIdentifier(let identifier):
             "The validated Apple Health type \(identifier) is unavailable on this device."
+        case .deletionFailed:
+            "Apple Health did not confirm that the imported data was removed."
         }
     }
 }
@@ -249,6 +271,10 @@ struct SystemHealthKitImportStore: HealthKitImportStore {
     }
 
     func save(_ request: HealthKitWriteRequest) async throws {
+        throw HealthKitMetricImportError.unavailable
+    }
+
+    func deleteSample(externalUUID: UUID, typeIdentifier: String) async throws -> Int {
         throw HealthKitMetricImportError.unavailable
     }
 }

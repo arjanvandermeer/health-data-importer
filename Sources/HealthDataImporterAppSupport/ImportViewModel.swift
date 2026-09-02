@@ -128,8 +128,14 @@ public struct ImportViewModelDependencies: Sendable {
         LLMConfiguration,
         @escaping ImportProgressHandler
     ) async throws -> ProcessedImport
-    public typealias Archiver = @Sendable (ProcessedImport, URL) async throws -> ArchivedImportResult
-    public typealias ReadyMetricImporter = @Sendable (PendingHealthImport) async throws -> Void
+    public typealias Archiver = @Sendable (
+        ProcessedImport,
+        URL,
+        HealthKitImportReceipt
+    ) async throws -> ArchivedImportResult
+    public typealias ReadyMetricImporter = @Sendable (
+        PendingHealthImport
+    ) async throws -> HealthKitImportReceipt
     public typealias StoredFileScanner = @Sendable () async throws -> ImportedFileListing
     public typealias SecurityScopeStarter = @Sendable (URL) -> Bool
     public typealias SecurityScopeStopper = @Sendable (URL) -> Void
@@ -198,8 +204,12 @@ public struct ImportViewModelDependencies: Sendable {
                 progress: progress
             )
         },
-        archive: { processedImport, url in
-            try await CloudKitImportArchiveCoordinator.archive(processedImport, originalFileURL: url)
+        archive: { processedImport, url, receipt in
+            try await CloudKitImportArchiveCoordinator.archive(
+                processedImport,
+                originalFileURL: url,
+                healthKitImportReceipt: receipt
+            )
         },
         importReadyMetrics: { pendingImport in try await HealthKitReadyMetricImporter.live.importMetrics(pendingImport) },
         scanStoredFiles: {
@@ -500,10 +510,10 @@ public final class ImportViewModel {
         presentation: ImportResultPresentation
     ) async {
         do {
-            try await dependencies.importReadyMetrics(pendingImport)
+            let receipt = try await dependencies.importReadyMetrics(pendingImport)
             try Task.checkCancellation()
 
-            let archived = try await dependencies.archive(processedImport, sourceURL)
+            let archived = try await dependencies.archive(processedImport, sourceURL, receipt)
             let completedPresentation = try ImportResultPresentation(
                 processedImport: archived.processedImport,
                 archiveWarning: archived.archiveWarning,

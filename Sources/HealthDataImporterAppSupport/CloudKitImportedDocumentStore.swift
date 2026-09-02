@@ -126,6 +126,7 @@ public actor CloudKitImportedDocumentStore {
         static let contentSHA256 = "contentSHA256"
         static let extractionJSON = "extractionJSON"
         static let originalRemovedAt = "originalRemovedAt"
+        static let healthKitReceiptJSON = "healthKitReceiptJSON"
 
         static let listingKeys = [
             fileName,
@@ -134,7 +135,8 @@ public actor CloudKitImportedDocumentStore {
             uploadedAt,
             contentSHA256,
             extractionJSON,
-            originalRemovedAt
+            originalRemovedAt,
+            healthKitReceiptJSON
         ]
     }
 
@@ -187,6 +189,7 @@ public actor CloudKitImportedDocumentStore {
     public func store(
         fileAt sourceURL: URL,
         processedImport: ProcessedImport,
+        healthKitImportReceipt: HealthKitImportReceipt? = nil,
         uploadedAt: Date = Date()
     ) async throws -> StoredImportedFile {
         try Task.checkCancellation()
@@ -213,6 +216,11 @@ public actor CloudKitImportedDocumentStore {
         record.encryptedValues[Field.uploadedAt] = uploadedAt as NSDate
         record.encryptedValues[Field.contentSHA256] = digest as NSString
         record.encryptedValues[Field.extractionJSON] = processedImport.output as NSString
+        if let healthKitImportReceipt {
+            record.encryptedValues[Field.healthKitReceiptJSON] = try Self.receiptJSON(
+                healthKitImportReceipt
+            ) as NSString
+        }
 
         try Task.checkCancellation()
         do {
@@ -231,7 +239,8 @@ public actor CloudKitImportedDocumentStore {
             uploadedAt: uploadedAt,
             storedFileName: id.uuidString,
             contentSHA256: digest,
-            processedOutput: processedImport.output
+            processedOutput: processedImport.output,
+            healthKitImportReceipt: healthKitImportReceipt
         )
     }
 
@@ -257,6 +266,18 @@ public actor CloudKitImportedDocumentStore {
                 )
                 continue
             }
+            let receipt: HealthKitImportReceipt?
+            do {
+                receipt = try Self.receipt(from: record)
+            } catch {
+                issues.append(
+                    ImportedFileStoreIssue(
+                        metadataFileName: record.recordID.recordName,
+                        message: error.localizedDescription
+                    )
+                )
+                continue
+            }
             files.append(
                 StoredImportedFile(
                     id: id,
@@ -266,13 +287,19 @@ public actor CloudKitImportedDocumentStore {
                     storedFileName: record.recordID.recordName,
                     contentSHA256: contentSHA256,
                     processedOutput: extractionJSON,
-                    originalRemovedAt: record.encryptedValues[Field.originalRemovedAt] as? Date
+                    originalRemovedAt: record.encryptedValues[Field.originalRemovedAt] as? Date,
+                    healthKitImportReceipt: receipt
                 )
             )
         }
 
         return ImportedFileListing(
-            files: files.sorted { $0.uploadedAt > $1.uploadedAt },
+            files: files.sorted {
+                if $0.uploadedAt == $1.uploadedAt {
+                    return $0.id.uuidString > $1.id.uuidString
+                }
+                return $0.uploadedAt > $1.uploadedAt
+            },
             issues: issues
         )
     }
@@ -338,7 +365,8 @@ public actor CloudKitImportedDocumentStore {
             storedFileName: record.recordID.recordName,
             contentSHA256: contentSHA256,
             processedOutput: extractionJSON,
-            originalRemovedAt: removedAt
+            originalRemovedAt: removedAt,
+            healthKitImportReceipt: try Self.receipt(from: record)
         )
     }
 
@@ -420,12 +448,31 @@ public actor CloudKitImportedDocumentStore {
         }
         return "Health document.\(safeType)"
     }
+
+    private static func receiptJSON(_ receipt: HealthKitImportReceipt) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(receipt)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func receipt(from record: CKRecord) throws -> HealthKitImportReceipt? {
+        guard let value = record.encryptedValues[Field.healthKitReceiptJSON] as? String else {
+            return nil
+        }
+        do {
+            return try JSONDecoder().decode(HealthKitImportReceipt.self, from: Data(value.utf8))
+        } catch {
+            throw CloudKitImportedDocumentStoreError.invalidHealthKitReceipt
+        }
+    }
 }
 
 public enum CloudKitImportArchiveCoordinator {
     public static func archive(
         _ processedImport: ProcessedImport,
         originalFileURL: URL,
+        healthKitImportReceipt: HealthKitImportReceipt? = nil,
         store: CloudKitImportedDocumentStore = CloudKitImportedDocumentStore()
     ) async throws -> ArchivedImportResult {
         do {
@@ -434,13 +481,19 @@ public enum CloudKitImportArchiveCoordinator {
                 processedImport: processedImport,
                 storedFile: try await store.store(
                     fileAt: originalFileURL,
-                    processedImport: processedImport
+                    processedImport: processedImport,
+                    healthKitImportReceipt: healthKitImportReceipt
                 ),
                 archiveWarning: nil
             )
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            if healthKitImportReceipt != nil {
+                throw CloudKitImportedDocumentStoreError.healthKitReceiptNotArchived(
+                    error.localizedDescription
+                )
+            }
             return ArchivedImportResult(
                 processedImport: processedImport,
                 storedFile: nil,
@@ -455,6 +508,8 @@ public enum CloudKitImportedDocumentStoreError: LocalizedError, Equatable {
     case originalRemoved
     case destinationExists(String)
     case contentDigestMismatch
+    case invalidHealthKitReceipt
+    case healthKitReceiptNotArchived(String)
 
     public var errorDescription: String? {
         switch self {
@@ -466,6 +521,10 @@ public enum CloudKitImportedDocumentStoreError: LocalizedError, Equatable {
             "A file already exists at \(path)."
         case .contentDigestMismatch:
             "The encrypted iCloud document failed its integrity check."
+        case .invalidHealthKitReceipt:
+            "The encrypted Apple Health import receipt could not be read safely."
+        case .healthKitReceiptNotArchived(let reason):
+            "Apple Health was updated, but its secure deletion receipt could not be saved to iCloud. Your review was kept; retry to finish without duplicating health data. \(reason)"
         }
     }
 }

@@ -864,10 +864,42 @@ private struct ProcessingDataSheetView: View {
 }
 
 struct DocumentsScreen: View {
+    @State private var sortOrder: ImportedDocumentsSortOrder = .newestFirst
+    @State private var previewURL: URL?
+    @State private var deletionTarget: StoredImportedFile?
+    @State private var actionError: String?
+    @State private var isPerformingAction = false
+
     let files: [StoredImportedFile]
     let storageWarning: String?
     let refresh: () async -> Void
     let selectDocument: (StoredImportedFile) -> Void
+    let retrieveOriginal: (StoredImportedFile, URL) async throws -> URL
+    let deleteDocument: (StoredImportedFile) async throws -> Void
+
+    init(
+        files: [StoredImportedFile],
+        storageWarning: String?,
+        refresh: @escaping () async -> Void,
+        selectDocument: @escaping (StoredImportedFile) -> Void,
+        retrieveOriginal: @escaping (StoredImportedFile, URL) async throws -> URL = { file, directory in
+            try await CloudKitImportedDocumentStore().retrieve(id: file.id, to: directory)
+        },
+        deleteDocument: @escaping (StoredImportedFile) async throws -> Void = { file in
+            try await ImportedDocumentDeletionCoordinator.live.delete(file)
+        }
+    ) {
+        self.files = files
+        self.storageWarning = storageWarning
+        self.refresh = refresh
+        self.selectDocument = selectDocument
+        self.retrieveOriginal = retrieveOriginal
+        self.deleteDocument = deleteDocument
+    }
+
+    private var sortedFiles: [StoredImportedFile] {
+        ImportedDocumentsPresentation.sorted(files, by: sortOrder)
+    }
 
     var body: some View {
         List {
@@ -882,8 +914,19 @@ struct DocumentsScreen: View {
                 }
             }
 
+            if let actionError {
+                Section {
+                    StatusMessageView(
+                        title: "Action could not be completed",
+                        message: actionError,
+                        systemImage: "exclamationmark.triangle",
+                        color: .red
+                    )
+                }
+            }
+
             Section {
-                ForEach(files) { file in
+                ForEach(sortedFiles) { file in
                     Button {
                         selectDocument(file)
                     } label: {
@@ -891,6 +934,32 @@ struct DocumentsScreen: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("document-\(file.id.uuidString)")
+                    .disabled(isPerformingAction)
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        if file.hasOriginal {
+                            Button {
+                                viewOriginal(file)
+                            } label: {
+                                Label("View Original", systemImage: "doc.text.magnifyingglass")
+                            }
+                            .tint(.blue)
+                            .accessibilityIdentifier("view-original-\(file.id.uuidString)")
+                        }
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            deletionTarget = file
+                        } label: {
+                            Label("Delete Document & Data", systemImage: "trash")
+                        }
+                        .accessibilityIdentifier("delete-document-data-\(file.id.uuidString)")
+                    }
+                    .accessibilityActions {
+                        if file.hasOriginal {
+                            Button("View Original") { viewOriginal(file) }
+                        }
+                        Button("Delete Document & Data") { deletionTarget = file }
+                    }
                 }
             }
         }
@@ -899,6 +968,20 @@ struct DocumentsScreen: View {
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Documents")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Sort order", selection: $sortOrder) {
+                        ForEach(ImportedDocumentsSortOrder.allCases) { order in
+                            Text(order.label).tag(order)
+                        }
+                    }
+                } label: {
+                    Label(sortOrder.label, systemImage: "arrow.up.arrow.down")
+                }
+                .accessibilityIdentifier("documents-sort-order")
+            }
+        }
         .overlay {
             if files.isEmpty {
                 ContentUnavailableView(
@@ -909,33 +992,94 @@ struct DocumentsScreen: View {
             }
         }
         .task { await refresh() }
+        .quickLookPreview($previewURL)
+        .onChange(of: previewURL) { oldValue, newValue in
+            if newValue == nil {
+                removePreview(at: oldValue)
+            }
+        }
+        .onDisappear {
+            removePreview(at: previewURL)
+            previewURL = nil
+        }
+        .confirmationDialog(
+            "Delete this document and its imported data?",
+            isPresented: Binding(
+                get: { deletionTarget != nil },
+                set: { if !$0 { deletionTarget = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete Document & Data", role: .destructive) {
+                confirmDeletion()
+            }
+            Button("Cancel", role: .cancel) { deletionTarget = nil }
+        } message: {
+            Text("This permanently removes the archived document, its extracted data, and the health samples this import added to Apple Health. The document stays available if any part cannot be removed.")
+        }
+    }
+
+    private func viewOriginal(_ file: StoredImportedFile) {
+        SentryImportTelemetry.recordAction("view_original_document")
+        actionError = nil
+        isPerformingAction = true
+        Task {
+            defer { isPerformingAction = false }
+            do {
+                let directory = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("HealthDataImporterPreview", isDirectory: true)
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                previewURL = try await retrieveOriginal(file, directory)
+            } catch {
+                actionError = error.localizedDescription
+            }
+        }
+    }
+
+    private func confirmDeletion() {
+        guard let file = deletionTarget else { return }
+        SentryImportTelemetry.recordAction("delete_imported_file")
+        actionError = nil
+        isPerformingAction = true
+        Task {
+            defer { isPerformingAction = false }
+            do {
+                try await deleteDocument(file)
+                deletionTarget = nil
+                await refresh()
+            } catch {
+                actionError = error.localizedDescription
+            }
+        }
+    }
+
+    private func removePreview(at url: URL?) {
+        guard let url else { return }
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
 }
 
 private struct DocumentRow: View {
     let file: StoredImportedFile
 
-    private var presentation: ImportResultPresentation? {
-        ImportResultPresentation(storedFile: file)
-    }
-
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(presentation?.documentTitle ?? file.displayTitle)
+                Text(ImportedDocumentsPresentation.displayFileName(for: file))
                     .font(.headline)
                     .foregroundStyle(.primary)
-                Text(file.documentDate ?? file.uploadedAt.formatted(date: .abbreviated, time: .omitted))
+                Text("Document date: \(ImportedDocumentsPresentation.displayDocumentDate(for: file))")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                if let clinicianName = presentation?.clinicianName {
-                    Text(clinicianName)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Text(file.hasOriginal ? "Original available" : "Extracted data only")
+                Text("Imported: \(ImportedDocumentsPresentation.displayImportedDate(for: file))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Label(
+                    file.hasOriginal ? "Original available" : "Extracted data only",
+                    systemImage: file.hasOriginal ? "checkmark.icloud" : "doc.text"
+                )
+                .font(.caption)
+                .foregroundStyle(file.hasOriginal ? .green : .secondary)
             }
             Spacer(minLength: 12)
             Image(systemName: "chevron.right")
@@ -946,6 +1090,10 @@ private struct DocumentRow: View {
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(ImportedDocumentsPresentation.displayFileName(for: file))
+        .accessibilityValue(
+            "Document date \(ImportedDocumentsPresentation.displayDocumentDate(for: file)); imported \(ImportedDocumentsPresentation.displayImportedDate(for: file)); \(file.hasOriginal ? "original available" : "extracted data only")"
+        )
     }
 }
 
@@ -957,6 +1105,7 @@ struct SummaryScreen: View {
     @State private var isPerformingDocumentAction = false
 
     private let store = CloudKitImportedDocumentStore()
+    private let deletionCoordinator = ImportedDocumentDeletionCoordinator.live
 
     let recordChanged: () -> Void
     let recordDeleted: () -> Void
@@ -1147,7 +1296,7 @@ struct SummaryScreen: View {
         Task {
             defer { isPerformingDocumentAction = false }
             do {
-                try await store.delete(id: file.id)
+                try await deletionCoordinator.delete(file)
                 confirmation = nil
                 recordDeleted()
             } catch {
@@ -1233,7 +1382,7 @@ private enum RemovalConfirmation: Hashable {
         case .original:
             "The validated summary will remain, but the original file cannot be viewed again."
         case .healthData:
-            "This removes the extracted values and any stored original from Health Report Importer. Apple Health is not changed."
+            "This permanently removes the archived document, its extracted data, and the health samples this import added to Apple Health. The document stays available if any part cannot be removed."
         }
     }
 }

@@ -224,17 +224,24 @@ document for its owner; it is never taken from model output. Legacy records that
 do not contain a trustworthy filename use `Health document.<ext>` without
 renaming or discarding their archived asset. Extracted JSON, document date,
 upload date, document type, and content digest also use CloudKit encrypted
-fields. Local staging and retrieved preview copies use complete iOS
-Data Protection and are removed when they are no longer needed. The app never
-falls back to a public or shared CloudKit database. Advanced Data Protection,
-when enabled by the user for their Apple Account, provides Apple's strongest
-iCloud protection; the app cannot enable that account setting itself.
+fields. After accepted values are written to Apple Health, encrypted
+`healthKitReceiptJSON` stores only their HealthKit type identifiers and
+app-generated external UUIDs. This lets the app remove exactly the samples
+created by a document without storing health values in the receipt. Document
+deletion removes those HealthKit samples first and keeps the CloudKit record
+available for safe retry if any removal fails. Local staging and retrieved
+preview copies use complete iOS Data Protection and are removed when they are
+no longer needed. The app never falls back to a public or shared CloudKit
+database. Advanced Data Protection, when enabled by the user for their Apple
+Account, provides Apple's strongest iCloud protection; the app cannot enable
+that account setting itself.
 
 The iOS CloudKit production environment must contain a `HealthDocument` record
 type with one Asset field named `documentAsset` and the encrypted fields
 `fileName`, `documentType`, `documentDate`, `uploadedAt`, `contentSHA256`,
-`extractionJSON`, and `originalRemovedAt`. Promote that schema to production
-before distributing a TestFlight build that uses this storage path.
+`extractionJSON`, `originalRemovedAt`, and `healthKitReceiptJSON`. Promote that
+schema to production before distributing a TestFlight build that uses this
+storage path.
 
 PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
 

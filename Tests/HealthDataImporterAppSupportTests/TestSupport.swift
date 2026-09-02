@@ -228,6 +228,19 @@ final class LockedPendingHealthImports: @unchecked Sendable {
     }
 }
 
+final class LockedHealthKitReceipts: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [HealthKitImportReceipt] = []
+
+    var values: [HealthKitImportReceipt] {
+        lock.withLock { storage }
+    }
+
+    func append(_ value: HealthKitImportReceipt) {
+        lock.withLock { storage.append(value) }
+    }
+}
+
 final class LockedUptimeSequence: @unchecked Sendable {
     private let lock = NSLock()
     private var values: [TimeInterval]

@@ -63,6 +63,7 @@ protocol HealthKitImportStore: Sendable {
     func requestAuthorization(toShare typeIdentifiers: Set<String>) async throws
     func containsSample(externalUUID: UUID, typeIdentifier: String) async throws -> Bool
     func save(_ request: HealthKitWriteRequest) async throws
+    func deleteSample(externalUUID: UUID, typeIdentifier: String) async throws -> Int
 }
 
 struct HealthKitMetricWriteFailure: Hashable, Sendable {
@@ -299,7 +300,7 @@ actor HealthKitReadyMetricImporter {
         self.planner = planner
     }
 
-    func importMetrics(_ pendingImport: PendingHealthImport) async throws {
+    func importMetrics(_ pendingImport: PendingHealthImport) async throws -> HealthKitImportReceipt {
         let requests = try planner.makeRequests(for: pendingImport)
         try Task.checkCancellation()
 
@@ -364,6 +365,14 @@ actor HealthKitReadyMetricImporter {
         guard failures.isEmpty else {
             throw HealthKitMetricImportError.writeFailed(completed: completed, failures: failures)
         }
+        return HealthKitImportReceipt(
+            objects: requests.map {
+                HealthKitImportedObjectReference(
+                    externalUUID: $0.externalUUID,
+                    typeIdentifier: $0.payload.primaryTypeIdentifier
+                )
+            }
+        )
     }
 
     private func authorizationStatuses(
