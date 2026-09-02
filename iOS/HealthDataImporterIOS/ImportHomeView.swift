@@ -14,6 +14,7 @@ private enum ImportRoute: Hashable {
 }
 
 struct ImportHomeView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: ImportViewModel
     @State private var path: [ImportRoute] = []
     @State private var portraitAssetName: String
@@ -62,6 +63,9 @@ struct ImportHomeView: View {
         }
         .onChange(of: viewModel.state) { _, state in
             updateNavigation(for: state)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            SentryImportTelemetry.recordAppState(telemetryName(for: phase))
         }
         .fileImporter(
             isPresented: filePickerPresentation,
@@ -191,6 +195,19 @@ struct ImportHomeView: View {
                 }
             }
         )
+    }
+
+    private func telemetryName(for phase: ScenePhase) -> String {
+        switch phase {
+        case .active:
+            "active"
+        case .inactive:
+            "inactive"
+        case .background:
+            "background"
+        @unknown default:
+            "unknown"
+        }
     }
 }
 

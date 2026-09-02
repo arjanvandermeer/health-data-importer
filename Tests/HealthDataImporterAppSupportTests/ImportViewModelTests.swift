@@ -152,7 +152,8 @@ import HealthDataImporterCore
     #expect(processCalls.value == 0)
     #expect(importCalls.value == 0)
     #expect(archiveCalls.value == 0)
-    #expect(telemetry.values.map(\.outcome) == [.duplicate])
+    #expect(telemetry.values.map(\.kind) == [.started, .stageCompleted, .finished])
+    #expect(telemetry.values.map(\.outcome) == [nil, nil, .duplicate])
 }
 
 @Test func duplicateDocumentErrorUsesNontechnicalFallbackWithoutAnArchivedName() {
@@ -222,7 +223,8 @@ import HealthDataImporterCore
     await viewModel.waitForCurrentImport()
 
     #expect(viewModel.state == .cancelled)
-    #expect(telemetry.values.map(\.outcome) == [.cancelled])
+    #expect(telemetry.values.map(\.kind) == [.started, .stageCompleted, .finished])
+    #expect(telemetry.values.map(\.outcome) == [nil, nil, .cancelled])
 }
 
 @MainActor
@@ -381,7 +383,7 @@ import HealthDataImporterCore
 @Test func importDeadlineWinsOverLateProcessorAndRecordsScrubbedTelemetry() async {
     let archiveCalls = LockedCounter()
     let telemetry = LockedTelemetryEvents()
-    let uptime = LockedUptimeSequence([100, 400])
+    let uptime = LockedUptimeSequence([100, 110, 400])
     let extractionStarted = AsyncSignal()
     let dependencies = makeDependencies(
         process: { _, _, progress in
@@ -407,15 +409,89 @@ import HealthDataImporterCore
     #expect(archiveCalls.value == 0)
     #expect(telemetry.values == [
         ImportTelemetryEvent(
+            kind: .started,
+            durationMilliseconds: 0,
+            lastStage: ImportProcessingStage.reading.rawValue,
+            provider: LLMProvider.openRouter.rawValue
+        ),
+        ImportTelemetryEvent(
+            kind: .stageCompleted,
+            durationMilliseconds: 10_000,
+            lastStage: ImportProcessingStage.reading.rawValue,
+            provider: LLMProvider.openRouter.rawValue,
+            stageMeasurements: [
+                ImportStageMeasurement(stage: ImportProcessingStage.reading.rawValue, durationMilliseconds: 10_000)
+            ]
+        ),
+        ImportTelemetryEvent(
+            kind: .stageCompleted,
+            durationMilliseconds: 300_000,
+            lastStage: ImportProcessingStage.extracting.rawValue,
+            provider: LLMProvider.openRouter.rawValue,
+            stageMeasurements: [
+                ImportStageMeasurement(stage: ImportProcessingStage.extracting.rawValue, durationMilliseconds: 290_000)
+            ]
+        ),
+        ImportTelemetryEvent(
+            kind: .finished,
             outcome: .timedOut,
             durationMilliseconds: 300_000,
             lastStage: ImportProcessingStage.extracting.rawValue,
-            provider: LLMProvider.openRouter.rawValue
+            provider: LLMProvider.openRouter.rawValue,
+            stageMeasurements: [
+                ImportStageMeasurement(stage: ImportProcessingStage.reading.rawValue, durationMilliseconds: 10_000),
+                ImportStageMeasurement(stage: ImportProcessingStage.extracting.rawValue, durationMilliseconds: 290_000)
+            ]
         )
     ])
-    #expect(Mirror(reflecting: telemetry.values[0]).children.compactMap(\.label).sorted() == [
-        "durationMilliseconds", "lastStage", "outcome", "provider"
+    #expect(Mirror(reflecting: telemetry.values[3]).children.compactMap(\.label).sorted() == [
+        "durationMilliseconds", "kind", "lastStage", "outcome", "provider", "stageMeasurements"
     ])
+}
+
+@MainActor
+@Test func successfulImportRecordsEveryStageDurationAndTerminalTotal() async {
+    let telemetry = LockedTelemetryEvents()
+    let uptime = LockedUptimeSequence([10, 11, 13, 18, 20])
+    let dependencies = makeDependencies(
+        process: { _, _, progress in
+            await progress(.reading)
+            await progress(.validatingInput)
+            await progress(.extracting)
+            await progress(.validatingResults)
+            return makeValidatedImport()
+        },
+        uptime: { uptime.next() },
+        recordTelemetry: { telemetry.append($0) }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    viewModel.acceptReview()
+    await viewModel.waitForCurrentImport()
+
+    #expect(telemetry.values.map(\.kind) == [
+        .started,
+        .stageCompleted,
+        .stageCompleted,
+        .stageCompleted,
+        .stageCompleted,
+        .finished
+    ])
+    #expect(telemetry.values.last == ImportTelemetryEvent(
+        kind: .finished,
+        outcome: .succeeded,
+        durationMilliseconds: 10_000,
+        lastStage: ImportProcessingStage.validatingResults.rawValue,
+        provider: LLMProvider.openRouter.rawValue,
+        stageMeasurements: [
+            ImportStageMeasurement(stage: ImportProcessingStage.reading.rawValue, durationMilliseconds: 1_000),
+            ImportStageMeasurement(stage: ImportProcessingStage.validatingInput.rawValue, durationMilliseconds: 2_000),
+            ImportStageMeasurement(stage: ImportProcessingStage.extracting.rawValue, durationMilliseconds: 5_000),
+            ImportStageMeasurement(stage: ImportProcessingStage.validatingResults.rawValue, durationMilliseconds: 2_000)
+        ]
+    ))
 }
 
 @MainActor
@@ -458,7 +534,7 @@ import HealthDataImporterCore
     let archiveCalls = LockedCounter()
     let stops = LockedCounter()
     let telemetry = LockedTelemetryEvents()
-    let uptime = LockedUptimeSequence([20, 22.5])
+    let uptime = LockedUptimeSequence([20, 21, 22.5])
     let dependencies = makeDependencies(
         process: { _, _, progress in
             await progress(.extracting)
@@ -481,8 +557,9 @@ import HealthDataImporterCore
     #expect(viewModel.state == .cancelled)
     #expect(archiveCalls.value == 0)
     #expect(stops.value == 1)
-    #expect(telemetry.values.map(\.outcome) == [.cancelled])
-    #expect(telemetry.values.first?.durationMilliseconds == 2_500)
+    #expect(telemetry.values.map(\.kind) == [.started, .stageCompleted, .stageCompleted, .finished])
+    #expect(telemetry.values.map(\.outcome) == [nil, nil, nil, .cancelled])
+    #expect(telemetry.values.last?.durationMilliseconds == 2_500)
 }
 
 @MainActor

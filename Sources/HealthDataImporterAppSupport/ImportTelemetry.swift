@@ -9,22 +9,44 @@ public enum ImportTerminalOutcome: String, Hashable, Sendable {
     case timedOut = "timed_out"
 }
 
+public enum ImportTelemetryEventKind: String, Hashable, Sendable {
+    case started = "import_started"
+    case stageCompleted = "import_stage_completed"
+    case finished = "import_finished"
+}
+
+public struct ImportStageMeasurement: Hashable, Sendable {
+    public let stage: String
+    public let durationMilliseconds: Int64
+
+    public init(stage: String, durationMilliseconds: Int64) {
+        self.stage = stage
+        self.durationMilliseconds = durationMilliseconds
+    }
+}
+
 public struct ImportTelemetryEvent: Hashable, Sendable {
-    public let outcome: ImportTerminalOutcome
+    public let kind: ImportTelemetryEventKind
+    public let outcome: ImportTerminalOutcome?
     public let durationMilliseconds: Int64
     public let lastStage: String
     public let provider: String
+    public let stageMeasurements: [ImportStageMeasurement]
 
     public init(
-        outcome: ImportTerminalOutcome,
+        kind: ImportTelemetryEventKind,
+        outcome: ImportTerminalOutcome? = nil,
         durationMilliseconds: Int64,
         lastStage: String,
-        provider: String
+        provider: String,
+        stageMeasurements: [ImportStageMeasurement] = []
     ) {
+        self.kind = kind
         self.outcome = outcome
         self.durationMilliseconds = durationMilliseconds
         self.lastStage = lastStage
         self.provider = provider
+        self.stageMeasurements = stageMeasurements
     }
 }
 

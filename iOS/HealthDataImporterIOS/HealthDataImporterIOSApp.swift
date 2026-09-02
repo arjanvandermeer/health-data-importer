@@ -4,6 +4,7 @@ import SwiftUI
 struct HealthDataImporterIOSApp: App {
     init() {
         SentryImportTelemetry.start()
+        SentryImportTelemetry.recordAppLaunch()
     }
 
     var body: some Scene {
