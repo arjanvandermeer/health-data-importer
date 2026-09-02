@@ -10,6 +10,7 @@ enum ImportUITestScenario: String {
     case processingAutomatic
     case review
     case reviewDebug
+    case reviewPushed
     case documents
     case documentsEmpty
     case documentsSingle
@@ -35,7 +36,10 @@ struct ImportUITestScenarioView: View {
     )
 
     var body: some View {
-        NavigationStack {
+        if scenario == .reviewPushed {
+            PushedReviewUITestScenarioView(result: Self.sampleReview)
+        } else {
+            NavigationStack {
             switch scenario {
             case .upload:
                 UploadScreen(
@@ -93,6 +97,8 @@ struct ImportUITestScenarioView: View {
                     accept: {},
                     reject: {}
                 )
+            case .reviewPushed:
+                EmptyView()
             case .documents:
                 DocumentsScreen(
                     files: [Self.sampleFile, Self.sampleFileWithoutOriginal],
@@ -144,6 +150,7 @@ struct ImportUITestScenarioView: View {
             case .summary:
                 SummaryScreen(file: Self.sampleFile, recordChanged: {}, recordDeleted: {})
             }
+        }
         }
     }
 
@@ -211,5 +218,45 @@ struct ImportUITestScenarioView: View {
       }
     }
     """#
+}
+
+private struct PushedReviewUITestScenarioView: View {
+    private enum Route: Hashable {
+        case review
+    }
+
+    @State private var path: [Route] = []
+
+    let result: ImportResultPresentation
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ProcessingScreen(
+                state: .extracting(fileName: "Health report.pdf"),
+                usesHostedModel: false,
+                requiresImportReview: true,
+                canRetry: false,
+                retry: {},
+                cancel: {},
+                continueToReview: {}
+            )
+            .task {
+                path.append(.review)
+            }
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .review:
+                    ImportReviewScreen(
+                        result: result,
+                        isSubmitting: false,
+                        failure: nil,
+                        showProcessingDebugButtons: false,
+                        accept: {},
+                        reject: {}
+                    )
+                }
+            }
+        }
+    }
 }
 #endif

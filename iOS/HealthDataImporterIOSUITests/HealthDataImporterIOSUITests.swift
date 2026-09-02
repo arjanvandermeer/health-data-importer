@@ -122,6 +122,37 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testPushedReviewKeepsDocumentContextBelowNavigationBar() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewPushed"
+        app.launch()
+
+        let root = app.descendants(matching: .any)["import-review-screen"]
+        XCTAssertTrue(root.waitForExistence(timeout: 10))
+
+        let navigationBar = app.navigationBars.element(boundBy: 0)
+        let navigationTitle = navigationBar.staticTexts["Review Import"]
+        let documentContext = app.descendants(matching: .any)["review-document-context"]
+        XCTAssertTrue(navigationBar.exists)
+        XCTAssertTrue(navigationBar.buttons.element(boundBy: 0).exists)
+        XCTAssertTrue(navigationTitle.exists)
+        XCTAssertTrue(documentContext.exists)
+        XCTAssertLessThanOrEqual(
+            navigationTitle.frame.height,
+            30,
+            "The pushed review must use a compact title beside its back button."
+        )
+        XCTAssertFalse(
+            navigationBar.frame.intersects(documentContext.frame),
+            "The document card must start below the navigation bar."
+        )
+
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "review-pushed-navigation"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testUploadOmitsCancelAcrossAccessibilityProfiles() throws {
         let profiles: [(name: String, arguments: [String])] = [
             ("dark", ["-AppleInterfaceStyle", "Dark"]),

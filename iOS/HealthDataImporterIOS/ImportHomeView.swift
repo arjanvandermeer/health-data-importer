@@ -592,6 +592,7 @@ struct ImportReviewScreen: View {
         .accessibilityIdentifier("import-review-screen")
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Review Import")
+        .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $presentedData) { sheet in
             ProcessingDataSheetView(
                 sheet: sheet,
@@ -614,6 +615,7 @@ struct ImportReviewScreen: View {
         .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .shadow(color: .black.opacity(0.08), radius: 12, y: 2)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("review-document-context")
     }
 
     private var outcomeCounts: some View {
