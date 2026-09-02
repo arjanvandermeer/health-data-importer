@@ -1,6 +1,26 @@
 import CryptoKit
 import Foundation
 
+public struct HealthKitImportedObjectReference: Codable, Hashable, Sendable {
+    public let externalUUID: UUID
+    public let typeIdentifier: String
+
+    public init(externalUUID: UUID, typeIdentifier: String) {
+        self.externalUUID = externalUUID
+        self.typeIdentifier = typeIdentifier
+    }
+}
+
+public struct HealthKitImportReceipt: Codable, Hashable, Sendable {
+    public let version: Int
+    public let objects: [HealthKitImportedObjectReference]
+
+    public init(version: Int = 1, objects: [HealthKitImportedObjectReference]) {
+        self.version = version
+        self.objects = objects
+    }
+}
+
 public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
     public let id: UUID
     public let fileName: String
@@ -11,6 +31,7 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
     public let contentSHA256: String?
     public let processedOutput: String?
     public let originalRemovedAt: Date?
+    public let healthKitImportReceipt: HealthKitImportReceipt?
 
     public var hasOriginal: Bool { originalRemovedAt == nil }
 
@@ -23,7 +44,8 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
         contentLength: Int64? = nil,
         contentSHA256: String? = nil,
         processedOutput: String? = nil,
-        originalRemovedAt: Date? = nil
+        originalRemovedAt: Date? = nil,
+        healthKitImportReceipt: HealthKitImportReceipt? = nil
     ) {
         self.id = id
         self.fileName = fileName
@@ -34,6 +56,7 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
         self.contentSHA256 = contentSHA256
         self.processedOutput = processedOutput
         self.originalRemovedAt = originalRemovedAt
+        self.healthKitImportReceipt = healthKitImportReceipt
     }
 }
 
@@ -313,7 +336,8 @@ public struct ImportedFileStore: @unchecked Sendable {
                 contentLength: record.contentLength,
                 contentSHA256: record.contentSHA256,
                 processedOutput: record.processedOutput,
-                originalRemovedAt: removedAt
+                originalRemovedAt: removedAt,
+                healthKitImportReceipt: record.healthKitImportReceipt
             )
             try writeMetadata(updatedRecord)
             do {

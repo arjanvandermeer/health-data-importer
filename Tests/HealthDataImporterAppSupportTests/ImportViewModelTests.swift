@@ -11,6 +11,15 @@ import HealthDataImporterCore
     let starts = LockedCounter()
     let stops = LockedCounter()
     let submittedImports = LockedPendingHealthImports()
+    let archivedReceipts = LockedHealthKitReceipts()
+    let expectedReceipt = HealthKitImportReceipt(
+        objects: [
+            HealthKitImportedObjectReference(
+                externalUUID: UUID(),
+                typeIdentifier: "HKQuantityTypeIdentifier.height"
+            )
+        ]
+    )
     let storedFile = StoredImportedFile(
         id: UUID(),
         fileName: "report.pdf",
@@ -27,11 +36,15 @@ import HealthDataImporterCore
             await progress(.validatingResults)
             return makeValidatedImport()
         },
-        archive: { processed, _ in
+        archive: { processed, _, receipt in
             archiveCalls.increment()
+            archivedReceipts.append(receipt)
             return ArchivedImportResult(processedImport: processed, storedFile: storedFile, archiveWarning: nil)
         },
-        importReadyMetrics: { submittedImports.append($0) },
+        importReadyMetrics: {
+            submittedImports.append($0)
+            return expectedReceipt
+        },
         scanStoredFiles: {
             scanCalls.increment()
             return ImportedFileListing(files: [storedFile], issues: [])
@@ -74,6 +87,7 @@ import HealthDataImporterCore
     #expect(submittedImports.values[0].observations.map(\.sourceText) == ["Height 178 cm Self-reported"])
     #expect(viewModel.storedFiles == [storedFile])
     #expect(archiveCalls.value == 1)
+    #expect(archivedReceipts.values == [expectedReceipt])
     #expect(scanCalls.value == 1)
 
     viewModel.dismissResult()
@@ -120,7 +134,10 @@ import HealthDataImporterCore
             throw DuplicateDocumentError(existingFileName: "original.pdf")
         },
         archiveCalls: archiveCalls,
-        importReadyMetrics: { _ in importCalls.increment() },
+        importReadyMetrics: { _ in
+            importCalls.increment()
+            return HealthKitImportReceipt(objects: [])
+        },
         recordTelemetry: { telemetry.append($0) }
     )
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
@@ -162,7 +179,10 @@ import HealthDataImporterCore
             }
         },
         archiveCalls: archiveCalls,
-        importReadyMetrics: { _ in importCalls.increment() }
+        importReadyMetrics: { _ in
+            importCalls.increment()
+            return HealthKitImportReceipt(objects: [])
+        }
     )
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
 
@@ -203,6 +223,108 @@ import HealthDataImporterCore
 
     #expect(viewModel.state == .cancelled)
     #expect(telemetry.values.map(\.outcome) == [.cancelled])
+}
+
+@MainActor
+@Test func externallyOpenedDocumentBalancesSecurityScopedAccess() async {
+    let starts = LockedCounter()
+    let stops = LockedCounter()
+    let dependencies = makeDependencies(startCalls: starts, stopCalls: stops)
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.handleExternalDocument(URL(fileURLWithPath: "/tmp/shared-report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult != nil)
+    #expect(starts.value == 1)
+    #expect(stops.value == 1)
+}
+
+@MainActor
+@Test func externallyOpenedDocumentCancelsAndReplacesActiveProcessing() async {
+    let processCalls = LockedCounter()
+    let starts = LockedCounter()
+    let stops = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { url, _, progress in
+            processCalls.increment()
+            if url.lastPathComponent == "first.pdf" {
+                await progress(.extracting)
+                try await Task.sleep(for: .seconds(30))
+            }
+            return makeValidatedImport()
+        },
+        startCalls: starts,
+        stopCalls: stops
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/first.pdf"))
+    await waitUntil { viewModel.state == .extracting(fileName: "first.pdf") }
+    viewModel.handleExternalDocument(URL(fileURLWithPath: "/tmp/shared-report.pdf"))
+    await viewModel.waitForCurrentImport()
+    await waitUntil { stops.value == 2 }
+
+    #expect(viewModel.state.reviewResult?.documentTitle == "Shared Report")
+    #expect(processCalls.value == 2)
+    #expect(starts.value == 2)
+    #expect(stops.value == 2)
+}
+
+@MainActor
+@Test func externallyOpenedDocumentDiscardsPendingReviewAndStartsNewImport() async {
+    let processCalls = LockedCounter()
+    let dependencies = makeDependencies(process: { _, _, _ in
+        processCalls.increment()
+        return makeValidatedImport()
+    })
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/first.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.state.reviewResult?.documentTitle == "First")
+    viewModel.handleExternalDocument(URL(fileURLWithPath: "/tmp/shared-report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult?.documentTitle == "Shared Report")
+    #expect(processCalls.value == 2)
+}
+
+@MainActor
+@Test func externalDocumentWaitsForAcceptedHealthImportThenStartsAutomatically() async {
+    let acceptanceStarted = AsyncSignal()
+    let finishAcceptance = AsyncSignal()
+    let processCalls = LockedCounter()
+    let archiveCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { _, _, _ in
+            processCalls.increment()
+            return makeValidatedImport()
+        },
+        archiveCalls: archiveCalls,
+        importReadyMetrics: { _ in
+            await acceptanceStarted.signal()
+            await finishAcceptance.wait()
+            return HealthKitImportReceipt(objects: [])
+        }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/first.pdf"))
+    await viewModel.waitForCurrentImport()
+    viewModel.acceptReview()
+    await acceptanceStarted.wait()
+    viewModel.handleExternalDocument(URL(fileURLWithPath: "/tmp/shared-report.pdf"))
+    #expect(viewModel.state.isImportingReviewedMetrics)
+    #expect(processCalls.value == 1)
+
+    await finishAcceptance.signal()
+    await waitUntil { viewModel.state.reviewResult?.documentTitle == "Shared Report" }
+
+    #expect(viewModel.state.reviewResult?.documentTitle == "Shared Report")
+    #expect(viewModel.reviewFailure == nil)
+    #expect(processCalls.value == 2)
+    #expect(archiveCalls.value == 1)
 }
 
 @MainActor
@@ -309,7 +431,8 @@ import HealthDataImporterCore
         do {
             _ = try await ImportViewModelDependencies.live.archive(
                 makeValidatedImport(),
-                URL(fileURLWithPath: "/tmp/report.pdf")
+                URL(fileURLWithPath: "/tmp/report.pdf"),
+                HealthKitImportReceipt(objects: [])
             )
             Issue.record("Expected the live archive dependency to preserve cancellation.")
         } catch is CancellationError {
@@ -526,7 +649,7 @@ import HealthDataImporterCore
     let stops = LockedCounter()
     let dependencies = ImportViewModelDependencies(
         process: { _, _, _ in makeValidatedImport() },
-        archive: { processed, _ in
+        archive: { processed, _, _ in
             ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
         },
         scanStoredFiles: { ImportedFileListing(files: [], issues: []) },
@@ -601,7 +724,7 @@ import HealthDataImporterCore
     let archiveCalls = LockedCounter()
     let dependencies = ImportViewModelDependencies(
         process: { _, _, _ in ProcessedImport(output: "{}", documentDate: nil) },
-        archive: { processed, _ in
+        archive: { processed, _, _ in
             archiveCalls.increment()
             return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
         },
@@ -625,7 +748,10 @@ import HealthDataImporterCore
     let importCalls = LockedCounter()
     let dependencies = makeDependencies(
         archiveCalls: archiveCalls,
-        importReadyMetrics: { _ in importCalls.increment() }
+        importReadyMetrics: { _ in
+            importCalls.increment()
+            return HealthKitImportReceipt(objects: [])
+        }
     )
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
 
@@ -688,7 +814,7 @@ import HealthDataImporterCore
     let archiveCalls = LockedCounter()
     let dependencies = ImportViewModelDependencies(
         process: { _, _, _ in makeValidatedImport() },
-        archive: { processed, _ in
+        archive: { processed, _, _ in
             archiveCalls.increment()
             return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
         },
@@ -717,7 +843,10 @@ import HealthDataImporterCore
     let importCalls = LockedCounter()
     let dependencies = makeDependencies(
         process: { _, _, _ in try makeReviewImport(decisions: [.rejected, .unsupported]) },
-        importReadyMetrics: { _ in importCalls.increment() }
+        importReadyMetrics: { _ in
+            importCalls.increment()
+            return HealthKitImportReceipt(objects: [])
+        }
     )
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
 
@@ -734,7 +863,9 @@ private func makeDependencies(
     process: @escaping ImportViewModelDependencies.Processor = { _, _, _ in makeValidatedImport() },
     checkForDuplicate: @escaping ImportViewModelDependencies.DuplicateChecker = { _ in },
     archiveCalls: LockedCounter = LockedCounter(),
-    importReadyMetrics: @escaping ImportViewModelDependencies.ReadyMetricImporter = { _ in },
+    importReadyMetrics: @escaping ImportViewModelDependencies.ReadyMetricImporter = { _ in
+        HealthKitImportReceipt(objects: [])
+    },
     startCalls: LockedCounter = LockedCounter(),
     stopCalls: LockedCounter = LockedCounter(),
     importTimeout: Duration = .seconds(300),
@@ -747,7 +878,7 @@ private func makeDependencies(
 ) -> ImportViewModelDependencies {
     ImportViewModelDependencies(
         process: process,
-        archive: { processed, _ in
+        archive: { processed, _, _ in
             archiveCalls.increment()
             return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
         },

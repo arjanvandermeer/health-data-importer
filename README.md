@@ -125,6 +125,11 @@ the Apple Foundation Models capability, and, when archived imports exist, a
 View Uploaded Documents action. The picker offers only PDF and HTML because
 those are the formats currently extractable on iOS. Processing follows the real
 reading, safety, extraction, and validation state without an artificial delay.
+PDF and HTML are also registered as document types. From Files, Mail, or another
+document provider, choose **Open in Health Importer** to launch the existing app
+and send the selected file through the same import pipeline. This uses iOS
+document opening rather than a Share Extension: Apple does not allow Share
+Extensions to launch their containing app.
 It provides Cancel while work is active and Try Again after a recoverable
 failure. Cancellation prevents the result from being displayed or archived even
 if the model returns late. Each import has a five-minute deadline. PDF and HTML
@@ -138,9 +143,20 @@ to import, Rejected with its validator reason, or Not supported by Apple Health.
 Accept submits only the ready observations through the Apple Health import
 capability; navigation and archival occur only after that capability reports
 success. Reject discards the pending review without calling the capability or
-archiving. The concrete HealthKit writer is tracked separately, so an app build
-without that capability keeps the review visible and reports a recoverable
-unavailable message instead of simulating success.
+archiving. The iOS writer requests access only for the represented HealthKit
+types, then writes each accepted quantity or blood-pressure correlation using
+its validated canonical value, unit, and effective date. Rejected and
+unsupported observations never reach the HealthKit adapter.
+
+Every sample receives a deterministic HealthKit external UUID. Before saving,
+the app queries that UUID among samples created by this app, so repeated Accept
+actions and retries skip values HealthKit already stored. A partial failure
+reports each failed metric and keeps the review available; retry writes only
+the missing values. HealthKit metadata contains the original numeric value and
+unit plus SHA-256 references for the source document and exact evidence line.
+It does not contain filenames, names, raw OCR, prompts, model responses, or the
+source line itself. The encrypted archived extraction retains the source text
+that can be verified against the evidence hash.
 
 Import Review also exposes selectable, scrollable views of the original OCR
 text, exact tokenized model input, unmodified model response, and locally
@@ -180,6 +196,16 @@ post-action and must be assigned to a TestFlight group separately. The app
 declares that it uses only exempt system encryption, so routine builds do not
 require a new export-compliance questionnaire.
 
+For each successful Xcode Cloud archive, `iOS/ci_scripts/ci_post_xcodebuild.sh`
+generates `iOS/TestFlight/WhatToTest.en-US.txt`. Xcode Cloud publishes that file
+as the build-specific TestFlight “What to Test” text. The default note describes
+the triggering commit and links every referenced issue, the merged pull request,
+and the exact commit. If a workflow intentionally batches multiple mainline
+commits into one build, set the non-secret `TESTFLIGHT_BASE_COMMIT` environment
+variable to the previous build's commit; the note then covers the exclusive
+range from that commit through `CI_COMMIT`. Failed archives, non-archive actions,
+and manual Organizer uploads do not generate these notes.
+
 After a successful accepted Apple Health write, the validated extraction and
 original file are archived and the app opens Documents. Each row uses the imported document's
 title, report date, and clinician metadata. Summary displays only observations
@@ -198,11 +224,17 @@ document for its owner; it is never taken from model output. Legacy records that
 do not contain a trustworthy filename use `Health document.<ext>` without
 renaming or discarding their archived asset. Extracted JSON, document date,
 upload date, document type, and content digest also use CloudKit encrypted
-fields. Local staging and retrieved preview copies use complete iOS
-Data Protection and are removed when they are no longer needed. The app never
-falls back to a public or shared CloudKit database. Advanced Data Protection,
-when enabled by the user for their Apple Account, provides Apple's strongest
-iCloud protection; the app cannot enable that account setting itself.
+fields. After accepted values are written to Apple Health, encrypted
+`healthKitReceiptJSON` stores only their HealthKit type identifiers and
+app-generated external UUIDs. This lets the app remove exactly the samples
+created by a document without storing health values in the receipt. Document
+deletion removes those HealthKit samples first and keeps the CloudKit record
+available for safe retry if any removal fails. Local staging and retrieved
+preview copies use complete iOS Data Protection and are removed when they are
+no longer needed. The app never falls back to a public or shared CloudKit
+database. Advanced Data Protection, when enabled by the user for their Apple
+Account, provides Apple's strongest iCloud protection; the app cannot enable
+that account setting itself.
 
 Before extraction, the app computes the selected file's byte length and
 SHA-256 digest locally from a protected staging copy. It compares both values
@@ -215,9 +247,9 @@ SHA-256 digest as the compatibility check.
 The iOS CloudKit production environment must contain a `HealthDocument` record
 type with one Asset field named `documentAsset` and the encrypted fields
 `fileName`, `documentType`, `documentDate`, `uploadedAt`, `contentLength`,
-`contentSHA256`, `extractionJSON`, and `originalRemovedAt`. Promote that schema
-to production before distributing a TestFlight build that uses this storage
-path.
+`contentSHA256`, `extractionJSON`, `originalRemovedAt`, and
+`healthKitReceiptJSON`. Promote that schema to production before distributing
+a TestFlight build that uses this storage path.
 
 PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
 

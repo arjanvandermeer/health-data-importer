@@ -34,10 +34,19 @@ import CloudKit
         output: #"{"sourceSummary":{"fileName":"TOKEN_FILENAME"}}"#,
         documentDate: "2026-07-05"
     )
+    let receipt = HealthKitImportReceipt(
+        objects: [
+            HealthKitImportedObjectReference(
+                externalUUID: UUID(uuidString: "84A4772E-6B98-4D51-BB94-F86CB51668DA")!,
+                typeIdentifier: "HKQuantityTypeIdentifier.height"
+            )
+        ]
+    )
 
     let stored = try await store.store(
         fileAt: source,
         processedImport: processed,
+        healthKitImportReceipt: receipt,
         uploadedAt: Date(timeIntervalSince1970: 1_000)
     )
     let snapshot = try #require(await database.snapshot())
@@ -53,15 +62,17 @@ import CloudKit
     #expect(snapshot.normalFieldKeys == ["documentAsset"])
     #expect(Set(snapshot.encryptedFieldKeys) == [
         "contentLength", "contentSHA256", "documentDate", "documentType", "extractionJSON", "fileName",
-        "uploadedAt"
+        "healthKitReceiptJSON", "uploadedAt"
     ])
     #expect(snapshot.contentLength == Int64(sourceData.count))
     #expect(snapshot.fileName == "Geoffrey's Résumé 2026.pdf")
     #expect(snapshot.documentDate == "2026-07-05")
     #expect(snapshot.extractionJSON == processed.output)
+    #expect(snapshot.healthKitReceiptJSON?.contains("HKQuantityTypeIdentifier.height") == true)
     #expect(stored.id.uuidString == snapshot.recordName)
     #expect(stored.fileName == "Geoffrey's Résumé 2026.pdf")
     #expect(stored.processedOutput == processed.output)
+    #expect(stored.healthKitImportReceipt == receipt)
 }
 
 @Test func cloudKitArchiveBalancesSecurityScopeAndRemovesStagingWhenSaveFails() async throws {
@@ -428,6 +439,18 @@ import CloudKit
         documentDate: "2026-07-05",
         uploadedAt: Date(timeIntervalSince1970: 2)
     )
+    let receipt = HealthKitImportReceipt(
+        objects: [
+            HealthKitImportedObjectReference(
+                externalUUID: UUID(),
+                typeIdentifier: "HKQuantityTypeIdentifier.height"
+            )
+        ]
+    )
+    newer.encryptedValues["healthKitReceiptJSON"] = String(
+        data: try JSONEncoder().encode(receipt),
+        encoding: .utf8
+    )! as NSString
     let older = cloudKitListingRecord(
         id: olderID,
         documentType: "html",
@@ -447,6 +470,8 @@ import CloudKit
     #expect(listing.files.map(\.fileName) == ["Health document.pdf", "Health document.html"])
     #expect(listing.files.allSatisfy { $0.contentLength == 1 })
     #expect(listing.files.allSatisfy { $0.processedOutput == #"{"validation":{"summary":{}}}"# })
+    #expect(listing.files.first?.healthKitImportReceipt == receipt)
+    #expect(listing.files.last?.healthKitImportReceipt == nil)
     #expect(listing.issues.count == 1)
     #expect(listing.issues.first?.message.contains("missing required metadata") == true)
 }
@@ -505,6 +530,33 @@ import CloudKit
         "Health document"
     ])
     #expect(secondListing.files.map(\.fileName) == firstListing.files.map(\.fileName))
+}
+
+@Test func cloudKitScanQuarantinesMalformedHealthKitReceiptsWithoutHidingOtherRecords() async throws {
+    let valid = cloudKitListingRecord(
+        id: UUID(),
+        fileName: "valid.pdf",
+        documentType: "pdf",
+        documentDate: nil,
+        uploadedAt: Date(timeIntervalSince1970: 2)
+    )
+    let malformed = cloudKitListingRecord(
+        id: UUID(),
+        fileName: "malformed.pdf",
+        documentType: "pdf",
+        documentDate: nil,
+        uploadedAt: Date(timeIntervalSince1970: 1)
+    )
+    malformed.encryptedValues["healthKitReceiptJSON"] = "not-json" as NSString
+    let store = cloudKitTestStore(
+        database: RecordingCloudKitDocumentDatabase(recordsToReturn: [malformed, valid])
+    )
+
+    let listing = try await store.scan()
+
+    #expect(listing.files.map(\.id) == [UUID(uuidString: valid.recordID.recordName)!])
+    #expect(listing.issues.count == 1)
+    #expect(listing.issues[0].message.contains("receipt") == true)
 }
 
 @Test func cloudKitDestinationContainmentRejectsTraversalBeforeFileAccess() throws {
@@ -674,12 +726,57 @@ import CloudKit
     }
 }
 
+@Test func cloudKitArchiveRequiresAStoredDeletionReceiptAfterHealthKitWrites() async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = root.appendingPathComponent("private.pdf")
+    try Data("private".utf8).write(to: source)
+    let store = CloudKitImportedDocumentStore(
+        database: RecordingCloudKitDocumentDatabase(saveError: StoreTestError.saveFailed),
+        stagingRootURL: root.appendingPathComponent("staging", isDirectory: true),
+        startSecurityScopedAccess: { _ in true },
+        stopSecurityScopedAccess: { _ in },
+        fileCopier: { source, destination in
+            try FileManager.default.copyItem(at: source, to: destination)
+        },
+        applyCompleteFileProtection: { _ in }
+    )
+    let receipt = HealthKitImportReceipt(
+        objects: [
+            HealthKitImportedObjectReference(
+                externalUUID: UUID(),
+                typeIdentifier: "HKQuantityTypeIdentifier.height"
+            )
+        ]
+    )
+
+    do {
+        _ = try await CloudKitImportArchiveCoordinator.archive(
+            ProcessedImport(output: "{}", documentDate: nil),
+            originalFileURL: source,
+            healthKitImportReceipt: receipt,
+            store: store
+        )
+        Issue.record("Expected a required receipt archive failure")
+    } catch let error as CloudKitImportedDocumentStoreError {
+        guard case .healthKitReceiptNotArchived = error else {
+            Issue.record("Expected healthKitReceiptNotArchived, got \(error)")
+            return
+        }
+        #expect(error.localizedDescription.contains("retry") == true)
+    }
+}
+
 @Test func cloudKitStoreErrorsHavePrivateUserFacingDescriptions() {
     let errors: [CloudKitImportedDocumentStoreError] = [
         .invalidRecord("record"),
         .originalRemoved,
         .destinationExists("/private/path"),
-        .contentDigestMismatch
+        .contentDigestMismatch,
+        .invalidHealthKitReceipt,
+        .healthKitReceiptNotArchived("save failed")
     ]
 
     #expect(errors.allSatisfy { $0.errorDescription?.isEmpty == false })
@@ -868,6 +965,7 @@ private actor RecordingCloudKitDocumentDatabase: CloudKitDocumentDatabase {
                 contentLength: (record.encryptedValues["contentLength"] as? NSNumber)?.int64Value,
                 documentDate: record.encryptedValues["documentDate"] as? String,
                 extractionJSON: record.encryptedValues["extractionJSON"] as? String,
+                healthKitReceiptJSON: record.encryptedValues["healthKitReceiptJSON"] as? String,
                 assetPath: assetURL.path,
                 assetData: try Data(contentsOf: assetURL)
             )
@@ -985,6 +1083,7 @@ private struct SavedRecordSnapshot: Sendable {
     let contentLength: Int64?
     let documentDate: String?
     let extractionJSON: String?
+    let healthKitReceiptJSON: String?
     let assetPath: String
     let assetData: Data
 }

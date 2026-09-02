@@ -35,10 +35,16 @@ public struct ImportWorkflowFailure: Hashable, Sendable {
 public struct PendingHealthImport: Hashable, Sendable {
     public let documentDate: String?
     public let observations: [ImportObservationPresentation]
+    public let sourceDocumentReference: String
 
-    public init(documentDate: String?, observations: [ImportObservationPresentation]) {
+    public init(
+        documentDate: String?,
+        observations: [ImportObservationPresentation],
+        sourceDocumentReference: String
+    ) {
         self.documentDate = documentDate
         self.observations = observations
+        self.sourceDocumentReference = sourceDocumentReference
     }
 }
 
@@ -122,9 +128,15 @@ public struct ImportViewModelDependencies: Sendable {
         LLMConfiguration,
         @escaping ImportProgressHandler
     ) async throws -> ProcessedImport
-    public typealias Archiver = @Sendable (ProcessedImport, URL) async throws -> ArchivedImportResult
+    public typealias Archiver = @Sendable (
+        ProcessedImport,
+        URL,
+        HealthKitImportReceipt
+    ) async throws -> ArchivedImportResult
     public typealias DuplicateChecker = @Sendable (URL) async throws -> Void
-    public typealias ReadyMetricImporter = @Sendable (PendingHealthImport) async throws -> Void
+    public typealias ReadyMetricImporter = @Sendable (
+        PendingHealthImport
+    ) async throws -> HealthKitImportReceipt
     public typealias StoredFileScanner = @Sendable () async throws -> ImportedFileListing
     public typealias SecurityScopeStarter = @Sendable (URL) -> Bool
     public typealias SecurityScopeStopper = @Sendable (URL) -> Void
@@ -199,19 +211,18 @@ public struct ImportViewModelDependencies: Sendable {
                 progress: progress
             )
         },
-        archive: { processedImport, url in
+        archive: { processedImport, url, receipt in
             try await CloudKitImportArchiveCoordinator.archive(
                 processedImport,
                 originalFileURL: url,
+                healthKitImportReceipt: receipt,
                 store: liveDocumentStore
             )
         },
         checkForDuplicate: { url in
             try await liveDocumentStore.assertNotDuplicate(fileAt: url)
         },
-        importReadyMetrics: { _ in
-            throw ImportReviewAcceptanceError.capabilityUnavailable
-        },
+        importReadyMetrics: { pendingImport in try await HealthKitReadyMetricImporter.live.importMetrics(pendingImport) },
         scanStoredFiles: {
             try await liveDocumentStore.scan()
         },
@@ -243,6 +254,7 @@ public final class ImportViewModel {
     @ObservationIgnored private var lastSelectedURL: URL?
     @ObservationIgnored private var pendingProcessedImport: ProcessedImport?
     @ObservationIgnored private var pendingSourceURL: URL?
+    @ObservationIgnored private var queuedExternalDocumentURL: URL?
 
     public var canRetry: Bool {
         state.failure != nil && lastSelectedURL != nil
@@ -295,6 +307,20 @@ public final class ImportViewModel {
                 )
             )
         }
+    }
+
+    public func handleExternalDocument(_ url: URL) {
+        // Opening a document is an explicit user request. It replaces any import or
+        // review already on screen while retaining the normal validation pipeline.
+        // An accepted HealthKit write must finish before replacement so partially
+        // persisted samples cannot be separated from their archive metadata.
+        if state.isImportingReviewedMetrics {
+            queuedExternalDocumentURL = url
+            return
+        }
+        queuedExternalDocumentURL = nil
+        replaceCurrentWorkflow()
+        startImport(at: url)
     }
 
     public func startImport(at url: URL) {
@@ -383,7 +409,10 @@ public final class ImportViewModel {
         state = .importing(presentation)
         let pendingImport = PendingHealthImport(
             documentDate: presentation.documentDate,
-            observations: readyObservations
+            observations: readyObservations,
+            sourceDocumentReference: HealthKitImportPlanner.sourceDocumentReference(
+                for: processedImport
+            )
         )
         importTask = Task { [weak self] in
             await self?.performReviewAcceptance(
@@ -403,6 +432,7 @@ public final class ImportViewModel {
         clearPendingReview()
         lastSelectedURL = nil
         state = .cancelled
+        startQueuedExternalDocumentIfNeeded()
     }
 
     public func refreshStoredFiles() async {
@@ -507,10 +537,10 @@ public final class ImportViewModel {
         do {
             try await dependencies.checkForDuplicate(sourceURL)
             try Task.checkCancellation()
-            try await dependencies.importReadyMetrics(pendingImport)
+            let receipt = try await dependencies.importReadyMetrics(pendingImport)
             try Task.checkCancellation()
 
-            let archived = try await dependencies.archive(processedImport, sourceURL)
+            let archived = try await dependencies.archive(processedImport, sourceURL, receipt)
             let completedPresentation = try ImportResultPresentation(
                 processedImport: archived.processedImport,
                 archiveWarning: archived.archiveWarning,
@@ -524,6 +554,7 @@ public final class ImportViewModel {
             activeOperationID = nil
             importTask = nil
             await refreshStoredFiles()
+            startQueuedExternalDocumentIfNeeded()
         } catch is CancellationError {
             state = .reviewing(presentation)
             reviewFailure = ImportWorkflowFailure(
@@ -550,6 +581,28 @@ public final class ImportViewModel {
             activeOperationID = nil
             importTask = nil
         }
+    }
+
+    private func startQueuedExternalDocumentIfNeeded() {
+        guard let url = queuedExternalDocumentURL else {
+            return
+        }
+        queuedExternalDocumentURL = nil
+        replaceCurrentWorkflow()
+        startImport(at: url)
+    }
+
+    private func replaceCurrentWorkflow() {
+        if state.isProcessing || state.reviewResult != nil {
+            recordTerminalOutcome(.cancelled)
+        }
+        activeOperationID = nil
+        importTask?.cancel()
+        importTask = nil
+        importStartedAt = nil
+        lastSelectedURL = nil
+        clearPendingReview()
+        state = .idle
     }
 
     private func clearPendingReview() {

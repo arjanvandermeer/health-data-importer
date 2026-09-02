@@ -322,6 +322,8 @@ import Testing
 
     #expect(infoPlist.contains("<key>NSHealthShareUsageDescription</key>"))
     #expect(infoPlist.contains("<key>NSHealthUpdateUsageDescription</key>"))
+    #expect(infoPlist.contains("Write only the health measurements you review and approve to Apple Health."))
+    #expect(!infoPlist.contains("does not currently write data to Apple Health"))
     #expect(infoPlist.contains("<key>CFBundleIconName</key>"))
     #expect(infoPlist.contains("<string>AppIcon</string>"))
     #expect(infoPlist.contains("<key>ITSAppUsesNonExemptEncryption</key>"))
@@ -331,6 +333,32 @@ import Testing
     #expect(project.contains("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;"))
     #expect(project.components(separatedBy: "CURRENT_PROJECT_VERSION = 6;").count == 3)
     #expect(pngDimensions(iconData) == [1024, 1024])
+}
+
+@Test func iosAppRegistersSupportedHealthDocumentsForExternalOpening() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let infoPlistURL = repositoryRoot.appendingPathComponent("iOS/HealthDataImporterIOS/Info.plist")
+    let infoPlistData = try Data(contentsOf: infoPlistURL)
+    let infoPlist = try #require(
+        PropertyListSerialization.propertyList(from: infoPlistData, format: nil) as? [String: Any]
+    )
+    let documentTypes = try #require(infoPlist["CFBundleDocumentTypes"] as? [[String: Any]])
+    let healthDocument = try #require(documentTypes.first)
+    let contentTypes = try #require(healthDocument["LSItemContentTypes"] as? [String])
+    let home = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+
+    #expect(healthDocument["CFBundleTypeRole"] as? String == "Viewer")
+    #expect(healthDocument["LSHandlerRank"] as? String == "Alternate")
+    #expect(Set(contentTypes) == ["com.adobe.pdf", "public.html"])
+    #expect(infoPlist["LSSupportsOpeningDocumentsInPlace"] as? Bool == true)
+    #expect(home.contains(".onOpenURL { url in"))
+    #expect(home.contains("path = []"))
+    #expect(home.contains("viewModel.handleExternalDocument(url)"))
+    #expect(home.contains("SentryImportTelemetry.recordAction(\"external_document_opened\")"))
 }
 
 @Test func iosAssetCatalogDefinesAccentColor() throws {
@@ -420,6 +448,7 @@ import Testing
     #expect(storeSource.contains("record.encryptedValues[Field.contentSHA256]"))
     #expect(storeSource.contains("record.encryptedValues[Field.extractionJSON]"))
     #expect(storeSource.contains("record.encryptedValues[Field.originalRemovedAt]"))
+    #expect(storeSource.contains("record.encryptedValues[Field.healthKitReceiptJSON]"))
     #expect(storeSource.contains("record[Field.documentAsset] = CKAsset"))
     #expect(storeSource.contains("FileProtectionType.complete"))
     #expect(viewModelSource.contains("CloudKitImportArchiveCoordinator.archive"))
@@ -428,7 +457,7 @@ import Testing
     #expect(!viewModelSource.contains("            ImportArchiveCoordinator.archive("))
     #expect(homeSource.contains("try await store.retrieve(id: file.id"))
     #expect(homeSource.contains("try await store.removeOriginal(id: file.id)"))
-    #expect(homeSource.contains("try await store.delete(id: file.id)"))
+    #expect(homeSource.contains("try await deletionCoordinator.delete(file)"))
     #expect(!homeSource.contains("ImportedFileStore().fileURL"))
     #expect(!homeSource.contains("ImportedFileStore().deleteHealthData"))
     #expect(debugEntitlements.contains("<string>NSFileProtectionComplete</string>"))
