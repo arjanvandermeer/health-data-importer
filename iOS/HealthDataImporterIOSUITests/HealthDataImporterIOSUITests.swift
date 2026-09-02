@@ -27,8 +27,69 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         try assertVisualState("settings", rootIdentifier: "settings-screen") { app in
             XCTAssertTrue(app.descendants(matching: .any)["model-appleFoundation"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["model-hosted"].exists)
-            XCTAssertTrue(app.switches["require-import-review"].exists)
-            XCTAssertTrue(app.switches["show-processing-debug-buttons"].exists)
+            XCTAssertTrue(reveal(app.switches["require-face-id"], in: app))
+            XCTAssertTrue(reveal(app.switches["require-import-review"], in: app))
+            XCTAssertTrue(reveal(app.switches["show-processing-debug-buttons"], in: app))
+        }
+    }
+
+    func testFaceIDSettingMatchesApprovedEnabledAndUnavailableStates() throws {
+        try assertVisualState("settingsFaceIDEnabled", rootIdentifier: "settings-screen") { app in
+            let toggle = app.switches["require-face-id"]
+            XCTAssertTrue(toggle.exists)
+            XCTAssertEqual(toggle.value as? String, "1")
+            XCTAssertTrue(
+                app.staticTexts[
+                    "When on, Health Importer locks whenever you leave the app and uses Face ID to unlock."
+                ].exists
+            )
+        }
+
+        try assertVisualState("settingsFaceIDUnavailable", rootIdentifier: "settings-screen") { app in
+            let toggle = app.switches["require-face-id"]
+            XCTAssertTrue(toggle.exists)
+            XCTAssertFalse(toggle.isEnabled)
+            XCTAssertTrue(app.staticTexts["Face ID isn't available on this device."].exists)
+        }
+    }
+
+    func testFaceIDEnablementRequiresSuccessfulAuthentication() throws {
+        let enabledApp = XCUIApplication()
+        enabledApp.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        enabledApp.launch()
+        XCTAssertTrue(
+            enabledApp.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10)
+        )
+        let enabledToggle = enabledApp.switches["require-face-id"]
+        XCTAssertTrue(reveal(enabledToggle, in: enabledApp))
+        tapSwitchControl(enabledToggle)
+        XCTAssertTrue(
+            waitForSwitch(enabledToggle, value: "1"),
+            enabledApp.debugDescription
+        )
+        enabledApp.terminate()
+
+        let failedApp = XCUIApplication()
+        failedApp.launchEnvironment["UI_TEST_SCENARIO"] = "settingsFaceIDFailure"
+        failedApp.launch()
+        XCTAssertTrue(
+            failedApp.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10)
+        )
+        let failedToggle = failedApp.switches["require-face-id"]
+        XCTAssertTrue(reveal(failedToggle, in: failedApp))
+        tapSwitchControl(failedToggle)
+        XCTAssertTrue(
+            failedApp.descendants(matching: .any)["face-id-setting-failure"]
+                .waitForExistence(timeout: 3)
+        )
+        XCTAssertEqual(failedToggle.value as? String, "0")
+    }
+
+    func testFaceIDLockScreenDoesNotExposeImportControls() throws {
+        try assertVisualState("faceIDLocked", rootIdentifier: "face-id-lock-screen") { app in
+            XCTAssertTrue(app.buttons["unlock-with-face-id"].exists)
+            XCTAssertFalse(app.buttons["upload-health-document"].exists)
+            XCTAssertFalse(app.buttons["view-uploaded-documents"].exists)
         }
     }
 
@@ -249,10 +310,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-        for _ in 0..<4 where !element.exists {
+        for _ in 0..<4 where !element.isHittable {
             app.swipeUp()
         }
-        return element.exists
+        return element.isHittable
+    }
+
+    private func tapSwitchControl(_ element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    }
+
+    private func waitForSwitch(_ element: XCUIElement, value: String) -> Bool {
+        let predicate = NSPredicate(format: "value == %@", value)
+        return XCTWaiter.wait(
+            for: [XCTNSPredicateExpectation(predicate: predicate, object: element)],
+            timeout: 3
+        ) == .completed
     }
 
     private func assertVisualState(

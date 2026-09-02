@@ -3,17 +3,20 @@ import SwiftUI
 
 struct SettingsScreen: View {
     @Bindable var settings: ImportSettingsStore
+    @Bindable var faceIDLockController: FaceIDLockController
     @State private var confirmation: Confirmation?
     @State private var installFeedback: InstallFeedback?
     private let installSamples: () throws -> SampleFileInstallResult
 
     init(
         settings: ImportSettingsStore,
+        faceIDLockController: FaceIDLockController,
         installSamples: @escaping () throws -> SampleFileInstallResult = {
             try SampleFileInstaller.live().install()
         }
     ) {
         self.settings = settings
+        self.faceIDLockController = faceIDLockController
         self.installSamples = installSamples
     }
 
@@ -66,6 +69,35 @@ struct SettingsScreen: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .accessibilityElement(children: .combine)
+            }
+
+            Section {
+                Toggle(isOn: requireFaceIDBinding) {
+                    settingLabel(
+                        "Require Face ID",
+                        subtitle: "Unlock Health Importer with Face ID"
+                    )
+                }
+                .disabled(
+                    !faceIDLockController.availability.isAvailable
+                        || faceIDLockController.isAuthenticating
+                )
+                .accessibilityIdentifier("require-face-id")
+
+                if let failureMessage = faceIDLockController.failureMessage,
+                   faceIDLockController.availability.isAvailable,
+                   !settings.requireFaceID {
+                    Label(failureMessage, systemImage: "exclamationmark.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("face-id-setting-failure")
+                }
+            } header: {
+                Text("SECURITY")
+            } footer: {
+                Text(faceIDDescription)
+                    .accessibilityIdentifier("face-id-availability")
             }
 
             Section("REVIEW") {
@@ -170,6 +202,24 @@ struct SettingsScreen: View {
                 }
             }
         )
+    }
+
+    private var requireFaceIDBinding: Binding<Bool> {
+        Binding(
+            get: { settings.requireFaceID },
+            set: { required in
+                Task {
+                    await faceIDLockController.setRequirement(required)
+                }
+            }
+        )
+    }
+
+    private var faceIDDescription: String {
+        if let unavailableReason = faceIDLockController.availability.unavailableReason {
+            return unavailableReason
+        }
+        return "When on, Health Importer locks whenever you leave the app and uses Face ID to unlock."
     }
 
     private func modelChoice(

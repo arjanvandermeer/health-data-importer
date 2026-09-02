@@ -20,9 +20,20 @@ struct ImportHomeView: View {
     @State private var path: [ImportRoute] = []
     @State private var portraitAssetName: String
     @State private var settings: ImportSettingsStore
+    @State private var faceIDLockController: FaceIDLockController
 
+    @MainActor
     init() {
+        self.init(faceIDAuthenticator: LocalFaceIDAuthenticator())
+    }
+
+    @MainActor
+    init(faceIDAuthenticator: any FaceIDAuthenticating) {
         let settings = ImportSettingsStore()
+        let faceIDLockController = FaceIDLockController(
+            settings: settings,
+            authenticator: faceIDAuthenticator
+        )
         let configuration = Self.configuration(for: settings.snapshot)
         let dependencies = ImportViewModelDependencies.live.recordingTelemetry(
             with: SentryImportTelemetry.recorder
@@ -35,31 +46,46 @@ struct ImportHomeView: View {
             )
         )
         _settings = State(initialValue: settings)
+        _faceIDLockController = State(initialValue: faceIDLockController)
         _portraitAssetName = State(
             initialValue: DoctorPortrait.assetNames.randomElement() ?? DoctorPortrait.assetNames[0]
         )
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            UploadScreen(
-                providerCapability: viewModel.providerCapability,
-                portraitAssetName: portraitAssetName,
-                storageWarning: viewModel.storageWarning,
-                selectDocument: {
-                    SentryImportTelemetry.recordAction("select_health_document")
-                    viewModel.beginSelection()
-                },
-                viewDocuments: {
-                    SentryImportTelemetry.recordAction("open_imported_files")
-                    path.append(.documents)
+        ZStack {
+            NavigationStack(path: $path) {
+                UploadScreen(
+                    providerCapability: viewModel.providerCapability,
+                    portraitAssetName: portraitAssetName,
+                    storageWarning: viewModel.storageWarning,
+                    selectDocument: {
+                        SentryImportTelemetry.recordAction("select_health_document")
+                        viewModel.beginSelection()
+                    },
+                    viewDocuments: {
+                        SentryImportTelemetry.recordAction("open_imported_files")
+                        path.append(.documents)
+                    }
+                )
+                .navigationDestination(for: ImportRoute.self) { route in
+                    destination(for: route)
                 }
-            )
-            .navigationDestination(for: ImportRoute.self) { route in
-                destination(for: route)
+            }
+            .allowsHitTesting(!faceIDLockController.isLocked)
+            .accessibilityHidden(faceIDLockController.isLocked)
+            .privacySensitive()
+
+            if faceIDLockController.isLocked {
+                FaceIDLockScreen(
+                    isAuthenticating: faceIDLockController.isAuthenticating,
+                    failureMessage: faceIDLockController.failureMessage,
+                    unlock: unlockWithFaceID
+                )
             }
         }
         .task {
+            await faceIDLockController.unlockIfNeeded()
             await viewModel.refreshStoredFiles()
             SentrySDK.reportFullyDisplayed()
         }
@@ -68,6 +94,16 @@ struct ImportHomeView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             SentryImportTelemetry.recordAppState(telemetryName(for: phase))
+            switch phase {
+            case .active:
+                Task { await faceIDLockController.unlockIfNeeded() }
+            case .inactive:
+                faceIDLockController.lockForPrivacy()
+            case .background:
+                faceIDLockController.enterBackground()
+            @unknown default:
+                faceIDLockController.lockForPrivacy()
+            }
         }
         .onChange(of: settings.snapshot) { _, snapshot in
             viewModel.apply(
@@ -149,7 +185,10 @@ struct ImportHomeView: View {
                 }
             )
         case .settings:
-            SettingsScreen(settings: settings)
+            SettingsScreen(
+                settings: settings,
+                faceIDLockController: faceIDLockController
+            )
         case .summary(let id):
             if let file = viewModel.storedFiles.first(where: { $0.id == id }) {
                 SummaryScreen(
@@ -228,6 +267,12 @@ struct ImportHomeView: View {
         } else {
             viewModel.dismissFailure()
             path = []
+        }
+    }
+
+    private func unlockWithFaceID() {
+        Task {
+            await faceIDLockController.unlockIfNeeded()
         }
     }
 
