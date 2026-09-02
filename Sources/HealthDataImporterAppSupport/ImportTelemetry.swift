@@ -87,3 +87,29 @@ actor ImportDeadlineRace {
         continuation = nil
     }
 }
+
+enum ImportPreparationDeadlineOutcome: @unchecked Sendable {
+    case prepared(PreparedImportWorkflow)
+    case failed(any Error)
+    case cancelled
+    case timedOut
+}
+
+actor ImportPreparationDeadlineRace {
+    private var outcome: ImportPreparationDeadlineOutcome?
+    private var continuation: CheckedContinuation<ImportPreparationDeadlineOutcome, Never>?
+
+    func wait() async -> ImportPreparationDeadlineOutcome {
+        if let outcome { return outcome }
+        return await withCheckedContinuation { continuation in
+            self.continuation = continuation
+        }
+    }
+
+    func resolve(_ outcome: ImportPreparationDeadlineOutcome) {
+        guard self.outcome == nil else { return }
+        self.outcome = outcome
+        continuation?.resume(returning: outcome)
+        continuation = nil
+    }
+}

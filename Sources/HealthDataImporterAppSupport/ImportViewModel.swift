@@ -23,10 +23,61 @@ public struct ImportProviderCapability: Hashable, Sendable {
 }
 
 public struct ImportWorkflowOptions: Equatable, Sendable {
+    public var enableIntermediateScreen: Bool
     public var requireReview: Bool
 
-    public init(requireReview: Bool = true) {
+    public init(enableIntermediateScreen: Bool = false, requireReview: Bool = true) {
+        self.enableIntermediateScreen = enableIntermediateScreen
         self.requireReview = requireReview
+    }
+}
+
+public struct ImportPreparationContext: Hashable, Sendable {
+    public let fileName: String
+    public let documentType: String
+    public let pageCount: Int?
+    public let fileSizeBytes: Int64?
+    public let providerCapability: ImportProviderCapability
+    public let originalOCRData: String
+    public let modelInput: String
+
+    public init(
+        fileName: String,
+        documentType: String,
+        pageCount: Int? = nil,
+        fileSizeBytes: Int64? = nil,
+        providerCapability: ImportProviderCapability,
+        originalOCRData: String,
+        modelInput: String
+    ) {
+        self.fileName = fileName
+        self.documentType = documentType
+        self.pageCount = pageCount
+        self.fileSizeBytes = fileSizeBytes
+        self.providerCapability = providerCapability
+        self.originalOCRData = originalOCRData
+        self.modelInput = modelInput
+    }
+}
+
+public struct PreparedImportWorkflow: Sendable {
+    public typealias Continuation = @Sendable (
+        @escaping ImportProgressHandler
+    ) async throws -> ProcessedImport
+
+    public let context: ImportPreparationContext
+    private let continuation: Continuation
+
+    public init(
+        context: ImportPreparationContext,
+        continuation: @escaping Continuation
+    ) {
+        self.context = context
+        self.continuation = continuation
+    }
+
+    func process(progress: @escaping ImportProgressHandler) async throws -> ProcessedImport {
+        try await continuation(progress)
     }
 }
 
@@ -72,6 +123,7 @@ public enum ImportWorkflowState: Hashable, Sendable {
     case selecting
     case reading(fileName: String)
     case validatingInput(fileName: String)
+    case awaitingAnalysis(ImportPreparationContext)
     case extracting(fileName: String)
     case validatingResults(fileName: String)
     case reviewing(ImportResultPresentation)
@@ -93,6 +145,14 @@ public enum ImportWorkflowState: Hashable, Sendable {
         }
     }
 
+    public var isAwaitingAnalysis: Bool {
+        if case .awaitingAnalysis = self { true } else { false }
+    }
+
+    public var preparationContext: ImportPreparationContext? {
+        if case .awaitingAnalysis(let context) = self { context } else { nil }
+    }
+
     public var progressTitle: String? {
         switch self {
         case .reading:
@@ -103,6 +163,18 @@ public enum ImportWorkflowState: Hashable, Sendable {
             "Extracting health data"
         case .validatingResults:
             "Validating extracted values"
+        default:
+            nil
+        }
+    }
+
+    public var fileName: String? {
+        switch self {
+        case .reading(let fileName), .validatingInput(let fileName),
+             .extracting(let fileName), .validatingResults(let fileName):
+            fileName
+        case .awaitingAnalysis(let context):
+            context.fileName
         default:
             nil
         }
@@ -136,6 +208,11 @@ public struct ImportViewModelDependencies: Sendable {
         LLMConfiguration,
         @escaping ImportProgressHandler
     ) async throws -> ProcessedImport
+    public typealias Preparer = @Sendable (
+        URL,
+        LLMConfiguration,
+        @escaping ImportProgressHandler
+    ) async throws -> PreparedImportWorkflow
     public typealias Archiver = @Sendable (
         ProcessedImport,
         URL,
@@ -153,6 +230,7 @@ public struct ImportViewModelDependencies: Sendable {
     public typealias TelemetryRecorder = @Sendable (ImportTelemetryEvent) -> Void
 
     let process: Processor
+    let prepare: Preparer
     let archive: Archiver
     let checkForDuplicate: DuplicateChecker
     let importReadyMetrics: ReadyMetricImporter
@@ -166,6 +244,7 @@ public struct ImportViewModelDependencies: Sendable {
 
     public init(
         process: @escaping Processor,
+        prepare: Preparer? = nil,
         archive: @escaping Archiver,
         checkForDuplicate: @escaping DuplicateChecker = { _ in },
         importReadyMetrics: @escaping ReadyMetricImporter = { _ in
@@ -180,6 +259,21 @@ public struct ImportViewModelDependencies: Sendable {
         recordTelemetry: @escaping TelemetryRecorder = { _ in }
     ) {
         self.process = process
+        self.prepare = prepare ?? { url, configuration, _ in
+            PreparedImportWorkflow(
+                context: ImportPreparationContext(
+                    fileName: url.lastPathComponent,
+                    documentType: url.pathExtension.lowercased(),
+                    fileSizeBytes: try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(Int64.init),
+                    providerCapability: ImportProviderCapability(configuration: configuration),
+                    originalOCRData: "",
+                    modelInput: ""
+                ),
+                continuation: { progress in
+                    try await process(url, configuration, progress)
+                }
+            )
+        }
         self.archive = archive
         self.checkForDuplicate = checkForDuplicate
         self.importReadyMetrics = importReadyMetrics
@@ -195,6 +289,7 @@ public struct ImportViewModelDependencies: Sendable {
     public func recordingTelemetry(with recorder: @escaping TelemetryRecorder) -> Self {
         ImportViewModelDependencies(
             process: process,
+            prepare: prepare,
             archive: archive,
             checkForDuplicate: checkForDuplicate,
             importReadyMetrics: importReadyMetrics,
@@ -217,6 +312,32 @@ public struct ImportViewModelDependencies: Sendable {
                 configuration: configuration,
                 identityProvider: IOSActiveUserIdentityProvider(),
                 progress: progress
+            )
+        },
+        prepare: { url, configuration, progress in
+            let prepared = try await HealthDataImporterEngine.prepareImport(
+                at: url,
+                configuration: configuration,
+                progress: progress
+            )
+            return PreparedImportWorkflow(
+                context: ImportPreparationContext(
+                    fileName: prepared.sourceFileName,
+                    documentType: prepared.documentType,
+                    pageCount: prepared.pageCount,
+                    fileSizeBytes: prepared.fileSizeBytes,
+                    providerCapability: ImportProviderCapability(configuration: configuration),
+                    originalOCRData: prepared.originalOCRData,
+                    modelInput: prepared.modelInput
+                ),
+                continuation: { progress in
+                    try await HealthDataImporterEngine.continueImport(
+                        prepared,
+                        configuration: configuration,
+                        identityProvider: IOSActiveUserIdentityProvider(),
+                        progress: progress
+                    )
+                }
             )
         },
         archive: { processedImport, url, receipt in
@@ -264,11 +385,16 @@ public final class ImportViewModel {
     @ObservationIgnored private var stageMeasurements: [ImportStageMeasurement] = []
     @ObservationIgnored private var lastSelectedURL: URL?
     @ObservationIgnored private var pendingProcessedImport: ProcessedImport?
+    @ObservationIgnored private var pendingPreparation: PreparedImportWorkflow?
     @ObservationIgnored private var pendingSourceURL: URL?
     @ObservationIgnored private var queuedExternalDocumentURL: URL?
 
     public var canRetry: Bool {
         state.failure != nil && lastSelectedURL != nil
+    }
+
+    public var activePreparationContext: ImportPreparationContext? {
+        pendingPreparation?.context ?? state.preparationContext
     }
 
     public init(
@@ -287,7 +413,7 @@ public final class ImportViewModel {
         configuration: LLMConfiguration,
         workflowOptions: ImportWorkflowOptions
     ) {
-        guard !state.isProcessing, state.reviewResult == nil else {
+        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else {
             return
         }
         self.configuration = configuration
@@ -295,12 +421,49 @@ public final class ImportViewModel {
         providerCapability = ImportProviderCapability(configuration: configuration)
     }
 
+    public func applyPendingPreparationSettings(
+        configuration: LLMConfiguration,
+        workflowOptions: ImportWorkflowOptions
+    ) {
+        guard state.isAwaitingAnalysis, let sourceURL = pendingSourceURL else {
+            apply(configuration: configuration, workflowOptions: workflowOptions)
+            return
+        }
+        let configurationChanged = self.configuration.provider.rawValue != configuration.provider.rawValue
+            || self.configuration.model != configuration.model
+            || self.configuration.endpoint != configuration.endpoint
+            || self.configuration.promptOverridePath != configuration.promptOverridePath
+        self.configuration = configuration
+        self.workflowOptions = workflowOptions
+        providerCapability = ImportProviderCapability(configuration: configuration)
+
+        if !configurationChanged {
+            if !workflowOptions.enableIntermediateScreen { continueAnalysis() }
+            return
+        }
+
+        activeOperationID = nil
+        importTask?.cancel()
+        clearPreparation()
+        let operationID = UUID()
+        activeOperationID = operationID
+        state = .reading(fileName: sourceURL.lastPathComponent)
+        importTask = Task { [weak self] in
+            guard let self else { return }
+            if workflowOptions.enableIntermediateScreen {
+                await self.performPreparation(at: sourceURL, operationID: operationID)
+            } else {
+                await self.performImport(at: sourceURL, operationID: operationID)
+            }
+        }
+    }
+
     deinit {
         importTask?.cancel()
     }
 
     public func beginSelection() {
-        guard !state.isProcessing, state.reviewResult == nil else {
+        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else {
             return
         }
         state = .selecting
@@ -349,7 +512,7 @@ public final class ImportViewModel {
     }
 
     public func startImport(at url: URL) {
-        guard !state.isProcessing, state.reviewResult == nil else {
+        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else {
             return
         }
         guard DocumentImportCapabilities.supportsOnIOS(fileURL: url) else {
@@ -381,18 +544,42 @@ public final class ImportViewModel {
         )
         state = .reading(fileName: url.lastPathComponent)
         importTask = Task { [weak self] in
-            await self?.performImport(at: url, operationID: operationID)
+            guard let self else { return }
+            if self.workflowOptions.enableIntermediateScreen {
+                await self.performPreparation(at: url, operationID: operationID)
+            } else {
+                await self.performImport(at: url, operationID: operationID)
+            }
+        }
+    }
+
+    public func continueAnalysis() {
+        guard case .awaitingAnalysis = state,
+              let pendingPreparation,
+              let sourceURL = pendingSourceURL else {
+            return
+        }
+        let operationID = UUID()
+        activeOperationID = operationID
+        state = .extracting(fileName: sourceURL.lastPathComponent)
+        importTask = Task { [weak self] in
+            await self?.performPreparedImport(
+                pendingPreparation,
+                sourceURL: sourceURL,
+                operationID: operationID
+            )
         }
     }
 
     public func cancelImport() {
-        guard state.isProcessing else {
+        guard state.isProcessing || state.isAwaitingAnalysis else {
             return
         }
         recordTerminalOutcome(.cancelled)
         activeOperationID = nil
         importTask?.cancel()
         lastSelectedURL = nil
+        clearPreparation()
         state = .cancelled
     }
 
@@ -493,100 +680,117 @@ public final class ImportViewModel {
     private func performImport(at url: URL, operationID: UUID) async {
         do {
             let processed = try await processWithDeadline(at: url, operationID: operationID)
-            guard activeOperationID == operationID else {
-                return
-            }
+            try await finishProcessing(processed, sourceURL: url, operationID: operationID)
+        } catch {
+            handleProcessingError(error, operationID: operationID)
+        }
+    }
 
-            let presentation = try ImportResultPresentation(
-                processedImport: processed,
-                sourceFileName: url.lastPathComponent
-            )
-            try Task.checkCancellation()
-            guard activeOperationID == operationID else {
-                return
-            }
-
-            pendingProcessedImport = processed
+    private func performPreparation(at url: URL, operationID: UUID) async {
+        do {
+            let preparation = try await prepareWithDeadline(at: url, operationID: operationID)
+            guard activeOperationID == operationID else { return }
+            pendingPreparation = preparation
             pendingSourceURL = url
-            reviewFailure = nil
-            lastSelectedURL = nil
-            if workflowOptions.requireReview {
-                state = .reviewing(presentation)
-                activeOperationID = nil
-                importTask = nil
-            } else if presentation.readyObservations.isEmpty {
-                state = .reviewing(presentation)
-                reviewFailure = ImportWorkflowFailure(
-                    title: "No metrics are ready",
-                    message: "Review the validation results before continuing."
+            importTask = nil
+            state = .awaitingAnalysis(preparation.context)
+        } catch {
+            handleProcessingError(error, operationID: operationID)
+        }
+    }
+
+    private func performPreparedImport(
+        _ preparation: PreparedImportWorkflow,
+        sourceURL: URL,
+        operationID: UUID
+    ) async {
+        do {
+            let processed = try await preparedProcessWithDeadline(
+                preparation,
+                fileName: sourceURL.lastPathComponent,
+                operationID: operationID
+            )
+            guard activeOperationID == operationID else { return }
+            clearPreparation()
+            try await finishProcessing(processed, sourceURL: sourceURL, operationID: operationID)
+        } catch {
+            handleProcessingError(error, operationID: operationID)
+        }
+    }
+
+    private func finishProcessing(
+        _ processed: ProcessedImport,
+        sourceURL: URL,
+        operationID: UUID
+    ) async throws {
+        guard activeOperationID == operationID else { return }
+        let presentation = try ImportResultPresentation(
+            processedImport: processed,
+            sourceFileName: sourceURL.lastPathComponent
+        )
+        try Task.checkCancellation()
+        guard activeOperationID == operationID else { return }
+
+        pendingProcessedImport = processed
+        pendingSourceURL = sourceURL
+        reviewFailure = nil
+        lastSelectedURL = nil
+        if workflowOptions.requireReview {
+            state = .reviewing(presentation)
+            activeOperationID = nil
+            importTask = nil
+        } else if presentation.readyObservations.isEmpty {
+            state = .reviewing(presentation)
+            reviewFailure = ImportWorkflowFailure(
+                title: "No metrics are ready",
+                message: "Review the validation results before continuing."
+            )
+            activeOperationID = nil
+            importTask = nil
+        } else {
+            state = .importing(presentation)
+            let pendingImport = PendingHealthImport(
+                documentDate: presentation.documentDate,
+                observations: presentation.readyObservations,
+                sourceDocumentReference: HealthKitImportPlanner.sourceDocumentReference(
+                    for: processed
                 )
-                activeOperationID = nil
-                importTask = nil
-            } else {
-                state = .importing(presentation)
-                let pendingImport = PendingHealthImport(
-                    documentDate: presentation.documentDate,
-                    observations: presentation.readyObservations,
-                    sourceDocumentReference: HealthKitImportPlanner.sourceDocumentReference(
-                        for: processed
-                    )
-                )
-                await performReviewAcceptance(
-                    pendingImport,
-                    processedImport: processed,
-                    sourceURL: url,
-                    presentation: presentation
-                )
-            }
-        } catch let error as ImportDeadlineExceeded {
-            guard activeOperationID == operationID else {
-                return
-            }
+            )
+            await performReviewAcceptance(
+                pendingImport,
+                processedImport: processed,
+                sourceURL: sourceURL,
+                presentation: presentation
+            )
+        }
+    }
+
+    private func handleProcessingError(_ error: any Error, operationID: UUID) {
+        guard activeOperationID == operationID else { return }
+        clearPreparation()
+        switch error {
+        case let deadline as ImportDeadlineExceeded:
             state = .failed(
-                ImportWorkflowFailure(
-                    title: "Import timed out",
-                    message: error.localizedDescription
-                )
+                ImportWorkflowFailure(title: "Import timed out", message: deadline.localizedDescription)
             )
             recordTerminalOutcome(.timedOut)
-            activeOperationID = nil
-            importTask = nil
-        } catch is CancellationError {
-            guard activeOperationID == operationID else {
-                return
-            }
+        case is CancellationError:
             state = .cancelled
             recordTerminalOutcome(.cancelled)
-            activeOperationID = nil
-            importTask = nil
-        } catch let error as DuplicateDocumentError {
-            guard activeOperationID == operationID else {
-                return
-            }
+        case let duplicate as DuplicateDocumentError:
             state = .failed(
-                ImportWorkflowFailure(
-                    title: "Document already imported",
-                    message: error.localizedDescription
-                )
+                ImportWorkflowFailure(title: "Document already imported", message: duplicate.localizedDescription)
             )
             recordTerminalOutcome(.duplicate)
             lastSelectedURL = nil
-            activeOperationID = nil
-            importTask = nil
-        } catch {
-            guard activeOperationID == operationID else {
-                return
-            }
+        default:
             state = .failed(
-                ImportWorkflowFailure(
-                    title: "Import could not be completed",
-                    message: error.localizedDescription
-                )
+                ImportWorkflowFailure(title: "Import could not be completed", message: error.localizedDescription)
             )
             recordTerminalOutcome(.failed)
-            activeOperationID = nil
-            importTask = nil
         }
+        activeOperationID = nil
+        importTask = nil
     }
 
     private func performReviewAcceptance(
@@ -602,8 +806,15 @@ public final class ImportViewModel {
             try Task.checkCancellation()
 
             let archived = try await dependencies.archive(processedImport, sourceURL, receipt)
+            let completedImport = ProcessedImport(
+                output: archived.processedImport.output,
+                documentDate: archived.processedImport.documentDate,
+                inputValidation: archived.processedImport.inputValidation,
+                promptSource: archived.processedImport.promptSource,
+                processingData: nil
+            )
             let completedPresentation = try ImportResultPresentation(
-                processedImport: archived.processedImport,
+                processedImport: completedImport,
                 archiveWarning: archived.archiveWarning,
                 sourceFileName: sourceURL.lastPathComponent
             )
@@ -654,7 +865,7 @@ public final class ImportViewModel {
     }
 
     private func replaceCurrentWorkflow() {
-        if state.isProcessing || state.reviewResult != nil {
+        if state.isProcessing || state.isAwaitingAnalysis || state.reviewResult != nil {
             recordTerminalOutcome(.cancelled)
         }
         activeOperationID = nil
@@ -662,6 +873,7 @@ public final class ImportViewModel {
         importTask = nil
         importStartedAt = nil
         lastSelectedURL = nil
+        clearPreparation()
         clearPendingReview()
         state = .idle
     }
@@ -670,6 +882,11 @@ public final class ImportViewModel {
         pendingProcessedImport = nil
         pendingSourceURL = nil
         reviewFailure = nil
+    }
+
+    private func clearPreparation() {
+        pendingPreparation = nil
+        pendingSourceURL = nil
     }
 
     private func apply(
@@ -701,6 +918,117 @@ public final class ImportViewModel {
             state = .extracting(fileName: fileName)
         case .validatingResults:
             state = .validatingResults(fileName: fileName)
+        }
+    }
+
+    private func prepareWithDeadline(
+        at url: URL,
+        operationID: UUID
+    ) async throws -> PreparedImportWorkflow {
+        let race = ImportPreparationDeadlineRace()
+        let prepare = dependencies.prepare
+        let checkForDuplicate = dependencies.checkForDuplicate
+        let startSecurityScopedAccess = dependencies.startSecurityScopedAccess
+        let stopSecurityScopedAccess = dependencies.stopSecurityScopedAccess
+        let configuration = configuration
+        let fileName = url.lastPathComponent
+        let viewModel = self
+        let preparationTask = Task.detached(priority: .userInitiated) {
+            let accessGranted = startSecurityScopedAccess(url)
+            defer {
+                if accessGranted { stopSecurityScopedAccess(url) }
+            }
+            do {
+                try await checkForDuplicate(url)
+                try Task.checkCancellation()
+                let prepared = try await prepare(url, configuration) { stage in
+                    await viewModel.apply(stage, fileName: fileName, operationID: operationID)
+                }
+                await race.resolve(.prepared(prepared))
+            } catch is CancellationError {
+                await race.resolve(.cancelled)
+            } catch {
+                await race.resolve(.failed(error))
+            }
+        }
+        let timeoutTask = deadlineTask(for: race)
+        let outcome = await withTaskCancellationHandler {
+            await race.wait()
+        } onCancel: {
+            preparationTask.cancel()
+            timeoutTask.cancel()
+            Task { await race.resolve(.cancelled) }
+        }
+        preparationTask.cancel()
+        timeoutTask.cancel()
+
+        switch outcome {
+        case .prepared(let prepared): return prepared
+        case .failed(let error): throw error
+        case .cancelled: throw CancellationError()
+        case .timedOut:
+            throw ImportDeadlineExceeded(timeoutSeconds: Int(dependencies.importTimeout.components.seconds))
+        }
+    }
+
+    private func preparedProcessWithDeadline(
+        _ preparation: PreparedImportWorkflow,
+        fileName: String,
+        operationID: UUID
+    ) async throws -> ProcessedImport {
+        let race = ImportDeadlineRace()
+        let viewModel = self
+        let processingTask = Task.detached(priority: .userInitiated) {
+            do {
+                let processed = try await preparation.process { stage in
+                    await viewModel.apply(stage, fileName: fileName, operationID: operationID)
+                }
+                await race.resolve(.processed(processed))
+            } catch is CancellationError {
+                await race.resolve(.cancelled)
+            } catch {
+                await race.resolve(.failed(error))
+            }
+        }
+        let timeoutTask = deadlineTask(for: race)
+        let outcome = await withTaskCancellationHandler {
+            await race.wait()
+        } onCancel: {
+            processingTask.cancel()
+            timeoutTask.cancel()
+            Task { await race.resolve(.cancelled) }
+        }
+        processingTask.cancel()
+        timeoutTask.cancel()
+
+        switch outcome {
+        case .processed(let processed): return processed
+        case .failed(let error): throw error
+        case .cancelled: throw CancellationError()
+        case .timedOut:
+            throw ImportDeadlineExceeded(timeoutSeconds: Int(dependencies.importTimeout.components.seconds))
+        }
+    }
+
+    private func deadlineTask(for race: ImportDeadlineRace) -> Task<Void, Never> {
+        let timeout = dependencies.importTimeout
+        let sleep = dependencies.sleep
+        return Task.detached {
+            do {
+                try await sleep(timeout)
+                await race.resolve(.timedOut)
+            } catch {}
+        }
+    }
+
+    private func deadlineTask(for race: ImportPreparationDeadlineRace) -> Task<Void, Never> {
+        let timeout = dependencies.importTimeout
+        let sleep = dependencies.sleep
+        return Task.detached {
+            do {
+                try await sleep(timeout)
+                await race.resolve(.timedOut)
+            } catch {}
         }
     }
 

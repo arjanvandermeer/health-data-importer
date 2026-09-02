@@ -5,7 +5,11 @@ import SwiftUI
 
 enum ImportUITestScenario: String {
     case upload
+    case beforeAnalysis
+    case beforeAnalysisHosted
+    case beforeAnalysisDebug
     case processing
+    case processingDebug
     case processingHosted
     case processingAutomatic
     case review
@@ -49,11 +53,51 @@ struct ImportUITestScenarioView: View {
                     selectDocument: {},
                     viewDocuments: {}
                 )
+            case .beforeAnalysis:
+                BeforeAnalysisScreen(
+                    context: Self.applePreparation,
+                    showProcessingDebugButtons: false,
+                    openSettings: {},
+                    analyze: {},
+                    cancel: {}
+                )
+            case .beforeAnalysisHosted:
+                BeforeAnalysisScreen(
+                    context: Self.hostedPreparation,
+                    showProcessingDebugButtons: false,
+                    openSettings: {},
+                    analyze: {},
+                    cancel: {}
+                )
+            case .beforeAnalysisDebug:
+                BeforeAnalysisScreen(
+                    context: Self.applePreparation,
+                    showProcessingDebugButtons: true,
+                    openSettings: {},
+                    analyze: {},
+                    cancel: {}
+                )
             case .processing:
                 ProcessingScreen(
                     state: .extracting(fileName: "Health report.pdf"),
+                    context: Self.applePreparation,
                     usesHostedModel: false,
                     requiresImportReview: true,
+                    showProcessingDebugButtons: false,
+                    processingData: nil,
+                    canRetry: false,
+                    retry: {},
+                    cancel: {},
+                    continueToReview: {}
+                )
+            case .processingDebug:
+                ProcessingScreen(
+                    state: .extracting(fileName: "Health report.pdf"),
+                    context: Self.applePreparation,
+                    usesHostedModel: false,
+                    requiresImportReview: true,
+                    showProcessingDebugButtons: true,
+                    processingData: nil,
                     canRetry: false,
                     retry: {},
                     cancel: {},
@@ -62,8 +106,11 @@ struct ImportUITestScenarioView: View {
             case .processingHosted:
                 ProcessingScreen(
                     state: .extracting(fileName: "Health report.pdf"),
+                    context: Self.hostedPreparation,
                     usesHostedModel: true,
                     requiresImportReview: true,
+                    showProcessingDebugButtons: false,
+                    processingData: nil,
                     canRetry: false,
                     retry: {},
                     cancel: {},
@@ -72,8 +119,11 @@ struct ImportUITestScenarioView: View {
             case .processingAutomatic:
                 ProcessingScreen(
                     state: .extracting(fileName: "Health report.pdf"),
+                    context: Self.applePreparation,
                     usesHostedModel: false,
                     requiresImportReview: false,
+                    showProcessingDebugButtons: false,
+                    processingData: nil,
                     canRetry: false,
                     retry: {},
                     cancel: {},
@@ -164,6 +214,38 @@ struct ImportUITestScenarioView: View {
             }
         }
     }
+
+    private static let applePreparation = ImportPreparationContext(
+        fileName: "Health_Check_June_2025.pdf",
+        documentType: "pdf",
+        pageCount: 4,
+        fileSizeBytes: 2_400_000,
+        providerCapability: ImportProviderCapability(
+            configuration: LLMConfiguration(
+                provider: .appleFoundation,
+                apiKey: "",
+                model: "apple-foundation",
+                apiKeySource: "on-device"
+            )
+        ),
+        originalOCRData: "Weight 72 kg\nTemperature 51 C",
+        modelInput: "Weight TOKEN_AAAA TOKEN_AAAB"
+    )
+
+    private static let hostedPreparation = ImportPreparationContext(
+        fileName: "Health_Check_June_2025.pdf",
+        documentType: "pdf",
+        pageCount: 4,
+        fileSizeBytes: 2_400_000,
+        providerCapability: ImportProviderCapability(configuration: LLMConfiguration(
+            provider: .openRouter,
+            apiKey: "",
+            model: "google/gemini-2.5-flash-lite",
+            apiKeySource: "test"
+        )),
+        originalOCRData: "Weight 72 kg\nTemperature 51 C",
+        modelInput: "Weight TOKEN_AAAA TOKEN_AAAB"
+    )
 
     private static let sampleFile = StoredImportedFile(
         id: UUID(uuidString: "8F7367B4-8B8F-4C2C-A2D3-1CC0B71A3210")!,

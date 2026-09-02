@@ -11,6 +11,12 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(app.buttons["upload-health-document"].exists)
             XCTAssertTrue(app.buttons["view-uploaded-documents"].exists)
         }
+        try assertVisualState("beforeAnalysis", rootIdentifier: "before-analysis-screen") { app in
+            XCTAssertTrue(app.buttons["analyze-document"].exists)
+            XCTAssertTrue(app.buttons["cancel-before-analysis"].exists)
+            XCTAssertTrue(app.buttons["before-analysis-settings"].exists)
+            XCTAssertFalse(app.buttons["before-analysis-data-originalOCR"].exists)
+        }
         try assertVisualState("processing", rootIdentifier: "processing-screen")
         try assertVisualState("review", rootIdentifier: "import-review-screen") { app in
             XCTAssertTrue(app.buttons["accept-ready-metrics"].exists)
@@ -20,6 +26,58 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         try assertVisualState("documents", rootIdentifier: "documents-screen")
         try assertVisualState("summary", rootIdentifier: "summary-screen") { app in
             XCTAssertTrue(app.buttons["remove-all-health-data"].exists)
+        }
+    }
+
+    func testBeforeAnalysisProviderDisclosureAndDebugControls() throws {
+        try assertVisualState("beforeAnalysisHosted", rootIdentifier: "before-analysis-screen") { app in
+            XCTAssertTrue(app.staticTexts["Gemini"].exists)
+            XCTAssertTrue(app.staticTexts["Hosted · Tokenized"].exists)
+        }
+        try assertVisualState("beforeAnalysisDebug", rootIdentifier: "before-analysis-screen") { app in
+            XCTAssertTrue(app.buttons["before-analysis-data-originalOCR"].exists)
+            XCTAssertTrue(app.buttons["before-analysis-data-modelInput"].exists)
+            app.buttons["before-analysis-data-modelInput"].tap()
+            XCTAssertTrue(
+                app.descendants(matching: .any)["processing-data-sheet-modelInput"]
+                    .waitForExistence(timeout: 5)
+            )
+        }
+    }
+
+    func testProcessingDebugActionsExposeOnlyAvailableRepresentations() throws {
+        try assertVisualState("processingDebug", rootIdentifier: "processing-screen") { app in
+            XCTAssertTrue(app.buttons["processing-live-data-originalOCR"].isEnabled)
+            XCTAssertTrue(app.buttons["processing-live-data-modelInput"].isEnabled)
+            XCTAssertFalse(app.buttons["processing-live-data-modelResponse"].isEnabled)
+            XCTAssertFalse(app.buttons["processing-live-data-untokenized"].isEnabled)
+            XCTAssertTrue(app.buttons["cancel-analysis"].exists)
+        }
+    }
+
+    func testBeforeAnalysisAdaptsToDarkModeLargeTextAndReducedMotion() throws {
+        let profiles: [(String, [String])] = [
+            ("dark", ["-AppleInterfaceStyle", "Dark"]),
+            (
+                "accessibility-text",
+                ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityExtraExtraExtraLarge"]
+            ),
+            ("reduced-motion", ["-UIAccessibilityReduceMotionEnabled", "YES"])
+        ]
+
+        for profile in profiles {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "beforeAnalysis"
+            app.launchArguments += profile.1
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["before-analysis-screen"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["analyze-document"].exists)
+
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "before-analysis-\(profile.0)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
         }
     }
 
