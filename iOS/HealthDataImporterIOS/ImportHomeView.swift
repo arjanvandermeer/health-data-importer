@@ -10,6 +10,7 @@ private enum ImportRoute: Hashable {
     case processing
     case review
     case documents
+    case settings
     case summary(UUID)
 }
 
@@ -42,7 +43,6 @@ struct ImportHomeView: View {
             UploadScreen(
                 providerCapability: viewModel.providerCapability,
                 portraitAssetName: portraitAssetName,
-                hasDocuments: !viewModel.storedFiles.isEmpty,
                 storageWarning: viewModel.storageWarning,
                 selectDocument: {
                     SentryImportTelemetry.recordAction("select_health_document")
@@ -131,8 +131,14 @@ struct ImportHomeView: View {
                 selectDocument: {
                     SentryImportTelemetry.recordAction("open_imported_summary")
                     path.append(.summary($0.id))
+                },
+                openSettings: {
+                    SentryImportTelemetry.recordAction("open_settings")
+                    path.append(.settings)
                 }
             )
+        case .settings:
+            SettingsScreen()
         case .summary(let id):
             if let file = viewModel.storedFiles.first(where: { $0.id == id }) {
                 SummaryScreen(
@@ -214,7 +220,6 @@ struct ImportHomeView: View {
 struct UploadScreen: View {
     let providerCapability: ImportProviderCapability
     let portraitAssetName: String
-    let hasDocuments: Bool
     let storageWarning: String?
     let selectDocument: () -> Void
     let viewDocuments: () -> Void
@@ -251,15 +256,13 @@ struct UploadScreen: View {
                 .controlSize(.large)
                 .accessibilityIdentifier("upload-health-document")
 
-                if hasDocuments {
-                    Button(action: viewDocuments) {
-                        Label("View Uploaded Documents", systemImage: "doc.on.doc")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("view-uploaded-documents")
+                Button(action: viewDocuments) {
+                    Label("View Uploaded Documents", systemImage: "doc.on.doc")
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .accessibilityIdentifier("view-uploaded-documents")
 
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: providerCapability.name == "OpenRouter" ? "network" : "apple.logo")
@@ -891,6 +894,7 @@ struct DocumentsScreen: View {
     let storageWarning: String?
     let refresh: () async -> Void
     let selectDocument: (StoredImportedFile) -> Void
+    let openSettings: () -> Void
     let retrieveOriginal: (StoredImportedFile, URL) async throws -> URL
     let deleteDocument: (StoredImportedFile) async throws -> Void
 
@@ -899,6 +903,7 @@ struct DocumentsScreen: View {
         storageWarning: String?,
         refresh: @escaping () async -> Void,
         selectDocument: @escaping (StoredImportedFile) -> Void,
+        openSettings: @escaping () -> Void = {},
         retrieveOriginal: @escaping (StoredImportedFile, URL) async throws -> URL = { file, directory in
             try await CloudKitImportedDocumentStore().retrieve(id: file.id, to: directory)
         },
@@ -910,6 +915,7 @@ struct DocumentsScreen: View {
         self.storageWarning = storageWarning
         self.refresh = refresh
         self.selectDocument = selectDocument
+        self.openSettings = openSettings
         self.retrieveOriginal = retrieveOriginal
         self.deleteDocument = deleteDocument
     }
@@ -986,6 +992,12 @@ struct DocumentsScreen: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Documents")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: openSettings) {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                .accessibilityIdentifier("open-settings")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Sort order", selection: $sortOrder) {
@@ -1073,6 +1085,104 @@ struct DocumentsScreen: View {
     private func removePreview(at url: URL?) {
         guard let url else { return }
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+}
+
+struct SettingsScreen: View {
+    private enum InstallFeedback: Equatable {
+        case success(Int)
+        case failure(String)
+    }
+
+    @State private var installFeedback: InstallFeedback?
+    private let installSamples: () throws -> SampleFileInstallResult
+
+    init(
+        installSamples: @escaping () throws -> SampleFileInstallResult = {
+            try SampleFileInstaller.live().install()
+        }
+    ) {
+        self.installSamples = installSamples
+    }
+
+    var body: some View {
+        Form {
+            Section("Developer Options") {
+                Button(action: installSampleFiles) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "doc.badge.plus")
+                            .font(.title3)
+                            .foregroundStyle(.blue)
+                            .frame(width: 28)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Install Sample Files")
+                                .foregroundStyle(.blue)
+                            Text("Copies bundled fictional reports to this device for testing.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                        }
+
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("install-sample-files")
+                .accessibilityLabel("Install Sample Files")
+                .accessibilityHint("Copies bundled fictional reports to this device for testing")
+
+                if let installFeedback {
+                    feedbackView(installFeedback)
+                }
+            }
+        }
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("settings-screen")
+    }
+
+    @ViewBuilder
+    private func feedbackView(_ feedback: InstallFeedback) -> some View {
+        switch feedback {
+        case .success(let count):
+            Label(
+                "\(count) sample \(count == 1 ? "file" : "files") installed on this device.",
+                systemImage: "checkmark.circle.fill"
+            )
+            .font(.footnote)
+            .foregroundStyle(.green)
+            .accessibilityIdentifier("sample-files-installed")
+        case .failure(let message):
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Error: \(message)")
+                    Text("Try again.")
+                }
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .font(.footnote)
+            .foregroundStyle(.red)
+            .accessibilityIdentifier("sample-files-install-error")
+        }
+    }
+
+    private func installSampleFiles() {
+        do {
+            let result = try installSamples()
+            installFeedback = .success(result.installedCount)
+            SentryImportTelemetry.recordAction("install_sample_files_succeeded")
+        } catch {
+            installFeedback = .failure(error.localizedDescription)
+            SentryImportTelemetry.recordAction("install_sample_files_failed")
+        }
     }
 }
 

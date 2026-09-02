@@ -10,6 +10,8 @@ enum ImportUITestScenario: String {
     case documents
     case documentsEmpty
     case documentsSingle
+    case settings
+    case settingsError
     case summary
 
     static var current: Self? {
@@ -36,7 +38,6 @@ struct ImportUITestScenarioView: View {
                 UploadScreen(
                     providerCapability: providerCapability,
                     portraitAssetName: "DoctorFemaleSoutheastAsian",
-                    hasDocuments: true,
                     storageWarning: nil,
                     selectDocument: {},
                     viewDocuments: {}
@@ -88,6 +89,17 @@ struct ImportUITestScenarioView: View {
                     refresh: {},
                     selectDocument: { _ in }
                 )
+            case .settings:
+                SettingsScreen {
+                    SampleFileInstallResult(
+                        installedFileNames: ["one.pdf", "two.pdf", "three.pdf"],
+                        destinationDirectory: FileManager.default.temporaryDirectory
+                    )
+                }
+            case .settingsError:
+                SettingsScreen {
+                    throw SampleFileInstallerError.bundledSamplesUnavailable
+                }
             case .summary:
                 SummaryScreen(file: Self.sampleFile, recordChanged: {}, recordDeleted: {})
             }
