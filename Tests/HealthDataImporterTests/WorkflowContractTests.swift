@@ -138,6 +138,7 @@ import Testing
     #expect(!appSource.contains("accessibilityIdentifier(\"cancel-upload\")"))
     #expect(appSource.contains("viewModel.cancelImport()"))
     #expect(appSource.contains("Button(role: .cancel, action: cancel)"))
+    #expect(appSource.components(separatedBy: "accessibilityIdentifier(\"open-settings\")").count == 2)
     for screen in ["upload-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
         #expect(appSource.contains("accessibilityIdentifier(\"\(screen)\")"))
         #expect(uiTests.contains("\"\(screen)\""))
@@ -159,6 +160,11 @@ import Testing
             .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
         encoding: .utf8
     )
+    let settingsSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/SettingsScreen.swift"),
+        encoding: .utf8
+    )
     let installer = try String(
         contentsOf: repositoryRoot
             .appendingPathComponent("Sources/HealthDataImporterAppSupport/SampleFileInstaller.swift"),
@@ -178,13 +184,14 @@ import Testing
     #expect(project.contains("lastKnownFileType = folder; name = Samples; path = ../Samples"))
     #expect(project.contains("Samples in Resources"))
     #expect(!project.contains("dummy_health_report.pdf in Resources"))
-    #expect(appSource.contains("struct SettingsScreen"))
-    #expect(appSource.contains("Developer Options"))
-    #expect(appSource.contains("Install Sample Files"))
-    #expect(appSource.contains("Copies bundled fictional reports to this device for testing."))
-    #expect(appSource.contains("exclamationmark.triangle.fill"))
-    #expect(appSource.contains("sample-files-installed"))
-    #expect(appSource.contains("sample-files-install-error"))
+    #expect(appSource.contains("SettingsScreen(settings: settings)"))
+    #expect(settingsSource.contains("struct SettingsScreen"))
+    #expect(settingsSource.contains("DEVELOPER OPTIONS"))
+    #expect(settingsSource.contains("Install Sample Files"))
+    #expect(settingsSource.contains("Copies bundled fictional reports to this device for testing."))
+    #expect(settingsSource.contains("exclamationmark.triangle.fill"))
+    #expect(settingsSource.contains("sample-files-installed"))
+    #expect(settingsSource.contains("sample-files-install-error"))
     #expect(installer.contains("pathExtension.lowercased() == \"pdf\""))
     #expect(installer.contains("for: .documentDirectory"))
     #expect(installer.contains("FileProtectionType.complete"))
@@ -217,7 +224,7 @@ import Testing
     #expect(home.contains("SentryImportTelemetry.recordAction(sheet.telemetryAction)"))
 }
 
-@Test func iosImportWorkflowAlwaysUsesTheOnDeviceAppleModel() throws {
+@Test func iosImportWorkflowDefaultsOnDeviceAndGatesHostedConfiguration() throws {
     let repositoryRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -232,11 +239,19 @@ import Testing
             .appendingPathComponent("iOS/HealthDataImporterIOS.xcodeproj/project.pbxproj"),
         encoding: .utf8
     )
+    let settings = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("Sources/HealthDataImporterAppSupport/ImportSettings.swift"),
+        encoding: .utf8
+    )
 
     #expect(appSource.contains("provider: .appleFoundation"))
     #expect(appSource.contains("model: \"apple-foundation\""))
     #expect(appSource.contains("apiKeySource: \"on-device\""))
-    #expect(!appSource.contains("EnvLoader.loadLLMConfiguration"))
+    #expect(appSource.contains("guard settings.modelSelection == .hosted else"))
+    #expect(appSource.contains("provider: .openRouter"))
+    #expect(appSource.contains("EnvLoader.loadLLMConfiguration"))
+    #expect(settings.contains("modelSelection: ImportModelSelection = .appleFoundation"))
     #expect(!appSource.contains("cloudflare-worker"))
     #expect(project.contains("IPHONEOS_DEPLOYMENT_TARGET = 26.0"))
     #expect(!project.contains("IPHONEOS_DEPLOYMENT_TARGET = 17.0"))

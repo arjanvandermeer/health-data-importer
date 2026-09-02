@@ -15,6 +15,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         try assertVisualState("review", rootIdentifier: "import-review-screen") { app in
             XCTAssertTrue(app.buttons["accept-ready-metrics"].exists)
             XCTAssertTrue(app.buttons["reject-import"].exists)
+            XCTAssertFalse(app.buttons["processing-data-originalOCR"].exists)
         }
         try assertVisualState("documents", rootIdentifier: "documents-screen")
         try assertVisualState("summary", rootIdentifier: "summary-screen") { app in
@@ -22,10 +23,57 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testSettingsScreenMatchesApprovedControls() throws {
+        try assertVisualState("settings", rootIdentifier: "settings-screen") { app in
+            XCTAssertTrue(app.descendants(matching: .any)["model-appleFoundation"].exists)
+            XCTAssertTrue(app.descendants(matching: .any)["model-hosted"].exists)
+            XCTAssertTrue(app.switches["require-import-review"].exists)
+            XCTAssertTrue(app.switches["show-processing-debug-buttons"].exists)
+        }
+    }
+
+    func testHostedSelectionRequiresPrivacyConfirmation() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+
+        XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
+        app.buttons["model-hosted"].tap()
+
+        XCTAssertTrue(app.alerts["Use Hosted Model?"].waitForExistence(timeout: 3))
+        app.alerts["Use Hosted Model?"].buttons["Use Hosted Model"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["hosted-model-disclosure"].waitForExistence(timeout: 3))
+    }
+
+    func testDisablingReviewRequiresAutomaticImportConfirmation() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+
+        XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
+        app.switches["require-import-review"].tap()
+
+        XCTAssertTrue(app.alerts["Turn Off Import Review?"].waitForExistence(timeout: 3))
+        app.alerts["Turn Off Import Review?"].buttons["Turn Off Review"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["automatic-import-disclosure"].waitForExistence(timeout: 3))
+    }
+
+    func testHostedModelShowsProcessingDisclosure() throws {
+        try assertVisualState("processingHosted", rootIdentifier: "processing-screen") { app in
+            XCTAssertTrue(app.descendants(matching: .any)["hosted-model-disclosure"].exists)
+        }
+    }
+
+    func testAutomaticImportShowsProcessingDisclosure() throws {
+        try assertVisualState("processingAutomatic", rootIdentifier: "processing-screen") { app in
+            XCTAssertTrue(app.descendants(matching: .any)["automatic-import-disclosure"].exists)
+        }
+    }
+
     func testProcessingDataSheets() throws {
         for sheet in ["originalOCR", "modelInput", "modelResponse", "untokenized"] {
             let app = XCUIApplication()
-            app.launchEnvironment["UI_TEST_SCENARIO"] = "review"
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewDebug"
             app.launch()
 
             XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 10))
@@ -180,7 +228,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
         let install = app.buttons["install-sample-files"]
-        XCTAssertTrue(install.exists)
+        XCTAssertTrue(reveal(install, in: app))
         XCTAssertTrue(app.staticTexts["Copies bundled fictional reports to this device for testing."].exists)
         install.tap()
         XCTAssertTrue(app.descendants(matching: .any)["sample-files-installed"].waitForExistence(timeout: 5))
@@ -193,9 +241,18 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launch()
 
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
-        app.buttons["install-sample-files"].tap()
+        let install = app.buttons["install-sample-files"]
+        XCTAssertTrue(reveal(install, in: app))
+        install.tap()
         XCTAssertTrue(app.descendants(matching: .any)["sample-files-install-error"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Try again."].exists)
+    }
+
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<4 where !element.exists {
+            app.swipeUp()
+        }
+        return element.exists
     }
 
     private func assertVisualState(

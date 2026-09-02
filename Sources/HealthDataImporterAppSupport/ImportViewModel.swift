@@ -22,6 +22,14 @@ public struct ImportProviderCapability: Hashable, Sendable {
     }
 }
 
+public struct ImportWorkflowOptions: Equatable, Sendable {
+    public var requireReview: Bool
+
+    public init(requireReview: Bool = true) {
+        self.requireReview = requireReview
+    }
+}
+
 public struct ImportWorkflowFailure: Hashable, Sendable {
     public let title: String
     public let message: String
@@ -242,10 +250,11 @@ public final class ImportViewModel {
     public private(set) var storedFiles: [StoredImportedFile] = []
     public private(set) var storageWarning: String?
     public private(set) var reviewFailure: ImportWorkflowFailure?
-    public let providerCapability: ImportProviderCapability
+    public private(set) var providerCapability: ImportProviderCapability
     public let supportedFileExtensions: Set<String>
 
-    @ObservationIgnored private let configuration: LLMConfiguration
+    @ObservationIgnored private var configuration: LLMConfiguration
+    @ObservationIgnored private var workflowOptions: ImportWorkflowOptions
     @ObservationIgnored private let dependencies: ImportViewModelDependencies
     @ObservationIgnored private var activeOperationID: UUID?
     @ObservationIgnored private var importTask: Task<Void, Never>?
@@ -264,12 +273,26 @@ public final class ImportViewModel {
 
     public init(
         configuration: LLMConfiguration,
+        workflowOptions: ImportWorkflowOptions = ImportWorkflowOptions(),
         dependencies: ImportViewModelDependencies = .live
     ) {
         self.configuration = configuration
+        self.workflowOptions = workflowOptions
         self.dependencies = dependencies
         self.providerCapability = ImportProviderCapability(configuration: configuration)
         self.supportedFileExtensions = DocumentImportCapabilities.iOSFileExtensions
+    }
+
+    public func apply(
+        configuration: LLMConfiguration,
+        workflowOptions: ImportWorkflowOptions
+    ) {
+        guard !state.isProcessing, state.reviewResult == nil else {
+            return
+        }
+        self.configuration = configuration
+        self.workflowOptions = workflowOptions
+        providerCapability = ImportProviderCapability(configuration: configuration)
     }
 
     deinit {
@@ -486,10 +509,35 @@ public final class ImportViewModel {
             pendingProcessedImport = processed
             pendingSourceURL = url
             reviewFailure = nil
-            state = .reviewing(presentation)
             lastSelectedURL = nil
-            activeOperationID = nil
-            importTask = nil
+            if workflowOptions.requireReview {
+                state = .reviewing(presentation)
+                activeOperationID = nil
+                importTask = nil
+            } else if presentation.readyObservations.isEmpty {
+                state = .reviewing(presentation)
+                reviewFailure = ImportWorkflowFailure(
+                    title: "No metrics are ready",
+                    message: "Review the validation results before continuing."
+                )
+                activeOperationID = nil
+                importTask = nil
+            } else {
+                state = .importing(presentation)
+                let pendingImport = PendingHealthImport(
+                    documentDate: presentation.documentDate,
+                    observations: presentation.readyObservations,
+                    sourceDocumentReference: HealthKitImportPlanner.sourceDocumentReference(
+                        for: processed
+                    )
+                )
+                await performReviewAcceptance(
+                    pendingImport,
+                    processedImport: processed,
+                    sourceURL: url,
+                    presentation: presentation
+                )
+            }
         } catch let error as ImportDeadlineExceeded {
             guard activeOperationID == operationID else {
                 return

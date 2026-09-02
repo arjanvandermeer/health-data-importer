@@ -19,20 +19,22 @@ struct ImportHomeView: View {
     @State private var viewModel: ImportViewModel
     @State private var path: [ImportRoute] = []
     @State private var portraitAssetName: String
+    @State private var settings: ImportSettingsStore
 
     init() {
-        let configuration = LLMConfiguration(
-            provider: .appleFoundation,
-            apiKey: "",
-            model: "apple-foundation",
-            apiKeySource: "on-device"
-        )
+        let settings = ImportSettingsStore()
+        let configuration = Self.configuration(for: settings.snapshot)
         let dependencies = ImportViewModelDependencies.live.recordingTelemetry(
             with: SentryImportTelemetry.recorder
         )
         _viewModel = State(
-            initialValue: ImportViewModel(configuration: configuration, dependencies: dependencies)
+            initialValue: ImportViewModel(
+                configuration: configuration,
+                workflowOptions: Self.workflowOptions(for: settings.snapshot),
+                dependencies: dependencies
+            )
         )
+        _settings = State(initialValue: settings)
         _portraitAssetName = State(
             initialValue: DoctorPortrait.assetNames.randomElement() ?? DoctorPortrait.assetNames[0]
         )
@@ -67,6 +69,12 @@ struct ImportHomeView: View {
         .onChange(of: scenePhase) { _, phase in
             SentryImportTelemetry.recordAppState(telemetryName(for: phase))
         }
+        .onChange(of: settings.snapshot) { _, snapshot in
+            viewModel.apply(
+                configuration: Self.configuration(for: snapshot),
+                workflowOptions: Self.workflowOptions(for: snapshot)
+            )
+        }
         .fileImporter(
             isPresented: filePickerPresentation,
             allowedContentTypes: [.pdf, .html],
@@ -87,9 +95,11 @@ struct ImportHomeView: View {
     private func destination(for route: ImportRoute) -> some View {
         switch route {
         case .processing:
-            ProcessingScreen(
-                state: viewModel.state,
-                canRetry: viewModel.canRetry,
+                ProcessingScreen(
+                    state: viewModel.state,
+                    usesHostedModel: settings.modelSelection == .hosted,
+                    requiresImportReview: settings.requireImportReview,
+                    canRetry: viewModel.canRetry,
                 retry: {
                     SentryImportTelemetry.recordAction("retry_import")
                     viewModel.retryImport()
@@ -107,6 +117,7 @@ struct ImportHomeView: View {
                     result: result,
                     isSubmitting: viewModel.state.isImportingReviewedMetrics,
                     failure: viewModel.reviewFailure,
+                    showProcessingDebugButtons: settings.showProcessingDebugButtons,
                     accept: {
                         SentryImportTelemetry.recordAction("accept_import_review")
                         viewModel.acceptReview()
@@ -138,7 +149,7 @@ struct ImportHomeView: View {
                 }
             )
         case .settings:
-            SettingsScreen()
+            SettingsScreen(settings: settings)
         case .summary(let id):
             if let file = viewModel.storedFiles.first(where: { $0.id == id }) {
                 SummaryScreen(
@@ -163,12 +174,40 @@ struct ImportHomeView: View {
         }
     }
 
+    private static func configuration(for settings: ImportSettingsSnapshot) -> LLMConfiguration {
+        guard settings.modelSelection == .hosted else {
+            return LLMConfiguration(
+                provider: .appleFoundation,
+                apiKey: "",
+                model: "apple-foundation",
+                apiKeySource: "on-device"
+            )
+        }
+        let environment = EnvLoader.loadLLMConfiguration()
+        return LLMConfiguration(
+            provider: .openRouter,
+            apiKey: environment.apiKey,
+            proxyAuthToken: environment.proxyAuthToken,
+            model: "google/gemini-2.5-flash-lite",
+            apiKeySource: environment.apiKeySource,
+            endpoint: environment.endpoint,
+            promptOverridePath: environment.promptOverridePath
+        )
+    }
+
+    private static func workflowOptions(for settings: ImportSettingsSnapshot) -> ImportWorkflowOptions {
+        ImportWorkflowOptions(requireReview: settings.requireImportReview)
+    }
+
     private func updateNavigation(for state: ImportWorkflowState) {
         if state.isProcessing {
             if path.last != .processing {
                 path.append(.processing)
             }
         } else if state.reviewResult != nil {
+            if state.isImportingReviewedMetrics, !settings.requireImportReview {
+                return
+            }
             if path.last != .review {
                 if !path.contains(.processing) {
                     path = [.processing]
@@ -304,6 +343,8 @@ struct ProcessingScreen: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     let state: ImportWorkflowState
+    let usesHostedModel: Bool
+    let requiresImportReview: Bool
     let canRetry: Bool
     let retry: () -> Void
     let cancel: () -> Void
@@ -330,6 +371,20 @@ struct ProcessingScreen: View {
                 if let failure = state.failure {
                     failureCard(failure)
                 } else {
+                    if usesHostedModel {
+                        HostedModelDisclosure()
+                            .padding(16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+
+                    if !requiresImportReview {
+                        AutomaticImportDisclosure()
+                            .padding(16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+
                     VStack(spacing: 0) {
                         ProcessingStepRow(
                             title: "File received",
@@ -492,6 +547,7 @@ struct ImportReviewScreen: View {
     let result: ImportResultPresentation
     let isSubmitting: Bool
     let failure: ImportWorkflowFailure?
+    let showProcessingDebugButtons: Bool
     let accept: () -> Void
     let reject: () -> Void
 
@@ -526,7 +582,9 @@ struct ImportReviewScreen: View {
                     .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
 
-                processingDataActions
+                if showProcessingDebugButtons {
+                    processingDataActions
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
@@ -1085,104 +1143,6 @@ struct DocumentsScreen: View {
     private func removePreview(at url: URL?) {
         guard let url else { return }
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
-    }
-}
-
-struct SettingsScreen: View {
-    private enum InstallFeedback: Equatable {
-        case success(Int)
-        case failure(String)
-    }
-
-    @State private var installFeedback: InstallFeedback?
-    private let installSamples: () throws -> SampleFileInstallResult
-
-    init(
-        installSamples: @escaping () throws -> SampleFileInstallResult = {
-            try SampleFileInstaller.live().install()
-        }
-    ) {
-        self.installSamples = installSamples
-    }
-
-    var body: some View {
-        Form {
-            Section("Developer Options") {
-                Button(action: installSampleFiles) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "doc.badge.plus")
-                            .font(.title3)
-                            .foregroundStyle(.blue)
-                            .frame(width: 28)
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Install Sample Files")
-                                .foregroundStyle(.blue)
-                            Text("Copies bundled fictional reports to this device for testing.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.leading)
-                        }
-
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("install-sample-files")
-                .accessibilityLabel("Install Sample Files")
-                .accessibilityHint("Copies bundled fictional reports to this device for testing")
-
-                if let installFeedback {
-                    feedbackView(installFeedback)
-                }
-            }
-        }
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
-        .accessibilityIdentifier("settings-screen")
-    }
-
-    @ViewBuilder
-    private func feedbackView(_ feedback: InstallFeedback) -> some View {
-        switch feedback {
-        case .success(let count):
-            Label(
-                "\(count) sample \(count == 1 ? "file" : "files") installed on this device.",
-                systemImage: "checkmark.circle.fill"
-            )
-            .font(.footnote)
-            .foregroundStyle(.green)
-            .accessibilityIdentifier("sample-files-installed")
-        case .failure(let message):
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Error: \(message)")
-                    Text("Try again.")
-                }
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill")
-            }
-            .font(.footnote)
-            .foregroundStyle(.red)
-            .accessibilityIdentifier("sample-files-install-error")
-        }
-    }
-
-    private func installSampleFiles() {
-        do {
-            let result = try installSamples()
-            installFeedback = .success(result.installedCount)
-            SentryImportTelemetry.recordAction("install_sample_files_succeeded")
-        } catch {
-            installFeedback = .failure(error.localizedDescription)
-            SentryImportTelemetry.recordAction("install_sample_files_failed")
-        }
     }
 }
 
