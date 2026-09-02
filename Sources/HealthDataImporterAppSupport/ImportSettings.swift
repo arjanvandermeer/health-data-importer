@@ -1,0 +1,126 @@
+import Foundation
+import Observation
+
+public enum ImportModelSelection: String, CaseIterable, Hashable, Sendable {
+    case appleFoundation
+    case hosted
+}
+
+public enum HostedImportModel: String, CaseIterable, Hashable, Sendable {
+    case gemini
+
+    public var displayName: String {
+        switch self {
+        case .gemini: "Gemini"
+        }
+    }
+}
+
+public struct ImportSettingsSnapshot: Equatable, Sendable {
+    public var modelSelection: ImportModelSelection
+    public var hostedModel: HostedImportModel
+    public var enableIntermediateScreen: Bool
+    public var requireImportReview: Bool
+    public var showProcessingDebugButtons: Bool
+    public var requireFaceID: Bool
+
+    public init(
+        modelSelection: ImportModelSelection = .appleFoundation,
+        hostedModel: HostedImportModel = .gemini,
+        enableIntermediateScreen: Bool = true,
+        requireImportReview: Bool = true,
+        showProcessingDebugButtons: Bool = false,
+        requireFaceID: Bool = false
+    ) {
+        self.modelSelection = modelSelection
+        self.hostedModel = hostedModel
+        self.enableIntermediateScreen = enableIntermediateScreen
+        self.requireImportReview = requireImportReview
+        self.showProcessingDebugButtons = showProcessingDebugButtons
+        self.requireFaceID = requireFaceID
+    }
+}
+
+@MainActor
+@Observable
+public final class ImportSettingsStore {
+    public var modelSelection: ImportModelSelection { didSet { persist() } }
+    public var hostedModel: HostedImportModel { didSet { persist() } }
+    public var enableIntermediateScreen: Bool { didSet { persist() } }
+    public var requireImportReview: Bool { didSet { persist() } }
+    public var showProcessingDebugButtons: Bool { didSet { persist() } }
+    public var requireFaceID: Bool { didSet { persist() } }
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let keyPrefix: String
+
+    public var snapshot: ImportSettingsSnapshot {
+        ImportSettingsSnapshot(
+            modelSelection: modelSelection,
+            hostedModel: hostedModel,
+            enableIntermediateScreen: enableIntermediateScreen,
+            requireImportReview: requireImportReview,
+            showProcessingDebugButtons: showProcessingDebugButtons,
+            requireFaceID: requireFaceID
+        )
+    }
+
+    public init(
+        defaults: UserDefaults = .standard,
+        keyPrefix: String = "health-data-importer.settings.v1"
+    ) {
+        self.defaults = defaults
+        self.keyPrefix = keyPrefix
+        let fallback = ImportSettingsSnapshot()
+        modelSelection = Self.enumValue(
+            ImportModelSelection.self,
+            defaults: defaults,
+            key: "\(keyPrefix).modelSelection"
+        ) ?? fallback.modelSelection
+        hostedModel = Self.enumValue(
+            HostedImportModel.self,
+            defaults: defaults,
+            key: "\(keyPrefix).hostedModel"
+        ) ?? fallback.hostedModel
+        enableIntermediateScreen = Self.boolValue(
+            defaults: defaults,
+            key: "\(keyPrefix).enableIntermediateScreen"
+        ) ?? fallback.enableIntermediateScreen
+        requireImportReview = Self.boolValue(
+            defaults: defaults,
+            key: "\(keyPrefix).requireImportReview"
+        ) ?? fallback.requireImportReview
+        showProcessingDebugButtons = Self.boolValue(
+            defaults: defaults,
+            key: "\(keyPrefix).showProcessingDebugButtons"
+        ) ?? fallback.showProcessingDebugButtons
+        requireFaceID = Self.boolValue(
+            defaults: defaults,
+            key: "\(keyPrefix).requireFaceID"
+        ) ?? fallback.requireFaceID
+    }
+
+    private func persist() {
+        defaults.set(modelSelection.rawValue, forKey: "\(keyPrefix).modelSelection")
+        defaults.set(hostedModel.rawValue, forKey: "\(keyPrefix).hostedModel")
+        defaults.set(enableIntermediateScreen, forKey: "\(keyPrefix).enableIntermediateScreen")
+        defaults.set(requireImportReview, forKey: "\(keyPrefix).requireImportReview")
+        defaults.set(showProcessingDebugButtons, forKey: "\(keyPrefix).showProcessingDebugButtons")
+        defaults.set(requireFaceID, forKey: "\(keyPrefix).requireFaceID")
+    }
+
+    private static func enumValue<Value: RawRepresentable & Sendable>(
+        _ type: Value.Type,
+        defaults: UserDefaults,
+        key: String
+    ) -> Value? where Value.RawValue == String {
+        guard let rawValue = defaults.string(forKey: key) else {
+            return nil
+        }
+        return Value(rawValue: rawValue)
+    }
+
+    private static func boolValue(defaults: UserDefaults, key: String) -> Bool? {
+        (defaults.object(forKey: key) as? NSNumber)?.boolValue
+    }
+}

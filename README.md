@@ -112,33 +112,44 @@ catalog and prompts through the core resource bundle, so adding a core file or
 package resource requires no Xcode project edit. The app also consumes the
 `HealthDataImporterAppSupport` package product, which owns the import state
 machine and structured result parsing outside SwiftUI. The app requires iOS 26
-and always uses Apple's `SystemLanguageModel.default` on device. It does not
-load `.env` or `AppEnv.local`, bundle OpenRouter credentials or proxy settings,
-or call OpenRouter. Extraction requires an Apple Intelligence-capable device
-with Apple Intelligence enabled and its model ready. The simulator can exercise
-the interface, but model extraction may be unavailable.
+and always uses Apple's `SystemLanguageModel.default` on device for Apple
+Foundation Models. That provider is the default; Settings can instead
+select hosted Gemini extraction through the configured OpenRouter proxy. The app
+does not bundle an OpenRouter API key. On-device extraction requires an Apple
+Intelligence-capable device with Apple Intelligence enabled and its model ready.
+The simulator can exercise the interface, but model extraction may be unavailable.
 
-The app uses a five-screen flow: Upload, Processing, Import Review, Documents,
-and Summary.
+The import flow is Upload, optional Before Analysis, Processing, optional Import
+Review, Documents, and Summary.
 Upload shows one of seven approved doctor portraits for the current app session,
 the Apple Foundation Models capability, and, when archived imports exist, a
 View Uploaded Documents action. The picker offers only PDF and HTML because
-those are the formats currently extractable on iOS. Processing follows the real
-reading, safety, extraction, and validation state without an artificial delay.
+those are the formats currently extractable on iOS. OCR and prompt-injection
+validation happen locally first. When **Enable intermediate screen** is on,
+Before Analysis then shows the file metadata, selected model and privacy mode,
+and (when developer diagnostics are enabled) the exact OCR text and tokenized
+model input. No model request is made until the user chooses **Analyze Document**.
+Turning the setting off starts model analysis immediately after local preparation.
+
+Processing preserves the filename and selected-model context, and reports the
+real OCR, model-analysis, and Apple Health compatibility-validation stages. Its
+diagnostic buttons expose only representations that are available at that moment;
+model response and untokenized output stay disabled until produced.
 PDF and HTML are also registered as document types. From Files, Mail, or another
 document provider, choose **Open in Health Importer** to launch the existing app
 and send the selected file through the same import pipeline. This uses iOS
 document opening rather than a Share Extension: Apple does not allow Share
 Extensions to launch their containing app.
-It provides Cancel while work is active and Try Again after a recoverable
-failure. Cancellation prevents the result from being displayed or archived even
-if the model returns late. Each import has a five-minute deadline. PDF and HTML
+Before Analysis and Processing provide Cancel while work is active, and failures
+provide Try Again. Cancellation clears the in-memory OCR, tokenized input, model
+response, and untokenized output; it prevents a late model result from being
+displayed or archived. Each active preparation or analysis phase has a five-minute deadline. PDF and HTML
 reading runs away from the main UI thread and checks for cancellation while
 extracting. A timeout produces a recoverable error and a late model response can
 never be archived.
 
-Successful extraction now pauses at Import Review before any Apple Health
-write or document archive. Every extracted metric appears exactly once as Ready
+When **Require import review** is enabled, successful extraction pauses at Import
+Review before any Apple Health write or document archive. Every extracted metric appears exactly once as Ready
 to import, Rejected with its validator reason, or Not supported by Apple Health.
 Accept submits only the ready observations through the Apple Health import
 capability; navigation and archival occur only after that capability reports
@@ -162,7 +173,8 @@ Import Review also exposes selectable, scrollable views of the original OCR
 text, exact tokenized model input, unmodified model response, and locally
 untokenized response. These sensitive representations remain in memory for the
 pending review only. They are never placed on the clipboard automatically,
-archived, logged, added to analytics, or attached to Sentry.
+archived, logged, added to analytics, or attached to Sentry. They are cleared
+after cancellation, rejection, or successful completion.
 
 The Apple provider has a separate on-device context budget. It sends at most
 6,000 characters of deterministic evidence-aware document text, prioritizing
@@ -291,7 +303,15 @@ The app sends at most 90,000 extracted characters to the model. Larger documents
 
 Compression is selection, not summarization: retained source spans remain exact. The full normalized extraction remains in local memory for prompt-injection validation, while only the selected evidence is tokenized and passed to the configured model provider. A compressed import continues to report `truncated: true` so callers can warn that some source content was omitted.
 
-Sample PDF inputs live in `Samples/`.
+Sample PDF inputs live in `Samples/`. The iOS target includes that directory as
+a folder resource rather than listing individual files. Add or remove a PDF in
+`Samples/` and the next app build picks it up without a Swift or Xcode project
+edit. In the app, open **Documents → Settings → Developer Options** and choose
+**Install Sample Files**. The app copies every bundled PDF byte-for-byte to the
+on-device **Health Importer Samples** folder, replaces the folder safely when
+run again, applies complete file protection, and excludes the copies from
+backup. The folder is available in Files under **On My iPhone → Health Importer**.
+The expected-result JSON fixtures remain test-only and are not copied.
 
 ## Tokenization and privacy
 

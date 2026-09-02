@@ -11,6 +11,12 @@ struct ModelProviderExchange: Sendable, Equatable {
 protocol HealthDataModelProvider: Sendable {
     var responseNormalization: ModelResponseNormalization { get }
 
+    func modelInputPreview(
+        for document: ImportedDocument,
+        configuration: LLMConfiguration,
+        prompt: ResolvedPrompt
+    ) async throws -> String
+
     func extractAppleHealthData(
         from document: ImportedDocument,
         configuration: LLMConfiguration,
@@ -26,6 +32,14 @@ protocol HealthDataModelProvider: Sendable {
 
 extension HealthDataModelProvider {
     var responseNormalization: ModelResponseNormalization { .standard }
+
+    func modelInputPreview(
+        for document: ImportedDocument,
+        configuration _: LLMConfiguration,
+        prompt _: ResolvedPrompt
+    ) async throws -> String {
+        Prompt.userMessage(for: document)
+    }
 
     func extractAppleHealthDataExchange(
         from document: ImportedDocument,

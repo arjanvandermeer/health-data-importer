@@ -6,6 +6,15 @@ extension HealthDataImportPipeline {
     }
 
     static func live(
+        promptInjectionPolicy: PromptInjectionPolicy
+    ) -> HealthDataImportPipeline {
+        live(
+            identityProvider: PlatformActiveUserIdentityProvider(),
+            promptInjectionPolicy: promptInjectionPolicy
+        )
+    }
+
+    static func live(
         identityProvider: any ActiveUserIdentityProviding,
         promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent
     ) -> HealthDataImportPipeline {

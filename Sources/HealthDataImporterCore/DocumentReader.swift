@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 
 struct ImportedDocument: Sendable {
     private static let safeModelFileExtensions: Set<String> = [
@@ -8,6 +9,7 @@ struct ImportedDocument: Sendable {
     let url: URL
     let fileName: String
     let documentType: String
+    let pageCount: Int?
     let text: String
     let originalCharacterCount: Int
     let visibleCharacterCount: Int
@@ -19,6 +21,7 @@ struct ImportedDocument: Sendable {
         url: URL,
         fileName: String,
         documentType: String,
+        pageCount: Int? = nil,
         text: String,
         originalCharacterCount: Int,
         visibleCharacterCount: Int,
@@ -29,6 +32,7 @@ struct ImportedDocument: Sendable {
         self.url = url
         self.fileName = fileName
         self.documentType = documentType
+        self.pageCount = pageCount
         self.text = text
         self.originalCharacterCount = originalCharacterCount
         self.visibleCharacterCount = visibleCharacterCount
@@ -45,6 +49,7 @@ struct ImportedDocument: Sendable {
             url: url,
             fileName: replacementFileName,
             documentType: documentType,
+            pageCount: pageCount,
             text: replacementText,
             originalCharacterCount: originalCharacterCount,
             visibleCharacterCount: replacementText.count,
@@ -87,6 +92,7 @@ enum DocumentReader {
             url: url,
             fileName: url.lastPathComponent,
             documentType: extraction.documentType,
+            pageCount: extraction.documentType == "pdf" ? PDFDocument(url: url)?.pageCount : nil,
             text: compressed.text,
             originalCharacterCount: extracted.count,
             visibleCharacterCount: compressed.text.count,

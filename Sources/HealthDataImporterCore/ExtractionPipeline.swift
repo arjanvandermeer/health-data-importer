@@ -10,6 +10,27 @@ struct ExtractionPipeline: Sendable {
         self.responseNormalizer = responseNormalizer
     }
 
+    func modelInputPreview(
+        for document: ImportedDocument,
+        configuration: LLMConfiguration
+    ) async throws -> String {
+        let prompt = try PromptResolver.resolve(for: configuration)
+        let tokenizer = try DocumentTokenizer()
+        let tokenized = try tokenizer.tokenizeDocument(
+            fileName: document.modelFacingFileName,
+            text: document.text
+        )
+        let tokenizedDocument = document.replacing(
+            fileName: tokenized.tokenizedFileName,
+            text: tokenized.tokenizedText
+        )
+        return try await providerFactory.provider(for: configuration).modelInputPreview(
+            for: tokenizedDocument,
+            configuration: configuration,
+            prompt: prompt
+        )
+    }
+
     func extract(
         from document: ImportedDocument,
         configuration: LLMConfiguration,

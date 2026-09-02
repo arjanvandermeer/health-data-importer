@@ -1,0 +1,66 @@
+import Foundation
+import HealthDataImporterAppSupport
+import Testing
+
+@Test func hostedImportModelsExposeStableDisplayNames() {
+    #expect(HostedImportModel.gemini.displayName == "Gemini")
+}
+
+@MainActor
+@Test func importSettingsUsePrivacyPreservingProductDefaults() {
+    let suiteName = "ImportSettingsTests.defaults.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    let settings = ImportSettingsStore(defaults: defaults)
+
+    #expect(settings.snapshot == ImportSettingsSnapshot())
+    #expect(settings.modelSelection == .appleFoundation)
+    #expect(settings.enableIntermediateScreen)
+    #expect(settings.requireImportReview)
+    #expect(!settings.showProcessingDebugButtons)
+    #expect(!settings.requireFaceID)
+}
+
+@MainActor
+@Test func importSettingsPersistEveryUserChoice() {
+    let suiteName = "ImportSettingsTests.persistence.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let prefix = "test.settings"
+
+    let settings = ImportSettingsStore(defaults: defaults, keyPrefix: prefix)
+    settings.modelSelection = .hosted
+    settings.hostedModel = .gemini
+    settings.enableIntermediateScreen = false
+    settings.requireImportReview = false
+    settings.showProcessingDebugButtons = true
+    settings.requireFaceID = true
+
+    let reloaded = ImportSettingsStore(defaults: defaults, keyPrefix: prefix)
+    #expect(
+        reloaded.snapshot == ImportSettingsSnapshot(
+            modelSelection: .hosted,
+            hostedModel: .gemini,
+            enableIntermediateScreen: false,
+            requireImportReview: false,
+            showProcessingDebugButtons: true,
+            requireFaceID: true
+        )
+    )
+}
+
+@MainActor
+@Test func importSettingsIgnoreUnknownPersistedModelValues() {
+    let suiteName = "ImportSettingsTests.invalid.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let prefix = "test.settings"
+    defaults.set("future-provider", forKey: "\(prefix).modelSelection")
+    defaults.set("future-model", forKey: "\(prefix).hostedModel")
+
+    let settings = ImportSettingsStore(defaults: defaults, keyPrefix: prefix)
+
+    #expect(settings.modelSelection == .appleFoundation)
+    #expect(settings.hostedModel == .gemini)
+}

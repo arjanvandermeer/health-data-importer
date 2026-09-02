@@ -120,12 +120,15 @@ import Testing
         encoding: .utf8
     )
 
-    for screen in ["UploadScreen", "ProcessingScreen", "ImportReviewScreen", "DocumentsScreen", "SummaryScreen"] {
+    for screen in ["UploadScreen", "BeforeAnalysisScreen", "ProcessingScreen", "ImportReviewScreen", "DocumentsScreen", "SummaryScreen"] {
         #expect(appSource.contains("struct \(screen)"))
     }
     #expect(appSource.contains("Upload Health Document"))
     #expect(appSource.contains("View Uploaded Documents"))
-    #expect(appSource.contains("Finding supported health data"))
+    #expect(appSource.contains("Analyzing health data"))
+    #expect(appSource.contains("Analyze Document"))
+    #expect(appSource.contains("PROCESSING DATA · DEBUG ENABLED"))
+    #expect(appSource.contains("Apple Health compatibility check"))
     #expect(appSource.contains("Remove All Health Data"))
     #expect(appSource.contains("OCR text"))
     #expect(appSource.contains("Model input"))
@@ -141,14 +144,72 @@ import Testing
     #expect(appSource.contains("viewModel.retryImport()"))
     #expect(!appSource.contains("accessibilityIdentifier(\"cancel-upload\")"))
     #expect(appSource.contains("viewModel.cancelImport()"))
-    #expect(appSource.contains("Button(role: .cancel, action: cancel)"))
-    for screen in ["upload-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
+    #expect(appSource.contains("Button(\"Cancel Analysis\", role: .cancel, action: cancel)"))
+    #expect(appSource.contains("state.isProcessing || viewModel.state.isAwaitingAnalysis"))
+    #expect(appSource.components(separatedBy: "accessibilityIdentifier(\"open-settings\")").count == 2)
+    for screen in ["upload-screen", "before-analysis-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
         #expect(appSource.contains("accessibilityIdentifier(\"\(screen)\")"))
         #expect(uiTests.contains("\"\(screen)\""))
     }
     #expect(uiTests.contains("XCTAttachment(screenshot: app.screenshot())"))
     #expect(project.contains("HealthDataImporterIOSUITests.xctest"))
     #expect(project.contains("com.apple.product-type.bundle.ui-testing"))
+}
+
+@Test func iosDeveloperSettingsInstallBundledSamplePDFsLocally() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let project = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS.xcodeproj/project.pbxproj"),
+        encoding: .utf8
+    )
+    let appSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let settingsSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/SettingsScreen.swift"),
+        encoding: .utf8
+    )
+    let installer = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("Sources/HealthDataImporterAppSupport/SampleFileInstaller.swift"),
+        encoding: .utf8
+    )
+    let infoPlist = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/Info.plist"),
+        encoding: .utf8
+    )
+    let uiTests = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOSUITests/HealthDataImporterIOSUITests.swift"),
+        encoding: .utf8
+    )
+
+    #expect(project.contains("lastKnownFileType = folder; name = Samples; path = ../Samples"))
+    #expect(project.contains("Samples in Resources"))
+    #expect(!project.contains("dummy_health_report.pdf in Resources"))
+    #expect(appSource.contains("SettingsScreen("))
+    #expect(appSource.contains("settings: settings"))
+    #expect(appSource.contains("faceIDLockController: faceIDLockController"))
+    #expect(settingsSource.contains("struct SettingsScreen"))
+    #expect(settingsSource.contains("DEVELOPER OPTIONS"))
+    #expect(settingsSource.contains("Install Sample Files"))
+    #expect(settingsSource.contains("Copies bundled fictional reports to this device for testing."))
+    #expect(settingsSource.contains("exclamationmark.triangle.fill"))
+    #expect(settingsSource.contains("sample-files-installed"))
+    #expect(settingsSource.contains("sample-files-install-error"))
+    #expect(installer.contains("pathExtension.lowercased() == \"pdf\""))
+    #expect(installer.contains("for: .documentDirectory"))
+    #expect(installer.contains("FileProtectionType.complete"))
+    #expect(installer.contains("isExcludedFromBackup = true"))
+    #expect(!installer.contains("ubiquity"))
+    #expect(infoPlist.contains("<key>UIFileSharingEnabled</key>"))
+    #expect(uiTests.contains("install-sample-files"))
+    #expect(uiTests.contains("sample-files-install-error"))
 }
 
 @Test func processingVerificationPayloadsStayOutOfTelemetryAndClipboardCode() throws {
@@ -173,7 +234,7 @@ import Testing
     #expect(home.contains("SentryImportTelemetry.recordAction(sheet.telemetryAction)"))
 }
 
-@Test func iosImportWorkflowAlwaysUsesTheOnDeviceAppleModel() throws {
+@Test func iosImportWorkflowDefaultsOnDeviceAndGatesHostedConfiguration() throws {
     let repositoryRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -188,11 +249,19 @@ import Testing
             .appendingPathComponent("iOS/HealthDataImporterIOS.xcodeproj/project.pbxproj"),
         encoding: .utf8
     )
+    let settings = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("Sources/HealthDataImporterAppSupport/ImportSettings.swift"),
+        encoding: .utf8
+    )
 
     #expect(appSource.contains("provider: .appleFoundation"))
     #expect(appSource.contains("model: \"apple-foundation\""))
     #expect(appSource.contains("apiKeySource: \"on-device\""))
-    #expect(!appSource.contains("EnvLoader.loadLLMConfiguration"))
+    #expect(appSource.contains("guard settings.modelSelection == .hosted else"))
+    #expect(appSource.contains("provider: .openRouter"))
+    #expect(appSource.contains("EnvLoader.loadLLMConfiguration"))
+    #expect(settings.contains("modelSelection: ImportModelSelection = .appleFoundation"))
     #expect(!appSource.contains("cloudflare-worker"))
     #expect(project.contains("IPHONEOS_DEPLOYMENT_TARGET = 26.0"))
     #expect(!project.contains("IPHONEOS_DEPLOYMENT_TARGET = 17.0"))
@@ -384,6 +453,11 @@ import Testing
     #expect(home.contains(".onOpenURL { url in"))
     #expect(home.contains("path = []"))
     #expect(home.contains("viewModel.handleExternalDocument(url)"))
+    #expect(
+        home.contains(
+            "viewModel.handleExternalDocument(url)\n            updateNavigation(for: viewModel.state)"
+        )
+    )
     #expect(home.contains("SentryImportTelemetry.recordAction(\"external_document_opened\")"))
 }
 

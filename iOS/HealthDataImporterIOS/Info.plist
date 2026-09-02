@@ -50,6 +50,8 @@
 	<true/>
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>Select health documents to extract Apple Health data.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock Health Importer to protect your health documents and extracted health data.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Compare the patient's date of birth with the active Apple Health profile before accepting imported data.</string>
 	<key>NSHealthUpdateUsageDescription</key>
@@ -62,6 +64,8 @@
 		<false/>
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
