@@ -152,12 +152,16 @@ When **Require import review** is enabled, successful extraction pauses at Impor
 Review before any Apple Health write or document archive. Every extracted metric appears exactly once as Ready
 to import, Rejected with its validator reason, or Not supported by Apple Health.
 Accept submits only the ready observations through the Apple Health import
-capability; navigation and archival occur only after that capability reports
-success. Reject discards the pending review without calling the capability or
-archiving. The iOS writer requests access only for the represented HealthKit
-types, then writes each accepted quantity or blood-pressure correlation using
-its validated canonical value, unit, and effective date. Rejected and
-unsupported observations never reach the HealthKit adapter.
+capability. When Apple Health explicitly denies write access before any samples
+are written, the app archives the validated document with an empty HealthKit
+receipt, exits Import Review, and shows one dismissible reminder that no metrics
+were added to Apple Health. Other authorization, write, partial-write, and
+archive failures keep the review available for safe retry. Reject discards the
+pending review without calling the capability or archiving. The iOS writer
+requests access only for the represented HealthKit types, then writes each
+accepted quantity or blood-pressure correlation using its validated canonical
+value, unit, and effective date. Rejected and unsupported observations never
+reach the HealthKit adapter.
 
 Every sample receives a deterministic HealthKit external UUID. Before saving,
 the app queries that UUID among samples created by this app, so repeated Accept
@@ -227,8 +231,9 @@ variable to the previous build's commit; the note then covers the exclusive
 range from that commit through `CI_COMMIT`. Failed archives, non-archive actions,
 and manual Organizer uploads do not generate these notes.
 
-After a successful accepted Apple Health write, the validated extraction and
-original file are archived and the app opens Documents. Each row uses the imported document's
+After a successful accepted Apple Health write, or after an explicit write-access
+denial with no HealthKit samples saved, the validated extraction and original
+file are archived and the app opens Documents. Each row uses the imported document's
 title, report date, and clinician metadata. Summary displays only observations
 that have a deterministic Apple Health key and passed validation; rejected and
 unsupported values are never presented as importable health data. Removing the
