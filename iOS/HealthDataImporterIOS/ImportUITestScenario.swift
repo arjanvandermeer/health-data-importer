@@ -14,6 +14,8 @@ enum ImportUITestScenario: String {
     case processingHosted
     case processingHostedAlternative
     case processingAutomatic
+    case processingFailed
+    case processingFailedDebug
     case review
     case reviewDebug
     case reviewPushed
@@ -182,6 +184,9 @@ struct ImportUITestScenarioView: View {
                     cancel: {},
                     continueToReview: {}
                 )
+            case .processingFailed, .processingFailedDebug:
+                FailedAnalysisUITestScenarioView(showDebug: scenario == .processingFailedDebug)
+                    .frame(maxWidth: ProcessInfo.processInfo.environment["UI_TEST_NARROW_LAYOUT"] == "1" ? 320 : .infinity)
             case .review, .reviewDebug, .reviewDebugOff, .reviewReadyOnly:
                 ImportReviewScreen(
                     result: scenario == .reviewReadyOnly ? Self.sampleReadyOnlyReview : Self.sampleReview,
@@ -408,6 +413,57 @@ struct ImportUITestScenarioView: View {
         startSecurityScopedAccess: { _ in false },
         stopSecurityScopedAccess: { _ in }
     )
+}
+
+private struct FailedAnalysisUITestScenarioView: View {
+    let showDebug: Bool
+    @State private var viewModel = ImportViewModel(
+        configuration: LLMConfiguration(provider: .openRouter, apiKey: "", model: "test/model", apiKeySource: "test"),
+        dependencies: ImportViewModelDependencies(
+            process: { _, _, _ in
+                // Leave the in-flight state visible beyond XCTest's idle wait.
+                try await Task.sleep(for: .seconds(4))
+                throw URLError(.userAuthenticationRequired, userInfo: [
+                    NSLocalizedDescriptionKey: String(repeating: "private-provider-detail ", count: 100)
+                ])
+            },
+            archive: { processed, _, _ in
+                ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
+            },
+            scanStoredFiles: { ImportedFileListing(files: [], issues: []) },
+            startSecurityScopedAccess: { _ in false },
+            stopSecurityScopedAccess: { _ in }
+        )
+    )
+
+    var body: some View {
+        Group {
+            if viewModel.state == .idle {
+                Text("Upload").accessibilityIdentifier("failure-cancelled")
+            } else {
+                ProcessingScreen(
+                    state: viewModel.state,
+                    context: nil,
+                    selectedFileName: viewModel.selectedFileName,
+                    usesHostedModel: true,
+                    hostedModelDisplayName: "Gemini",
+                    requiresImportReview: true,
+                    showProcessingDebugButtons: showDebug,
+                    processingData: nil,
+                    canRetry: viewModel.canRetry,
+                    retry: { viewModel.retryImport() },
+                    cancel: {
+                        if viewModel.state.isProcessing { viewModel.cancelImport() }
+                        else { viewModel.dismissFailure() }
+                    },
+                    continueToReview: {}
+                )
+            }
+        }
+        .task {
+            viewModel.startImport(at: URL(fileURLWithPath: "/tmp/Long health document filename with multiple dates and detailed laboratory results.pdf"))
+        }
+    }
 }
 
 private enum UITestScenarioError: LocalizedError {

@@ -177,6 +177,19 @@ reading runs away from the main UI thread and checks for cancellation while
 extracting. A timeout produces a recoverable error and a late model response can
 never be archived.
 
+Failed analysis shows the selected document and model, a safe error-specific
+message, and full-width **Try Again** and **Cancel** actions. Retry preserves the
+attempt’s model and allows only one active attempt; persistent errors do not
+retry automatically. With Before Analysis enabled, returning there prepares the
+document again because failed-attempt OCR and model input have already been
+released. Cancel clears the failed selection without deleting stored documents
+or Apple Health data. Pre-import failures explicitly state that nothing was
+imported; partial-write failures retain their separate review/recovery flow.
+**Technical details** is available only with **Show processing/debug buttons**
+enabled. It contains an allowlisted error category/status, never raw provider
+responses, credentials, or model output. Processing-data controls retain their
+existing availability checks.
+
 When **Require import review** is enabled, successful extraction pauses at Import
 Review before any Apple Health write or document archive. Every extracted metric appears exactly once as Ready
 to import, Rejected with its validator reason, or Not supported by Apple Health.

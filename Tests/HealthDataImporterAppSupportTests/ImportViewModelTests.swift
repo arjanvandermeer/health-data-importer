@@ -380,8 +380,8 @@ import HealthDataImporterCore
     viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
     await viewModel.waitForCurrentImport()
 
-    #expect(viewModel.state.failure?.title == "Import could not be completed")
-    #expect(viewModel.state.failure?.message == "The test processor failed.")
+    #expect(viewModel.state.failure?.title == "Analysis couldn’t be completed")
+    #expect(viewModel.state.failure?.message == "We couldn’t safely analyze this document. Check the file and try again.")
     #expect(archiveCalls.value == 0)
 }
 
@@ -646,6 +646,93 @@ import HealthDataImporterCore
     #expect(viewModel.state.reviewResult != nil)
     #expect(attempts.value == 2)
     #expect(!viewModel.canRetry)
+}
+
+@MainActor
+@Test func failedRetryRetainsModelAndStartsOnlyOneAttempt() async {
+    let attempts = LockedCounter()
+    let started = AsyncSignal()
+    let finish = AsyncSignal()
+    let archives = LockedCounter()
+    let dependencies = makeDependencies(process: { url, configuration, _ in
+        #expect(url.lastPathComponent == "retry-report.pdf")
+        #expect(configuration.model == appSupportTestConfiguration.model)
+        attempts.increment()
+        if attempts.value == 1 { throw AppSupportTestError.processingFailed }
+        await started.signal()
+        await finish.wait()
+        throw AppSupportTestError.processingFailed
+    }, archiveCalls: archives)
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/retry-report.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.selectedFileName == "retry-report.pdf")
+    #expect(viewModel.state.failure?.isPreImportFailure == true)
+    viewModel.apply(configuration: LLMConfiguration(provider: .appleFoundation, apiKey: "", model: "different", apiKeySource: "test"),
+                    workflowOptions: ImportWorkflowOptions())
+    viewModel.retryImport()
+    await started.wait()
+    viewModel.retryImport()
+    #expect(viewModel.state.isProcessing)
+    #expect(!viewModel.canRetry)
+    #expect(attempts.value == 2)
+    await finish.signal()
+    await viewModel.waitForCurrentImport()
+    #expect(attempts.value == 2) // A persistent failure never retries automatically.
+    #expect(archives.value == 0)
+    viewModel.dismissFailure()
+    #expect(viewModel.state == .idle)
+    #expect(viewModel.activePreparationContext == nil)
+    #expect(!viewModel.canRetry)
+    #expect(viewModel.selectedFileName == nil)
+}
+
+@MainActor
+@Test func cancellingFailedPreparedAnalysisReleasesDataAndKeepsStoredDocuments() async {
+    let archived = LockedCounter()
+    let writes = LockedCounter()
+    let existing = StoredImportedFile(id: UUID(), fileName: "existing.pdf", documentDate: nil,
+                                     uploadedAt: Date(), storedFileName: "stored.pdf")
+    let context = ImportPreparationContext(
+        fileName: "failed.pdf", documentType: "PDF",
+        providerCapability: ImportProviderCapability(configuration: appSupportTestConfiguration),
+        originalOCRData: "private document", modelInput: "private model input"
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: true),
+        dependencies: makeDependencies(
+            prepare: { _, _, _ in
+                PreparedImportWorkflow(context: context) { _ in throw URLError(.userAuthenticationRequired) }
+            },
+            archiveCalls: archived,
+            importReadyMetrics: { _ in writes.increment(); return HealthKitImportReceipt(objects: []) },
+            scanner: { ImportedFileListing(files: [existing], issues: []) }
+        )
+    )
+    await viewModel.refreshStoredFiles()
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/failed.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.activePreparationContext == context)
+    viewModel.continueAnalysis()
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.state.failure?.technicalDetails == "Hosted service authentication failed.")
+    #expect(viewModel.activePreparationContext == nil)
+    #expect(viewModel.selectedFileName == "failed.pdf")
+    // Back to Before Analysis must prepare again, never expose released OCR.
+    viewModel.retryImport()
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.state.isAwaitingAnalysis)
+    viewModel.continueAnalysis()
+    await viewModel.waitForCurrentImport()
+    viewModel.dismissFailure()
+    #expect(viewModel.state == .idle)
+    #expect(viewModel.selectedFileName == nil)
+    #expect(viewModel.activePreparationContext == nil)
+    #expect(viewModel.storedFiles == [existing])
+    #expect(archived.value == 0)
+    #expect(writes.value == 0)
+    #expect(!ImportWorkflowFailure(title: "Partial write", message: "Retry remaining metrics").isPreImportFailure)
 }
 
 @MainActor
@@ -1094,8 +1181,8 @@ import HealthDataImporterCore
     await viewModel.waitForCurrentImport()
 
     #expect(archiveCalls.value == 0)
-    #expect(viewModel.state.failure?.title == "Import could not be completed")
-    #expect(viewModel.state.failure?.message.contains("display") == true)
+    #expect(viewModel.state.failure?.title == "Analysis couldn’t be completed")
+    #expect(viewModel.state.failure?.message == "We couldn’t safely analyze this document. Check the file and try again.")
 }
 
 @MainActor

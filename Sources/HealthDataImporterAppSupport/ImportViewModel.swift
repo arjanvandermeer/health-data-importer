@@ -84,10 +84,29 @@ public struct PreparedImportWorkflow: Sendable {
 public struct ImportWorkflowFailure: Hashable, Sendable {
     public let title: String
     public let message: String
+    public let technicalDetails: String?
+    public let isPreImportFailure: Bool
 
     public init(title: String, message: String) {
         self.title = title
         self.message = message
+        technicalDetails = nil
+        isPreImportFailure = false
+    }
+
+    public init(analysisError: any Error) {
+        if let deadline = analysisError as? ImportDeadlineExceeded {
+            title = "Import timed out"
+            message = deadline.localizedDescription
+            technicalDetails = "Analysis deadline exceeded."
+            isPreImportFailure = true
+            return
+        }
+        let description = AnalysisFailureDescription(error: analysisError)
+        title = "Analysis couldn’t be completed"
+        message = description.message
+        technicalDetails = description.technicalDetails
+        isPreImportFailure = true
     }
 }
 
@@ -394,6 +413,8 @@ public final class ImportViewModel {
         state.failure != nil && lastSelectedURL != nil
     }
 
+    public var selectedFileName: String? { lastSelectedURL?.lastPathComponent }
+
     public var activePreparationContext: ImportPreparationContext? {
         pendingPreparation?.context ?? state.preparationContext
     }
@@ -414,7 +435,8 @@ public final class ImportViewModel {
         configuration: LLMConfiguration,
         workflowOptions: ImportWorkflowOptions
     ) {
-        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else {
+        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil,
+              state.failure == nil else {
             return
         }
         self.configuration = configuration
@@ -596,6 +618,7 @@ public final class ImportViewModel {
             return
         }
         lastSelectedURL = nil
+        clearPreparation()
         state = .idle
     }
 
@@ -787,7 +810,7 @@ public final class ImportViewModel {
         switch error {
         case let deadline as ImportDeadlineExceeded:
             state = .failed(
-                ImportWorkflowFailure(title: "Import timed out", message: deadline.localizedDescription)
+                ImportWorkflowFailure(analysisError: deadline)
             )
             recordTerminalOutcome(.timedOut)
         case is CancellationError:
@@ -801,7 +824,7 @@ public final class ImportViewModel {
             lastSelectedURL = nil
         default:
             state = .failed(
-                ImportWorkflowFailure(title: "Import could not be completed", message: error.localizedDescription)
+                ImportWorkflowFailure(analysisError: error)
             )
             recordTerminalOutcome(.failed)
         }

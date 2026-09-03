@@ -187,6 +187,8 @@ struct ImportHomeView: View {
             ProcessingScreen(
                 state: viewModel.state,
                 context: viewModel.activePreparationContext,
+                selectedFileName: viewModel.selectedFileName,
+                backToPreparation: settings.enableIntermediateScreen ? { viewModel.retryImport() } : nil,
                 usesHostedModel: settings.modelSelection == .hosted,
                 hostedModelDisplayName: settings.hostedModel.displayName,
                 requiresImportReview: settings.requireImportReview,
@@ -680,6 +682,8 @@ struct ProcessingScreen: View {
 
     let state: ImportWorkflowState
     let context: ImportPreparationContext?
+    var selectedFileName: String? = nil
+    var backToPreparation: (() -> Void)? = nil
     let usesHostedModel: Bool
     let hostedModelDisplayName: String
     let requiresImportReview: Bool
@@ -699,7 +703,7 @@ struct ProcessingScreen: View {
                     HostedModelDisclosure(selectedModelDisplayName: modelName)
                 }
 
-                if !requiresImportReview {
+                if !requiresImportReview, state.failure == nil {
                     AutomaticImportDisclosure()
                 }
 
@@ -744,7 +748,17 @@ struct ProcessingScreen: View {
         .accessibilityIdentifier("processing-screen")
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Analyzing")
-        .navigationBarBackButtonHidden(state.isProcessing)
+        .navigationBarBackButtonHidden(state.isProcessing || state.failure != nil)
+        .toolbar {
+            if state.failure != nil {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: backToPreparation ?? cancel) {
+                        Label(backToPreparation == nil ? "Upload" : "Before analysis", systemImage: "chevron.left")
+                    }
+                    .accessibilityIdentifier("failure-back")
+                }
+            }
+        }
         .interactiveDismissDisabled(state.isProcessing)
         .sheet(item: $presentedData) { sheet in
             ProcessingDataSheetView(
@@ -755,27 +769,44 @@ struct ProcessingScreen: View {
         }
     }
 
+    @ViewBuilder
     private var processingContext: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(context?.fileName ?? state.fileName ?? "Health document")
-                    .font(.subheadline.weight(.semibold))
-                Text("\(modelName) · \(usesHostedModel ? "Hosted" : "On-device")")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+        if state.failure != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(context?.fileName ?? selectedFileName ?? "Health document")
+                    .font(.body.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("\(modelName) · \(usesHostedModel ? "Hosted · Tokenized" : "On-device · Secure")")
+                    .font(.subheadline)
+                    .foregroundStyle(.blue)
             }
-            Spacer(minLength: 8)
-            Text(usesHostedModel ? "Tokenized" : "Secure")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.blue)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 28)
-                .background(Color.blue.opacity(0.08), in: Capsule())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("processing-model-metadata")
+        } else {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(context?.fileName ?? state.fileName ?? selectedFileName ?? "Health document")
+                        .font(.subheadline.weight(.semibold))
+                    Text("\(modelName) · \(usesHostedModel ? "Hosted" : "On-device")")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Text(usesHostedModel ? "Tokenized" : "Secure")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.blue)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 28)
+                    .background(Color.blue.opacity(0.08), in: Capsule())
+            }
+            .padding(16)
+            .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("processing-model-metadata")
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("processing-model-metadata")
     }
 
     private var progressCard: some View {
@@ -892,8 +923,8 @@ struct ProcessingScreen: View {
 
     private func processingStatus(for sheet: ProcessingDataSheet) -> String {
         switch sheet {
-        case .originalOCR: "Ready"
-        case .modelInput: "Sent"
+        case .originalOCR: isAvailable(sheet) ? "Ready" : "Unavailable"
+        case .modelInput: isAvailable(sheet) ? "Sent" : "Unavailable"
         case .modelResponse: processingData == nil ? "Waiting…" : "Ready"
         case .untokenized: processingData == nil ? "Waiting…" : "Local only"
         }
@@ -909,19 +940,63 @@ struct ProcessingScreen: View {
     }
 
     private func failureCard(_ failure: ImportWorkflowFailure) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            StatusMessageView(title: failure.title, message: failure.message, systemImage: "exclamationmark.triangle", color: .red)
-            if canRetry {
-                Button("Try Again", systemImage: "arrow.clockwise", action: retry)
-                    .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.title2)
+                    .foregroundStyle(.red)
+                    .accessibilityHidden(true)
+                Text(failure.title)
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(failure.message)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if failure.isPreImportFailure {
+                    Text("No data was imported into Apple Health.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 8)
+                }
             }
-            Button("Cancel", role: .cancel, action: cancel)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+
+            VStack(spacing: 12) {
+                if canRetry {
+                    Button(action: retry) {
+                        Text("Try Again").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .accessibilityIdentifier("retry-analysis")
+                }
+                Button(role: .cancel, action: cancel) {
+                    Text("Cancel").frame(maxWidth: .infinity)
+                }
                 .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .tint(.primary)
+                .accessibilityIdentifier("cancel-failed-analysis")
+            }
+            if showProcessingDebugButtons, let details = failure.technicalDetails {
+                DisclosureGroup {
+                    Text(details)
+                        .font(.footnote.monospaced())
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("analysis-error-details")
+                    diagnosticActions
+                } label: {
+                    Text("Technical details")
+                        .font(.subheadline)
+                        .frame(minHeight: 44)
+                }
+            }
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
