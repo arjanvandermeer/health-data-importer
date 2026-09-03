@@ -132,6 +132,22 @@ hosted-model option. The generated `AppEnv.local` resource contains only
 proxy token remains extractable from a distributed app, as noted in the Worker
 security guidance below.
 
+After deploying the Worker, run the opt-in production smoke check with Node.js
+22 or later and the local ignored proxy configuration:
+
+```bash
+node --env-file=.env scripts/openrouter-proxy-smoke.mjs
+```
+
+This checks that an unauthenticated request returns HTTP 401, then sends only
+the fixed synthetic text `Reply with exactly OK.` to Gemini 2.5 Flash-Lite through
+the configured Worker. It never reads a document or sends an OpenRouter API key,
+does not follow redirects, and prints only status codes and a pass/fail result.
+The authenticated call incurs a small model charge. The script deliberately
+accepts only HTTPS `workers.dev` chat endpoints and times out requests after
+60 seconds. Run it manually after deployment, not on every commit. A successful
+backend check does not replace verifying the new TestFlight app build.
+
 The import flow is Upload, optional Before Analysis, Processing, optional Import
 Review, Documents, and Summary.
 Upload shows one of seven approved doctor portraits for the current app session,
