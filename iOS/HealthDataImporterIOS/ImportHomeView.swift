@@ -516,18 +516,22 @@ struct BeforeAnalysisScreen: View {
                 .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityElement(children: .combine)
 
-                Button("Analyze Document", action: analyze)
+                Button(action: analyze) {
+                    Text("Analyze Document")
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
-                    .frame(maxWidth: .infinity, minHeight: 50)
                     .accessibilityIdentifier("analyze-document")
 
-                Button("Cancel", role: .cancel, action: cancel)
+                Button(role: .cancel, action: cancel) {
+                    Text("Cancel")
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
-                    .frame(maxWidth: .infinity, minHeight: 50)
                     .accessibilityIdentifier("cancel-before-analysis")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -698,16 +702,20 @@ struct ProcessingScreen: View {
                     }
 
                     if state.reviewResult != nil, requiresImportReview {
-                        Button("Review Results", action: continueToReview)
+                        Button(action: continueToReview) {
+                            Text("Review Results")
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                        }
                             .buttonStyle(.borderedProminent)
-                            .frame(maxWidth: .infinity, minHeight: 50)
                             .accessibilityIdentifier("continue-to-import-review")
                     } else if state.isProcessing {
-                        Button("Cancel Analysis", role: .cancel, action: cancel)
+                        Button(role: .cancel, action: cancel) {
+                            Text("Cancel Analysis")
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                        }
                             .buttonStyle(.bordered)
                             .buttonBorderShape(.capsule)
                             .controlSize(.large)
-                            .frame(maxWidth: .infinity, minHeight: 50)
                             .accessibilityIdentifier("cancel-analysis")
                     }
 

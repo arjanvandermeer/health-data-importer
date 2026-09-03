@@ -9,6 +9,7 @@ enum ImportUITestScenario: String {
     case beforeAnalysisHosted
     case beforeAnalysisDebug
     case processing
+    case processingComplete
     case processingDebug
     case processingHosted
     case processingHostedAlternative
@@ -106,6 +107,19 @@ struct ImportUITestScenarioView: View {
                     requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: nil,
+                    canRetry: false,
+                    retry: {},
+                    cancel: {},
+                    continueToReview: {}
+                )
+            case .processingComplete:
+                ProcessingScreen(
+                    state: .reviewing(Self.sampleReview),
+                    context: Self.applePreparation,
+                    usesHostedModel: false,
+                    requiresImportReview: true,
+                    showProcessingDebugButtons: false,
+                    processingData: Self.sampleReview.processingData,
                     canRetry: false,
                     retry: {},
                     cancel: {},
@@ -243,8 +257,24 @@ struct ImportUITestScenarioView: View {
             case .summary:
                 SummaryScreen(file: Self.sampleFile, recordChanged: {}, recordDeleted: {})
             }
+            }
+            .preferredColorScheme(forcedColorScheme)
+            .transformEnvironment(\.dynamicTypeSize) { size in
+                if let forcedDynamicTypeSize {
+                    size = forcedDynamicTypeSize
+                }
+            }
         }
-        }
+    }
+
+    private var forcedColorScheme: ColorScheme? {
+        ProcessInfo.processInfo.environment["UI_TEST_COLOR_SCHEME"] == "dark" ? .dark : nil
+    }
+
+    private var forcedDynamicTypeSize: DynamicTypeSize? {
+        ProcessInfo.processInfo.environment["UI_TEST_DYNAMIC_TYPE_SIZE"] == "accessibility5"
+            ? .accessibility5
+            : nil
     }
 
     private static let applePreparation = ImportPreparationContext(

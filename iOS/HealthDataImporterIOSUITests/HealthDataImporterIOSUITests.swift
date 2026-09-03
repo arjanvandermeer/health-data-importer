@@ -110,6 +110,67 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testAuditedContentActionsFillTheirResponsiveColumns() throws {
+        try assertFullWidthActions(
+            scenario: "upload",
+            rootIdentifier: "upload-screen",
+            buttonIdentifiers: ["upload-health-document", "view-uploaded-documents"],
+            horizontalInset: 20
+        )
+        try assertFullWidthActions(
+            scenario: "beforeAnalysis",
+            rootIdentifier: "before-analysis-screen",
+            buttonIdentifiers: ["analyze-document", "cancel-before-analysis"],
+            horizontalInset: 16
+        )
+        try assertFullWidthActions(
+            scenario: "processing",
+            rootIdentifier: "processing-screen",
+            buttonIdentifiers: ["cancel-analysis"],
+            horizontalInset: 16
+        )
+        try assertFullWidthActions(
+            scenario: "processingComplete",
+            rootIdentifier: "processing-screen",
+            buttonIdentifiers: ["continue-to-import-review"],
+            horizontalInset: 16
+        )
+        try assertFullWidthActions(
+            scenario: "review",
+            rootIdentifier: "import-review-screen",
+            buttonIdentifiers: ["accept-ready-metrics", "reject-import"],
+            horizontalInset: 16
+        )
+    }
+
+    func testFullWidthActionsSurviveDarkModeAndAccessibilityText() throws {
+        for profile in [
+            (
+                name: "dark",
+                arguments: ["-AppleInterfaceStyle", "Dark"],
+                environment: ["UI_TEST_COLOR_SCHEME": "dark"]
+            ),
+            (
+                name: "accessibility-text",
+                arguments: [
+                    "-UIPreferredContentSizeCategoryName",
+                    "UICTContentSizeCategoryAccessibilityExtraExtraExtraLarge"
+                ],
+                environment: ["UI_TEST_DYNAMIC_TYPE_SIZE": "accessibility5"]
+            )
+        ] {
+            try assertFullWidthActions(
+                scenario: "beforeAnalysis",
+                rootIdentifier: "before-analysis-screen",
+                buttonIdentifiers: ["analyze-document", "cancel-before-analysis"],
+                horizontalInset: 16,
+                launchArguments: profile.arguments,
+                launchEnvironment: profile.environment,
+                screenshotName: "full-width-actions-\(profile.name)"
+            )
+        }
+    }
+
     func testBeforeAnalysisAdaptsToDarkModeLargeTextAndReducedMotion() throws {
         let profiles: [(String, [String])] = [
             ("dark", ["-AppleInterfaceStyle", "Dark"]),
@@ -570,6 +631,50 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "\(scenario)-screen"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.terminate()
+    }
+
+    private func assertFullWidthActions(
+        scenario: String,
+        rootIdentifier: String,
+        buttonIdentifiers: [String],
+        horizontalInset: CGFloat,
+        launchArguments: [String] = [],
+        launchEnvironment: [String: String] = [:],
+        screenshotName: String? = nil
+    ) throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+        app.launchEnvironment.merge(launchEnvironment) { _, new in new }
+        app.launchArguments += launchArguments
+        app.launch()
+
+        let root = app.descendants(matching: .any)[rootIdentifier]
+        XCTAssertTrue(root.waitForExistence(timeout: 10), app.debugDescription)
+        let expectedFrame = root.frame.insetBy(dx: horizontalInset, dy: 0)
+
+        for identifier in buttonIdentifiers {
+            let button = app.buttons[identifier]
+            XCTAssertTrue(reveal(button, in: app), "\(identifier) is not visible or hittable.")
+            XCTAssertEqual(
+                button.frame.width,
+                expectedFrame.width,
+                accuracy: 2,
+                "\(identifier) must fill the responsive content column."
+            )
+            XCTAssertEqual(
+                button.frame.midX,
+                expectedFrame.midX,
+                accuracy: 1,
+                "\(identifier) must align with the content column on both edges."
+            )
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        }
+
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = screenshotName ?? "full-width-actions-\(scenario)"
         screenshot.lifetime = .keepAlways
         add(screenshot)
         app.terminate()
