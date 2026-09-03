@@ -119,6 +119,35 @@ does not bundle an OpenRouter API key. On-device extraction requires an Apple
 Intelligence-capable device with Apple Intelligence enabled and its model ready.
 The simulator can exercise the interface, but model extraction may be unavailable.
 
+The app target has a **Generate App Environment** build phase. Debug builds may
+load the ignored root `.env` or `AppEnv.local`; process-environment values take
+precedence. An Xcode Cloud archive must provide `OPENROUTER_ENDPOINT` and
+`OPENROUTER_PROXY_AUTH_TOKEN` as workflow environment variables. The endpoint
+must be the HTTPS Cloudflare Worker URL and the proxy token must contain at least
+32 characters. The archive fails when either value is missing or when the
+endpoint points directly at OpenRouter, preventing a release with a broken
+hosted-model option. The generated `AppEnv.local` resource contains only
+`LLM_PROVIDER`, `OPENROUTER_ENDPOINT`, `OPENROUTER_MODEL`, and
+`OPENROUTER_PROXY_AUTH_TOKEN`; it never copies `OPENROUTER_API_KEY`. The static
+proxy token remains extractable from a distributed app, as noted in the Worker
+security guidance below.
+
+After deploying the Worker, run the opt-in production smoke check with Node.js
+22 or later and the local ignored proxy configuration:
+
+```bash
+node --env-file=.env scripts/openrouter-proxy-smoke.mjs
+```
+
+This checks that an unauthenticated request returns HTTP 401, then sends only
+the fixed synthetic text `Reply with exactly OK.` to Gemini 2.5 Flash-Lite through
+the configured Worker. It never reads a document or sends an OpenRouter API key,
+does not follow redirects, and prints only status codes and a pass/fail result.
+The authenticated call incurs a small model charge. The script deliberately
+accepts only HTTPS `workers.dev` chat endpoints and times out requests after
+60 seconds. Run it manually after deployment, not on every commit. A successful
+backend check does not replace verifying the new TestFlight app build.
+
 The import flow is Upload, optional Before Analysis, Processing, optional Import
 Review, Documents, and Summary.
 Upload shows one of seven approved doctor portraits for the current app session,

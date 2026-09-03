@@ -132,16 +132,12 @@ import Testing
     let configuration = testOpenRouterConfiguration()
     let prompt = ResolvedPrompt(content: "prompt", source: .builtInDefault)
 
-    do {
+    await #expect(throws: LLMClientError.self) {
         _ = try await failureProvider.extractAppleHealthData(
             from: document,
             configuration: configuration,
             prompt: prompt
         )
-        Issue.record("Expected the HTTP failure to be surfaced.")
-    } catch LLMClientError.requestFailed(let statusCode, let message) {
-        #expect(statusCode == 401)
-        #expect(message == "denied")
     }
 
     await #expect(throws: LLMClientError.self) {
@@ -151,6 +147,56 @@ import Testing
             prompt: prompt
         )
     }
+}
+
+@Test func openRouterProviderDistinguishesDirectAndProxyAuthenticationFailures() async throws {
+    let transport = StubOpenRouterTransport(
+        data: Data(#"{"error":"Unauthorized."}"#.utf8),
+        response: testHTTPResponse(statusCode: 401)
+    )
+    let provider = OpenRouterModelProvider(transport: transport)
+    let document = testModelDocument(text: "Height TOKEN_AAAA cm")
+    let prompt = ResolvedPrompt(content: "prompt", source: .builtInDefault)
+
+    do {
+        _ = try await provider.extractAppleHealthData(
+            from: document,
+            configuration: testOpenRouterConfiguration(),
+            prompt: prompt
+        )
+        Issue.record("Expected direct OpenRouter authentication to fail.")
+    } catch LLMClientError.modelProviderAuthenticationFailed {
+        // Expected: direct OpenRouter credentials were rejected.
+    } catch {
+        Issue.record("Expected a direct-provider authentication error, got \(error).")
+    }
+
+    let directConfiguration = testOpenRouterConfiguration()
+    let proxyConfiguration = LLMConfiguration(
+        provider: directConfiguration.provider,
+        apiKey: "",
+        proxyAuthToken: String(repeating: "x", count: 64),
+        model: directConfiguration.model,
+        apiKeySource: "test",
+        endpoint: URL(string: "https://worker.example/v1/chat/completions")!
+    )
+    do {
+        _ = try await provider.extractAppleHealthData(
+            from: document,
+            configuration: proxyConfiguration,
+            prompt: prompt
+        )
+        Issue.record("Expected proxy authentication to fail.")
+    } catch LLMClientError.proxyAuthenticationFailed {
+        // Expected: the app build's proxy token was rejected.
+    } catch {
+        Issue.record("Expected a proxy authentication error, got \(error).")
+    }
+
+    #expect(
+        LLMClientError.modelProviderAuthenticationFailed.errorDescription
+            != LLMClientError.proxyAuthenticationFailed.errorDescription
+    )
 }
 
 @Test func openRouterProviderRejectsInvalidAndEmptyResponses() async throws {
@@ -276,6 +322,8 @@ import Testing
         .invalidResponse,
         .outputIncomplete("preview"),
         .outputTruncated,
+        .modelProviderAuthenticationFailed,
+        .proxyAuthenticationFailed,
         .requestFailed(429, "rate limited")
     ]
     let descriptions = errors.compactMap(\.errorDescription)
@@ -285,8 +333,10 @@ import Testing
     #expect(descriptions[0].contains("generation detail"))
     #expect(descriptions[1].contains("availability detail"))
     #expect(descriptions[4].contains("preview"))
-    #expect(descriptions[6].contains("429"))
-    #expect(descriptions[6].contains("rate limited"))
+    #expect(descriptions[6].contains("credentials"))
+    #expect(descriptions[7].contains("app build"))
+    #expect(descriptions.last?.contains("429") == true)
+    #expect(descriptions.last?.contains("rate limited") == true)
 }
 
 private actor PipelineProviderCapture {
