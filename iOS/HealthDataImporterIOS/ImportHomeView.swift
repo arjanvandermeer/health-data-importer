@@ -4,6 +4,7 @@ import QuickLook
 import Sentry
 import SentrySwiftUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 private enum ImportRoute: Hashable {
@@ -495,7 +496,11 @@ struct BeforeAnalysisScreen: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Before analysis")
         .sheet(item: $presentedData) { sheet in
-            ProcessingDataSheetView(sheet: sheet, content: preparationContent(for: sheet))
+            ProcessingDataSheetView(
+                sheet: sheet,
+                content: preparationContent(for: sheet),
+                isCopyAvailable: preparationContentIsAvailable(for: sheet)
+            )
         }
     }
 
@@ -612,6 +617,17 @@ struct BeforeAnalysisScreen: View {
         case .modelResponse, .untokenized: "This processing representation is not available before analysis."
         }
     }
+
+    private func preparationContentIsAvailable(for sheet: ProcessingDataSheet) -> Bool {
+        switch sheet {
+        case .originalOCR:
+            !context.originalOCRData.isEmpty
+        case .modelInput:
+            !context.modelInput.isEmpty
+        case .modelResponse, .untokenized:
+            false
+        }
+    }
 }
 
 struct ProcessingScreen: View {
@@ -682,7 +698,11 @@ struct ProcessingScreen: View {
         .navigationBarBackButtonHidden(state.isProcessing)
         .interactiveDismissDisabled(state.isProcessing)
         .sheet(item: $presentedData) { sheet in
-            ProcessingDataSheetView(sheet: sheet, content: processingContent(for: sheet))
+            ProcessingDataSheetView(
+                sheet: sheet,
+                content: processingContent(for: sheet),
+                isCopyAvailable: isAvailable(sheet)
+            )
         }
     }
 
@@ -968,7 +988,8 @@ struct ImportReviewScreen: View {
         .sheet(item: $presentedData) { sheet in
             ProcessingDataSheetView(
                 sheet: sheet,
-                content: sheet.content(from: result.processingData)
+                content: sheet.content(from: result.processingData),
+                isCopyAvailable: result.processingData != nil
             )
         }
     }
@@ -1324,9 +1345,19 @@ private enum ProcessingDataSheet: String, CaseIterable, Identifiable {
 
 private struct ProcessingDataSheetView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var didCopy = false
+    @State private var resetCopyConfirmationTask: Task<Void, Never>?
 
     let sheet: ProcessingDataSheet
     let content: String
+    let isCopyAvailable: Bool
+
+    private var copyableContent: String? {
+        ProcessingDataCopyPolicy.copyableContent(
+            content,
+            isAvailable: isCopyAvailable
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -1351,13 +1382,61 @@ private struct ProcessingDataSheetView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(sheet.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+            .safeAreaInset(edge: .bottom) {
+                HStack(spacing: 10) {
+                    Button(action: copyContent) {
+                        Label(
+                            didCopy ? "Copied" : "Copy",
+                            systemImage: didCopy ? "checkmark" : "doc.on.doc"
+                        )
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .transaction { transaction in
+                            transaction.animation = nil
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .tint(didCopy ? .green : .blue)
+                    .disabled(copyableContent == nil)
+                    .accessibilityHint("Copies the complete displayed representation without changes")
+                    .accessibilityValue(copyableContent == nil ? "Unavailable" : (didCopy ? "Copied" : "Available"))
+                    .accessibilityIdentifier("copy-processing-data-\(sheet.rawValue)")
+
+                    Button(action: { dismiss() }) {
+                        Text("Done")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("done-processing-data-\(sheet.rawValue)")
                 }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(.bar)
             }
         }
         .accessibilityIdentifier("processing-data-sheet-\(sheet.rawValue)")
+        .onDisappear {
+            resetCopyConfirmationTask?.cancel()
+        }
+    }
+
+    private func copyContent() {
+        guard let copyableContent else {
+            return
+        }
+
+        UIPasteboard.general.string = copyableContent
+        resetCopyConfirmationTask?.cancel()
+        didCopy = true
+        UIAccessibility.post(notification: .announcement, argument: "Copied to clipboard")
+        resetCopyConfirmationTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else {
+                return
+            }
+            didCopy = false
+        }
     }
 }
 
