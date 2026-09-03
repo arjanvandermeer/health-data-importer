@@ -139,22 +139,37 @@ import Testing
     #expect(appSource.contains("Analyze Document"))
     #expect(appSource.contains("PROCESSING DATA · DEBUG ENABLED"))
     #expect(appSource.contains("Apple Health compatibility check"))
-    #expect(appSource.contains("Remove All Health Data"))
+    #expect(appSource.contains("Remove Imported Health Data"))
     #expect(appSource.contains("OCR text"))
     #expect(appSource.contains("Model input"))
     #expect(appSource.contains("Model response"))
     #expect(appSource.contains("Untokenized data"))
+    #expect(appSource.contains("copy-processing-data-"))
+    #expect(appSource.contains("ProcessingDataCopyPolicy.copyableContent"))
+    #expect(appSource.contains("UIPasteboard.general.string = copyableContent"))
+    #expect(appSource.contains("Copied to clipboard"))
+    #expect(appSource.contains(".disabled(copyableContent == nil)"))
+    #expect(!appSource.contains("recordAction(\"copy_processing_data"))
+    #expect(uiTests.contains("copy-processing-data-"))
+    #expect(uiTests.contains("XCTAssertEqual(copy.label, \"Copied\")"))
     #expect(appSource.contains("review-filter-ready"))
     #expect(appSource.contains("review-filter-rejected"))
     #expect(appSource.contains("review-filter-unsupported"))
     #expect(appSource.contains("showProcessingDebugButtons"))
     #expect(appSource.contains("viewModel.acceptReview()"))
     #expect(appSource.contains("viewModel.rejectReview()"))
+    #expect(appSource.contains("completionNoticePresentation"))
+    #expect(appSource.contains("viewModel.dismissCompletionNotice()"))
     #expect(appSource.contains("accessibilityReduceMotion"))
     #expect(appSource.contains("viewModel.retryImport()"))
     #expect(!appSource.contains("accessibilityIdentifier(\"cancel-upload\")"))
+    #expect(appSource.contains("SentryImportTelemetry.recordAction(\"open_settings_from_home\")"))
+    #expect(appSource.contains("accessibilityIdentifier(\"home-settings\")"))
+    #expect(uiTests.contains("testHomeSettingsActionOpensSettings"))
+    #expect(uiTests.contains("app.buttons[\"home-settings\"].tap()"))
     #expect(appSource.contains("viewModel.cancelImport()"))
-    #expect(appSource.contains("Button(\"Cancel Analysis\", role: .cancel, action: cancel)"))
+    #expect(appSource.contains("Button(role: .cancel, action: cancel)"))
+    #expect(appSource.contains("Text(\"Cancel Analysis\")"))
     #expect(appSource.contains("state.isProcessing || viewModel.state.isAwaitingAnalysis"))
     #expect(appSource.components(separatedBy: "accessibilityIdentifier(\"open-settings\")").count == 2)
     for screen in ["upload-screen", "before-analysis-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
@@ -164,6 +179,95 @@ import Testing
     #expect(uiTests.contains("XCTAttachment(screenshot: app.screenshot())"))
     #expect(project.contains("HealthDataImporterIOSUITests.xctest"))
     #expect(project.contains("com.apple.product-type.bundle.ui-testing"))
+}
+
+@Test func iosFigmaCopyDistinguishesOriginalFilesFromImportedHealthData() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let appSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let uiTests = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOSUITests/HealthDataImporterIOSUITests.swift"),
+        encoding: .utf8
+    )
+
+    #expect(appSource.contains("Remove Imported Health Data"))
+    #expect(appSource.contains("Remove original"))
+    #expect(appSource.contains("Removing the original file keeps imported health data."))
+    #expect(appSource.contains("Imported health data is kept."))
+    #expect(appSource.contains("Removes the archived original file, extracted data, and health samples added to Apple Health."))
+    #expect(!appSource.contains("Remove All Health Data"))
+    #expect(!appSource.contains("Remove document"))
+    #expect(!appSource.contains("Removing this document also removes access to the original file."))
+
+    let diagnosticHeading = "PROCESSING DATA · DEBUG ENABLED"
+    #expect(appSource.contains("static let diagnosticHeading = \"\(diagnosticHeading)\""))
+    #expect(appSource.components(separatedBy: "Text(ProcessingDataSheet.diagnosticHeading)").count == 4)
+    #expect(!appSource.contains("PROCESSING DATA · VISIBLE WHEN DEBUG IS ON"))
+    for label in ["OCR text", "Model input", "Model response", "Untokenized data"] {
+        #expect(appSource.contains("case .") && appSource.contains("\"\(label)\""))
+    }
+    #expect(!appSource.contains("var shortTitle"))
+    #expect(!appSource.contains("case .untokenized: \"Untokenized\""))
+
+    #expect(appSource.components(separatedBy: "Label(\"Settings\", systemImage: \"gearshape\")").count == 3)
+    #expect(appSource.contains("accessibilityIdentifier(\"home-settings\")"))
+    #expect(appSource.contains("accessibilityIdentifier(\"open-settings\")"))
+    #expect(uiTests.contains("testSummaryDestructiveActionsStateTheirScope"))
+    #expect(uiTests.contains("testSummaryDestructiveActionsAdaptToDarkModeAndAccessibilityText"))
+    #expect(uiTests.contains("testDiagnosticTerminologyMatchesAcrossWorkflowScreens"))
+}
+
+@Test func auditedContentActionFramesWrapLabelsBeforeButtonStyling() throws {
+    let appSource = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+
+    for identifier in [
+        "upload-health-document",
+        "view-uploaded-documents",
+        "analyze-document",
+        "cancel-before-analysis",
+        "cancel-analysis",
+        "continue-to-import-review",
+        "accept-ready-metrics",
+        "reject-import"
+    ] {
+        let identifierSource = ".accessibilityIdentifier(\"\(identifier)\")"
+        let identifierRange = try #require(appSource.range(of: identifierSource))
+        let buttonStart = try #require(
+            appSource.range(
+                of: "Button",
+                options: .backwards,
+                range: appSource.startIndex..<identifierRange.lowerBound
+            )
+        )
+        let buttonSource = appSource[buttonStart.lowerBound..<identifierRange.lowerBound]
+        let labelFrame = try #require(buttonSource.range(of: ".frame(maxWidth: .infinity"))
+        let buttonStyle = try #require(buttonSource.range(of: ".buttonStyle"))
+
+        #expect(
+            labelFrame.lowerBound < buttonStyle.lowerBound,
+            "\(identifier) must size its label before applying the button style so the visible control fills the content column."
+        )
+    }
+}
+
+@Test func completedProcessingScenarioSuppliesHostedModelMetadata() throws {
+    let source = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportUITestScenario.swift"),
+        encoding: .utf8
+    )
+    let start = try #require(source.range(of: "case .processingComplete:"))
+    let end = try #require(source.range(of: "case .processingDebug:", range: start.upperBound..<source.endIndex))
+    let scenario = source[start.upperBound..<end.lowerBound]
+    #expect(scenario.contains("hostedModelDisplayName: HostedImportModel.gemini.displayName"))
 }
 
 @Test func iosDeveloperSettingsInstallBundledSamplePDFsLocally() throws {
@@ -222,7 +326,7 @@ import Testing
     #expect(uiTests.contains("sample-files-install-error"))
 }
 
-@Test func processingVerificationPayloadsStayOutOfTelemetryAndClipboardCode() throws {
+@Test func processingVerificationPayloadsStayOutOfTelemetryAndRequireExplicitClipboardAction() throws {
     let repositoryRoot = workflowRepositoryRoot()
     let telemetry = try String(
         contentsOf: repositoryRoot
@@ -238,7 +342,9 @@ import Testing
     for sensitiveName in ["originalOCRData", "modelInput", "modelResponse", "untokenizedData"] {
         #expect(!telemetry.contains(sensitiveName))
     }
-    #expect(!home.contains("UIPasteboard"))
+    #expect(home.contains("Button(action: copyContent)"))
+    #expect(home.contains("UIPasteboard.general.string = copyableContent"))
+    #expect(home.components(separatedBy: "UIPasteboard.general.string =").count == 2)
     #expect(!home.contains("NSPasteboard"))
     #expect(home.contains(".textSelection(.enabled)"))
     #expect(home.contains("SentryImportTelemetry.recordAction(sheet.telemetryAction)"))
@@ -275,6 +381,27 @@ import Testing
     #expect(!appSource.contains("cloudflare-worker"))
     #expect(project.contains("IPHONEOS_DEPLOYMENT_TARGET = 26.0"))
     #expect(!project.contains("IPHONEOS_DEPLOYMENT_TARGET = 17.0"))
+}
+
+@Test func iosHostedPrivacyCopyRemainsProviderNeutral() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let settingsScreen = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/SettingsScreen.swift"),
+        encoding: .utf8
+    )
+    let home = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+
+    #expect(settingsScreen.contains("HostedModelPrivacyCopy("))
+    #expect(settingsScreen.contains(".confirmationMessage"))
+    #expect(settingsScreen.contains(".disclosureMessage"))
+    #expect(home.components(separatedBy: "settings.hostedModel.displayName").count == 3)
+    #expect(!settingsScreen.contains("sent to Gemini"))
+    #expect(!home.contains("sent to Gemini"))
 }
 
 @Test func iosSentryTelemetryIsBuildConfiguredAndExcludesHealthData() throws {
@@ -469,6 +596,18 @@ import Testing
         )
     )
     #expect(home.contains("SentryImportTelemetry.recordAction(\"external_document_opened\")"))
+}
+
+@Test func returningNavigationToHomeAbandonsPendingImportReview() throws {
+    let home = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+
+    #expect(home.contains(".onChange(of: path)"))
+    #expect(home.contains("if routes.isEmpty"))
+    #expect(home.contains("viewModel.handleNavigationReturnedToHome()"))
 }
 
 @Test func iosAssetCatalogDefinesAccentColor() throws {

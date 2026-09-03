@@ -4,6 +4,7 @@ import QuickLook
 import Sentry
 import SentrySwiftUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 private enum ImportRoute: Hashable {
@@ -66,6 +67,10 @@ struct ImportHomeView: View {
                     providerCapability: viewModel.providerCapability,
                     portraitAssetName: portraitAssetName,
                     storageWarning: viewModel.storageWarning,
+                    openSettings: {
+                        SentryImportTelemetry.recordAction("open_settings_from_home")
+                        path.append(.settings)
+                    },
                     selectDocument: {
                         SentryImportTelemetry.recordAction("select_health_document")
                         viewModel.beginSelection()
@@ -101,6 +106,11 @@ struct ImportHomeView: View {
         .onChange(of: viewModel.state) { _, state in
             updateNavigation(for: state)
         }
+        .onChange(of: path) { _, routes in
+            if routes.isEmpty {
+                viewModel.handleNavigationReturnedToHome()
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             SentryImportTelemetry.recordAppState(telemetryName(for: phase))
             switch phase {
@@ -128,6 +138,16 @@ struct ImportHomeView: View {
             SentryImportTelemetry.recordAction("file_picker_completed")
             viewModel.handleFileSelection(result)
         }
+        .alert(
+            viewModel.completionNotice?.title ?? "Apple Health notice",
+            isPresented: completionNoticePresentation
+        ) {
+            Button("Continue") {
+                viewModel.dismissCompletionNotice()
+            }
+        } message: {
+            Text(viewModel.completionNotice?.message ?? "")
+        }
         .onOpenURL { url in
             SentryImportTelemetry.recordAction("external_document_opened")
             path = []
@@ -144,6 +164,7 @@ struct ImportHomeView: View {
             if let context = viewModel.activePreparationContext {
                 BeforeAnalysisScreen(
                     context: context,
+                    hostedModelDisplayName: settings.hostedModel.displayName,
                     showProcessingDebugButtons: settings.showProcessingDebugButtons,
                     openSettings: {
                         SentryImportTelemetry.recordAction("open_settings_from_before_analysis")
@@ -167,6 +188,7 @@ struct ImportHomeView: View {
                 state: viewModel.state,
                 context: viewModel.activePreparationContext,
                 usesHostedModel: settings.modelSelection == .hosted,
+                hostedModelDisplayName: settings.hostedModel.displayName,
                 requiresImportReview: settings.requireImportReview,
                 showProcessingDebugButtons: settings.showProcessingDebugButtons,
                 processingData: viewModel.state.reviewResult?.processingData,
@@ -337,6 +359,17 @@ struct ImportHomeView: View {
         )
     }
 
+    private var completionNoticePresentation: Binding<Bool> {
+        Binding(
+            get: { viewModel.completionNotice != nil },
+            set: { isPresented in
+                if !isPresented {
+                    viewModel.dismissCompletionNotice()
+                }
+            }
+        )
+    }
+
     private func telemetryName(for phase: ScenePhase) -> String {
         switch phase {
         case .active:
@@ -355,6 +388,7 @@ struct UploadScreen: View {
     let providerCapability: ImportProviderCapability
     let portraitAssetName: String
     let storageWarning: String?
+    let openSettings: () -> Void
     let selectDocument: () -> Void
     let viewDocuments: () -> Void
 
@@ -431,6 +465,14 @@ struct UploadScreen: View {
         .accessibilityIdentifier("upload-screen")
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: openSettings) {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                .accessibilityIdentifier("home-settings")
+            }
+        }
     }
 }
 
@@ -438,6 +480,7 @@ struct BeforeAnalysisScreen: View {
     @State private var presentedData: ProcessingDataSheet?
 
     let context: ImportPreparationContext
+    let hostedModelDisplayName: String
     let showProcessingDebugButtons: Bool
     let openSettings: () -> Void
     let analyze: () -> Void
@@ -474,18 +517,22 @@ struct BeforeAnalysisScreen: View {
                 .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityElement(children: .combine)
 
-                Button("Analyze Document", action: analyze)
+                Button(action: analyze) {
+                    Text("Analyze Document")
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
-                    .frame(maxWidth: .infinity, minHeight: 50)
                     .accessibilityIdentifier("analyze-document")
 
-                Button("Cancel", role: .cancel, action: cancel)
+                Button(role: .cancel, action: cancel) {
+                    Text("Cancel")
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
-                    .frame(maxWidth: .infinity, minHeight: 50)
                     .accessibilityIdentifier("cancel-before-analysis")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -495,7 +542,11 @@ struct BeforeAnalysisScreen: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Before analysis")
         .sheet(item: $presentedData) { sheet in
-            ProcessingDataSheetView(sheet: sheet, content: preparationContent(for: sheet))
+            ProcessingDataSheetView(
+                sheet: sheet,
+                content: preparationContent(for: sheet),
+                isCopyAvailable: preparationContentIsAvailable(for: sheet)
+            )
         }
     }
 
@@ -552,7 +603,7 @@ struct BeforeAnalysisScreen: View {
 
     private var debugPreviews: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("PROCESSING DATA · DEBUG ENABLED")
+            Text(ProcessingDataSheet.diagnosticHeading)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
@@ -572,7 +623,7 @@ struct BeforeAnalysisScreen: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(sheet.shortTitle).font(.subheadline.weight(.semibold))
+                    Text(sheet.buttonTitle).font(.subheadline.weight(.semibold))
                     Text(detail).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -587,7 +638,9 @@ struct BeforeAnalysisScreen: View {
     }
 
     private var modelName: String {
-        context.providerCapability.name == "OpenRouter" ? "Gemini" : context.providerCapability.name
+        context.providerCapability.name == "OpenRouter"
+            ? hostedModelDisplayName
+            : context.providerCapability.name
     }
 
     private var modelDetail: String {
@@ -612,6 +665,17 @@ struct BeforeAnalysisScreen: View {
         case .modelResponse, .untokenized: "This processing representation is not available before analysis."
         }
     }
+
+    private func preparationContentIsAvailable(for sheet: ProcessingDataSheet) -> Bool {
+        switch sheet {
+        case .originalOCR:
+            !context.originalOCRData.isEmpty
+        case .modelInput:
+            !context.modelInput.isEmpty
+        case .modelResponse, .untokenized:
+            false
+        }
+    }
 }
 
 struct ProcessingScreen: View {
@@ -621,6 +685,7 @@ struct ProcessingScreen: View {
     let state: ImportWorkflowState
     let context: ImportPreparationContext?
     let usesHostedModel: Bool
+    let hostedModelDisplayName: String
     let requiresImportReview: Bool
     let showProcessingDebugButtons: Bool
     let processingData: ProcessingDataRepresentations?
@@ -635,7 +700,7 @@ struct ProcessingScreen: View {
                 processingContext
 
                 if usesHostedModel {
-                    HostedModelDisclosure()
+                    HostedModelDisclosure(selectedModelDisplayName: modelName)
                 }
 
                 if !requiresImportReview {
@@ -653,16 +718,20 @@ struct ProcessingScreen: View {
                     }
 
                     if state.reviewResult != nil, requiresImportReview {
-                        Button("Review Results", action: continueToReview)
+                        Button(action: continueToReview) {
+                            Text("Review Results")
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                        }
                             .buttonStyle(.borderedProminent)
-                            .frame(maxWidth: .infinity, minHeight: 50)
                             .accessibilityIdentifier("continue-to-import-review")
                     } else if state.isProcessing {
-                        Button("Cancel Analysis", role: .cancel, action: cancel)
+                        Button(role: .cancel, action: cancel) {
+                            Text("Cancel Analysis")
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                        }
                             .buttonStyle(.bordered)
                             .buttonBorderShape(.capsule)
                             .controlSize(.large)
-                            .frame(maxWidth: .infinity, minHeight: 50)
                             .accessibilityIdentifier("cancel-analysis")
                     }
 
@@ -682,7 +751,11 @@ struct ProcessingScreen: View {
         .navigationBarBackButtonHidden(state.isProcessing)
         .interactiveDismissDisabled(state.isProcessing)
         .sheet(item: $presentedData) { sheet in
-            ProcessingDataSheetView(sheet: sheet, content: processingContent(for: sheet))
+            ProcessingDataSheetView(
+                sheet: sheet,
+                content: processingContent(for: sheet),
+                isCopyAvailable: isAvailable(sheet)
+            )
         }
     }
 
@@ -706,6 +779,7 @@ struct ProcessingScreen: View {
         .padding(16)
         .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("processing-model-metadata")
     }
 
     private var progressCard: some View {
@@ -746,7 +820,7 @@ struct ProcessingScreen: View {
 
     private var diagnosticActions: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("PROCESSING DATA · DEBUG ENABLED")
+            Text(ProcessingDataSheet.diagnosticHeading)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
@@ -756,7 +830,7 @@ struct ProcessingScreen: View {
                         presentedData = sheet
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(sheet.shortTitle).font(.caption.weight(.semibold))
+                            Text(sheet.buttonTitle).font(.caption.weight(.semibold))
                             Text(processingStatus(for: sheet)).font(.caption2).foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -806,8 +880,10 @@ struct ProcessingScreen: View {
     }
 
     private var modelName: String {
-        let name = context?.providerCapability.name
-        return name == "OpenRouter" ? "Gemini" : (name ?? (usesHostedModel ? "Gemini" : "Apple Foundation Models"))
+        if usesHostedModel {
+            return hostedModelDisplayName
+        }
+        return context?.providerCapability.name ?? "Apple Foundation Models"
     }
 
     private func isAvailable(_ sheet: ProcessingDataSheet) -> Bool {
@@ -968,7 +1044,8 @@ struct ImportReviewScreen: View {
         .sheet(item: $presentedData) { sheet in
             ProcessingDataSheetView(
                 sheet: sheet,
-                content: sheet.content(from: result.processingData)
+                content: sheet.content(from: result.processingData),
+                isCopyAvailable: result.processingData != nil
             )
         }
     }
@@ -1080,7 +1157,7 @@ struct ImportReviewScreen: View {
 
     private var processingDataActions: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("PROCESSING DATA · VISIBLE WHEN DEBUG IS ON")
+            Text(ProcessingDataSheet.diagnosticHeading)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
 
@@ -1247,14 +1324,7 @@ private enum ProcessingDataSheet: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var shortTitle: String {
-        switch self {
-        case .originalOCR: "OCR text"
-        case .modelInput: "Model input"
-        case .modelResponse: "Model response"
-        case .untokenized: "Untokenized"
-        }
-    }
+    static let diagnosticHeading = "PROCESSING DATA · DEBUG ENABLED"
 
     var buttonTitle: String {
         return switch self {
@@ -1324,9 +1394,19 @@ private enum ProcessingDataSheet: String, CaseIterable, Identifiable {
 
 private struct ProcessingDataSheetView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var didCopy = false
+    @State private var resetCopyConfirmationTask: Task<Void, Never>?
 
     let sheet: ProcessingDataSheet
     let content: String
+    let isCopyAvailable: Bool
+
+    private var copyableContent: String? {
+        ProcessingDataCopyPolicy.copyableContent(
+            content,
+            isAvailable: isCopyAvailable
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -1351,13 +1431,61 @@ private struct ProcessingDataSheetView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(sheet.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+            .safeAreaInset(edge: .bottom) {
+                HStack(spacing: 10) {
+                    Button(action: copyContent) {
+                        Label(
+                            didCopy ? "Copied" : "Copy",
+                            systemImage: didCopy ? "checkmark" : "doc.on.doc"
+                        )
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .transaction { transaction in
+                            transaction.animation = nil
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .tint(didCopy ? .green : .blue)
+                    .disabled(copyableContent == nil)
+                    .accessibilityHint("Copies the complete displayed representation without changes")
+                    .accessibilityValue(copyableContent == nil ? "Unavailable" : (didCopy ? "Copied" : "Available"))
+                    .accessibilityIdentifier("copy-processing-data-\(sheet.rawValue)")
+
+                    Button(action: { dismiss() }) {
+                        Text("Done")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("done-processing-data-\(sheet.rawValue)")
                 }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(.bar)
             }
         }
         .accessibilityIdentifier("processing-data-sheet-\(sheet.rawValue)")
+        .onDisappear {
+            resetCopyConfirmationTask?.cancel()
+        }
+    }
+
+    private func copyContent() {
+        guard let copyableContent else {
+            return
+        }
+
+        UIPasteboard.general.string = copyableContent
+        resetCopyConfirmationTask?.cancel()
+        didCopy = true
+        UIAccessibility.post(notification: .announcement, argument: "Copied to clipboard")
+        resetCopyConfirmationTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else {
+                return
+            }
+            didCopy = false
+        }
     }
 }
 
@@ -1657,12 +1785,15 @@ struct SummaryScreen: View {
                 Button(role: .destructive) {
                     confirmation = .healthData
                 } label: {
-                    Text("Remove All Health Data")
+                    Text("Remove Imported Health Data")
                         .frame(maxWidth: .infinity, minHeight: 50)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
-                .accessibilityIdentifier("remove-all-health-data")
+                .accessibilityHint(
+                    "Removes the archived original file, extracted data, and health samples added to Apple Health."
+                )
+                .accessibilityIdentifier("remove-imported-health-data")
 
                 if let errorMessage {
                     StatusMessageView(
@@ -1697,9 +1828,13 @@ struct SummaryScreen: View {
             titleVisibility: .visible
         ) {
             if confirmation == .original {
-                Button("Remove Original Document", role: .destructive, action: removeOriginal)
+                Button("Remove original", role: .destructive, action: removeOriginal)
+                    .accessibilityHint("Removes the archived original file. Imported health data is kept.")
             } else if confirmation == .healthData {
-                Button("Remove All Health Data", role: .destructive, action: removeHealthData)
+                Button("Remove Imported Health Data", role: .destructive, action: removeHealthData)
+                    .accessibilityHint(
+                        "Removes the archived original file, extracted data, and health samples added to Apple Health."
+                    )
             }
             Button("Cancel", role: .cancel) { confirmation = nil }
         } message: {
@@ -1720,7 +1855,7 @@ struct SummaryScreen: View {
                     HStack(spacing: 20) { documentActionButtons }
                     VStack(alignment: .leading, spacing: 10) { documentActionButtons }
                 }
-                Text("Removing this document also removes access to the original file.")
+                Text("Removing the original file keeps imported health data.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -1747,11 +1882,13 @@ struct SummaryScreen: View {
         Button(role: .destructive) {
             confirmation = .original
         } label: {
-            Label("Remove document", systemImage: "trash")
+            Label("Remove original", systemImage: "trash")
         }
         .buttonStyle(.plain)
         .frame(minHeight: 44)
         .disabled(isPerformingDocumentAction)
+        .accessibilityHint("Removes the archived original file. Imported health data is kept.")
+        .accessibilityIdentifier("remove-original")
     }
 
     private var documentDetails: String {
@@ -1880,16 +2017,16 @@ private enum RemovalConfirmation: Hashable {
     var title: String {
         switch self {
         case .original: "Remove the original document?"
-        case .healthData: "Remove all imported health data?"
+        case .healthData: "Remove imported health data?"
         }
     }
 
     var message: String {
         switch self {
         case .original:
-            "The validated summary will remain, but the original file cannot be viewed again."
+            "This removes the archived original file. Imported health data is kept, and the validated summary remains available."
         case .healthData:
-            "This permanently removes the archived document, its extracted data, and the health samples this import added to Apple Health. The document stays available if any part cannot be removed."
+            "This permanently removes the archived original file, extracted data, and health samples this import added to Apple Health. The document stays available if any part cannot be removed."
         }
     }
 }
