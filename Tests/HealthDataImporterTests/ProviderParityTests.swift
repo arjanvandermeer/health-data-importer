@@ -143,6 +143,53 @@ func liveModelProviderParityRegression() async throws {
     )
 }
 
+@Test(.enabled(
+    if: ProcessInfo.processInfo.environment["LIVE_HOSTED_CATALOG_TESTS"] == "1",
+    "Paid hosted catalog regression is opt-in: LIVE_HOSTED_CATALOG_TESTS=1."
+))
+func liveHostedCatalogRegression() async throws {
+    let suite = try ProviderParitySuite.load()
+    let base = EnvLoader.loadLLMConfiguration()
+    var failures: [String] = []
+    for model in HostedImportModel.allCases {
+        let modelID = try #require(model.modelID)
+        let configuration = LLMConfiguration(
+            apiKey: base.apiKey, proxyAuthToken: base.proxyAuthToken, model: modelID,
+            apiKeySource: base.apiKeySource, endpoint: base.endpoint,
+            promptOverridePath: base.promptOverridePath
+        )
+        try requireLiveConfiguration(configuration)
+        for document in suite.documents {
+            let started = ContinuousClock.now
+            do {
+                let imported = try DocumentReader.importDocument(from: document.sourceURL)
+                let response = try await LLMClient().extractAppleHealthData(from: imported, configuration: configuration)
+                let report = try ProviderParityHarness.evaluate(
+                    document: document, documentText: imported.text,
+                    recordings: [ProviderParityRecording(provider: modelID, model: modelID, rawResponse: response)]
+                )
+                print("HOSTED CATALOG \(modelID), \(document.id), latency=\(started.duration(to: .now)), cost=unavailable")
+                print(report.description)
+                failures.append(contentsOf: report.blockingFindings.map { "\(modelID)/\(document.id): \($0)" })
+            } catch {
+                // Avoid logging upstream payloads, credentials, or document text on transport errors.
+                let reason: String
+                if case LLMClientError.requestFailed(let status, _) = error {
+                    reason = "HTTP \(status)"
+                } else if case LLMClientError.outputTruncated = error {
+                    reason = "output truncated"
+                } else if case LLMClientError.emptyCompletion = error {
+                    reason = "empty completion"
+                } else {
+                    reason = String(describing: type(of: error))
+                }
+                failures.append("\(modelID)/\(document.id): extraction failed (\(reason)), latency=\(started.duration(to: .now))")
+            }
+        }
+    }
+    #expect(failures.isEmpty, "Hosted catalog blockers:\n\(failures.joined(separator: "\n"))")
+}
+
 private var liveProviderParityEnabled: Bool {
     let environment = ProcessInfo.processInfo.environment
     return environment["LIVE_MODEL_REGRESSION_TESTS"] == "1"

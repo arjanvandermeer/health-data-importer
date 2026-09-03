@@ -31,8 +31,10 @@ enum PromptCatalog {
     - Do not include keys not listed in the schema below.
     - Use null for unknown scalar fields.
     - Use [] for unknown or empty arrays.
+    - medications, conditions, allergies, immunizations, procedures, and appointments are arrays of exact source-quoted strings, never objects.
     - Use strings for all extracted source values, even if numeric.
-    - Use ISO 8601 calendar dates: YYYY-MM-DD.
+    - Preserve dates exactly as shown in the source. Use ISO 8601 only when the source itself uses it.
+    - Copy patient.dateOfBirth whenever the source labels a date of birth, even when it contains tokens. Never calculate or reformat it.
     - Use 24-hour times: HH:mm or HH:mm:ss.
 
     Extraction scope:
@@ -71,6 +73,7 @@ enum PromptCatalog {
     - For blood pressure, use name "Blood pressure", value like "122/78", unit "mmHg".
     - Create one observation per measured clinical or laboratory value, including values that do not currently have an Apple Health mapping.
     - Do not split a single lab row into multiple observations.
+    - Do not put an entire lifestyle sentence in a numeric value or unit field. Keep units separate from values. Omit prose-only lifestyle rows from observations.
     - Keep the measurement's source name. Never relabel an unsupported measurement as a supported one; for example, do not call cholesterol, triglycerides, or HbA1c "Blood glucose".
 
     \(catalogGuidancePlaceholder)

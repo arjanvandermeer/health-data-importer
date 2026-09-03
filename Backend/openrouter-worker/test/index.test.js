@@ -7,6 +7,27 @@ const AUTH_TOKEN = "test-proxy-auth-token-at-least-32-characters";
 const CHAT_URL = "https://worker.test/v1/chat/completions";
 const CLIENT_IP = "203.0.113.7";
 
+test("production catalog allows exactly the three versioned models without substituting", async () => {
+  const configuration = await readJSON("../wrangler.jsonc");
+  const models = ["google/gemini-2.5-flash-lite", "anthropic/claude-sonnet-5", "openai/gpt-5.4"];
+  assert.deepEqual(configuration.vars.ALLOWED_MODELS.split(","), models);
+  const env = { ...baseEnv(), ...configuration.vars };
+  for (const model of models) {
+    let forwardedModel;
+    const response = await withFetch(async (_url, options) => {
+      forwardedModel = JSON.parse(options.body).model;
+      return upstreamJSON({ choices: [] });
+    }, () => worker.fetch(chatRequest({ ...validBody(), model }), env));
+    assert.equal(response.status, 200);
+    assert.equal(forwardedModel, model);
+  }
+  for (const model of ["openai/auto", "anthropic/claude-sonnet-5:free", "google/gemini-latest", "retired-model"]) {
+    const response = await withFetch(() => assert.fail("unlisted model reached upstream"),
+      () => worker.fetch(chatRequest({ ...validBody(), model }), env));
+    assert.equal(response.status, 400);
+  }
+});
+
 test("Worker lockfile keeps sharp at a patched stable release", async () => {
   const [manifest, lockfile] = await Promise.all([
     readJSON("../package.json"),

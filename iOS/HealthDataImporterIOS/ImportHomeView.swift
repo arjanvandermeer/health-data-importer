@@ -255,24 +255,7 @@ struct ImportHomeView: View {
     }
 
     private static func configuration(for settings: ImportSettingsSnapshot) -> LLMConfiguration {
-        guard settings.modelSelection == .hosted else {
-            return LLMConfiguration(
-                provider: .appleFoundation,
-                apiKey: "",
-                model: "apple-foundation",
-                apiKeySource: "on-device"
-            )
-        }
-        let environment = EnvLoader.loadLLMConfiguration()
-        return LLMConfiguration(
-            provider: .openRouter,
-            apiKey: environment.apiKey,
-            proxyAuthToken: environment.proxyAuthToken,
-            model: "google/gemini-2.5-flash-lite",
-            apiKeySource: environment.apiKeySource,
-            endpoint: environment.endpoint,
-            promptOverridePath: environment.promptOverridePath
-        )
+        settings.configuration(environment: EnvLoader.loadLLMConfiguration())
     }
 
     private static func workflowOptions(for settings: ImportSettingsSnapshot) -> ImportWorkflowOptions {

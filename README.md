@@ -278,6 +278,50 @@ PDF and HTML extraction are available in the app. Office document extraction cur
 
 The native JavaScript Worker lives in `Backend/openrouter-worker`.
 
+### Versioned hosted models
+
+Settings offers **Gemini 2.5 Flash-Lite** (`google/gemini-2.5-flash-lite`),
+**Claude Sonnet 5** (`anthropic/claude-sonnet-5`), and **GPT-5.4** (`openai/gpt-5.4`).
+Apple Foundation Models remains the default, on-device option. The existing
+persisted `gemini` choice still selects Gemini 2.5 Flash-Lite. An unknown or
+retired saved choice remains unavailable until the user chooses another model;
+it is never silently replaced. Explicit version names are not immutable provider
+weights: providers can still update or retire an endpoint.
+
+Gemini is the economy candidate for simple reports, Claude the candidate for
+narrative-heavy reports, and GPT the candidate for complex multi-date reports.
+These are evaluation hypotheses, not proven clinical-quality rankings. All use
+the same extraction schema, tokenizer, prompt-override resolution, and local
+source-traceability checks. Sampling parameters are model-specific: Gemini uses
+temperature/top-p/seed, GPT uses seed, and Claude omits all three. No model fallback
+list is sent. A provider outage or guardrail rejection remains an error. Narrative
+lists (medications, conditions, allergies, immunizations, procedures, appointments)
+use source-quoted strings, matching the on-device representation; untyped array
+items are not accepted by every provider's strict-schema implementation.
+Reusable nullable definitions keep the same null/string types within Claude's
+schema-compilation limit. Date prompts explicitly preserve source spelling and
+tokens, leaving normalization to local code rather than asking the model to
+reformat dates.
+
+The iOS selection overrides `OPENROUTER_MODEL` and requires an authenticated HTTPS
+proxy. It never uses a direct OpenRouter API key. Deploy the Worker allowlist and
+confirm the production OpenRouter key allows each exact ID before releasing these
+choices. Provider-neutral consent copy is tracked separately in #146; production
+app proxy packaging and TestFlight verification are tracked in #147.
+
+An optional paid test compares every catalog model against the same synthetic
+report corpus. It reports added/missed/changed observations, metadata/date drift,
+source-evidence failures, and latency; cost is explicitly unavailable because the
+extraction API does not retain billing metadata. It does not run in normal CI:
+
+```sh
+LIVE_HOSTED_CATALOG_TESTS=1 swift test --filter liveHostedCatalogRegression
+```
+
+Configure the endpoint and credentials through the local environment as usual.
+Do not use personal health records for this regression test or disable production
+guardrails to make it pass.
+
 ```bash
 cd Backend/openrouter-worker
 npm install

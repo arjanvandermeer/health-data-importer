@@ -129,6 +129,29 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testHostedModelPickerShowsVersionedChoices() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
+        app.buttons["model-hosted"].tap()
+        let confirmation = app.alerts["Use Hosted Model?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 3))
+        confirmation.buttons["Use Hosted Model"].tap()
+        let picker = app.buttons["hosted-model-picker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 3))
+        picker.tap()
+        for name in ["Gemini 2.5 Flash-Lite", "Claude Sonnet 5", "GPT-5.4"] {
+            XCTAssertTrue(app.buttons[name].waitForExistence(timeout: 3), app.debugDescription)
+        }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "versioned-hosted-model-picker"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["GPT-5.4"].tap()
+        XCTAssertTrue(picker.label.contains("GPT-5.4") || (picker.value as? String) == "GPT-5.4")
+    }
+
     func testFaceIDSettingMatchesApprovedEnabledAndUnavailableStates() throws {
         try assertVisualState("settingsFaceIDEnabled", rootIdentifier: "settings-screen") { app in
             let toggle = app.switches["require-face-id"]
