@@ -101,6 +101,11 @@ struct ImportHomeView: View {
         .onChange(of: viewModel.state) { _, state in
             updateNavigation(for: state)
         }
+        .onChange(of: path) { _, routes in
+            if routes.isEmpty {
+                viewModel.handleNavigationReturnedToHome()
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             SentryImportTelemetry.recordAppState(telemetryName(for: phase))
             switch phase {

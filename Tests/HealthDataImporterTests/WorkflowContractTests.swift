@@ -461,6 +461,18 @@ import Testing
     #expect(home.contains("SentryImportTelemetry.recordAction(\"external_document_opened\")"))
 }
 
+@Test func returningNavigationToHomeAbandonsPendingImportReview() throws {
+    let home = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+
+    #expect(home.contains(".onChange(of: path)"))
+    #expect(home.contains("if routes.isEmpty"))
+    #expect(home.contains("viewModel.handleNavigationReturnedToHome()"))
+}
+
 @Test func iosAssetCatalogDefinesAccentColor() throws {
     let accentColor = try String(
         contentsOf: workflowRepositoryRoot()
