@@ -1146,6 +1146,117 @@ import HealthDataImporterCore
 }
 
 @MainActor
+@Test func deniedHealthWriteAccessArchivesWithoutHealthDataAndShowsOneTimeNotice() async {
+    let archivedReceipts = LockedHealthKitReceipts()
+    let storedFile = StoredImportedFile(
+        id: UUID(),
+        fileName: "report.pdf",
+        documentDate: "2026-07-05",
+        uploadedAt: Date(timeIntervalSince1970: 1),
+        storedFileName: "stored-report.pdf"
+    )
+    let dependencies = ImportViewModelDependencies(
+        process: { _, _, _ in makeValidatedImport() },
+        archive: { processed, _, receipt in
+            archivedReceipts.append(receipt)
+            return ArchivedImportResult(
+                processedImport: processed,
+                storedFile: storedFile,
+                archiveWarning: nil
+            )
+        },
+        importReadyMetrics: { _ in
+            throw HealthKitMetricImportError.authorizationDenied([
+                "HKQuantityTypeIdentifier.height"
+            ])
+        },
+        scanStoredFiles: {
+            ImportedFileListing(files: [storedFile], issues: [])
+        },
+        startSecurityScopedAccess: { _ in true },
+        stopSecurityScopedAccess: { _ in }
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        dependencies: dependencies
+    )
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    viewModel.acceptReview()
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.completedResult != nil)
+    #expect(viewModel.state.reviewResult == nil)
+    #expect(viewModel.reviewFailure == nil)
+    #expect(viewModel.storedFiles == [storedFile])
+    #expect(archivedReceipts.values == [HealthKitImportReceipt(objects: [])])
+    #expect(viewModel.completionNotice?.title == "Apple Health access not granted")
+    #expect(viewModel.completionNotice?.message ==
+        "Your document was saved, but no metrics were added to Apple Health. You can allow access in Settings for future imports.")
+
+    viewModel.dismissCompletionNotice()
+    #expect(viewModel.completionNotice == nil)
+    #expect(viewModel.state.completedResult != nil)
+}
+
+@MainActor
+@Test func deniedHealthWriteAccessKeepsReviewWhenDocumentArchiveFails() async {
+    let dependencies = ImportViewModelDependencies(
+        process: { _, _, _ in makeValidatedImport() },
+        archive: { _, _, _ in throw AppSupportTestError.processingFailed },
+        importReadyMetrics: { _ in
+            throw HealthKitMetricImportError.authorizationDenied([
+                "HKQuantityTypeIdentifier.height"
+            ])
+        },
+        scanStoredFiles: { ImportedFileListing(files: [], issues: []) },
+        startSecurityScopedAccess: { _ in true },
+        stopSecurityScopedAccess: { _ in }
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        dependencies: dependencies
+    )
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    viewModel.acceptReview()
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult != nil)
+    #expect(viewModel.reviewFailure?.title == "Apple Health import could not be completed")
+    #expect(viewModel.reviewFailure?.message == "The test processor failed.")
+    #expect(viewModel.completionNotice == nil)
+}
+
+@MainActor
+@Test func nonDenialHealthKitFailureStillPreservesReviewForRetry() async {
+    let archiveCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        archiveCalls: archiveCalls,
+        importReadyMetrics: { _ in
+            throw HealthKitMetricImportError.authorizationFailed("Health data is restricted.")
+        }
+    )
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        dependencies: dependencies
+    )
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    viewModel.acceptReview()
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult != nil)
+    #expect(viewModel.reviewFailure?.title == "Apple Health import could not be completed")
+    #expect(viewModel.reviewFailure?.message.contains("kept for retry") == true)
+    #expect(viewModel.completionNotice == nil)
+    #expect(archiveCalls.value == 0)
+}
+
+@MainActor
 @Test func cancelledReadyMetricImportPreservesReviewForSafeRetry() async {
     let archiveCalls = LockedCounter()
     let dependencies = makeDependencies(

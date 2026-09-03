@@ -128,6 +128,16 @@ struct ImportHomeView: View {
             SentryImportTelemetry.recordAction("file_picker_completed")
             viewModel.handleFileSelection(result)
         }
+        .alert(
+            viewModel.completionNotice?.title ?? "Apple Health notice",
+            isPresented: completionNoticePresentation
+        ) {
+            Button("Continue") {
+                viewModel.dismissCompletionNotice()
+            }
+        } message: {
+            Text(viewModel.completionNotice?.message ?? "")
+        }
         .onOpenURL { url in
             SentryImportTelemetry.recordAction("external_document_opened")
             path = []
@@ -332,6 +342,17 @@ struct ImportHomeView: View {
             set: { isPresented in
                 if !isPresented {
                     viewModel.cancelSelection()
+                }
+            }
+        )
+    }
+
+    private var completionNoticePresentation: Binding<Bool> {
+        Binding(
+            get: { viewModel.completionNotice != nil },
+            set: { isPresented in
+                if !isPresented {
+                    viewModel.dismissCompletionNotice()
                 }
             }
         )
