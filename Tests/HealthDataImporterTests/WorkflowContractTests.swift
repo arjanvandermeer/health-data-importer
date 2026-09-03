@@ -144,7 +144,8 @@ import Testing
     #expect(appSource.contains("viewModel.retryImport()"))
     #expect(!appSource.contains("accessibilityIdentifier(\"cancel-upload\")"))
     #expect(appSource.contains("viewModel.cancelImport()"))
-    #expect(appSource.contains("Button(\"Cancel Analysis\", role: .cancel, action: cancel)"))
+    #expect(appSource.contains("Button(role: .cancel, action: cancel)"))
+    #expect(appSource.contains("Text(\"Cancel Analysis\")"))
     #expect(appSource.contains("state.isProcessing || viewModel.state.isAwaitingAnalysis"))
     #expect(appSource.components(separatedBy: "accessibilityIdentifier(\"open-settings\")").count == 2)
     for screen in ["upload-screen", "before-analysis-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
@@ -154,6 +155,43 @@ import Testing
     #expect(uiTests.contains("XCTAttachment(screenshot: app.screenshot())"))
     #expect(project.contains("HealthDataImporterIOSUITests.xctest"))
     #expect(project.contains("com.apple.product-type.bundle.ui-testing"))
+}
+
+@Test func auditedContentActionFramesWrapLabelsBeforeButtonStyling() throws {
+    let appSource = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+
+    for identifier in [
+        "upload-health-document",
+        "view-uploaded-documents",
+        "analyze-document",
+        "cancel-before-analysis",
+        "cancel-analysis",
+        "continue-to-import-review",
+        "accept-ready-metrics",
+        "reject-import"
+    ] {
+        let identifierSource = ".accessibilityIdentifier(\"\(identifier)\")"
+        let identifierRange = try #require(appSource.range(of: identifierSource))
+        let buttonStart = try #require(
+            appSource.range(
+                of: "Button",
+                options: .backwards,
+                range: appSource.startIndex..<identifierRange.lowerBound
+            )
+        )
+        let buttonSource = appSource[buttonStart.lowerBound..<identifierRange.lowerBound]
+        let labelFrame = try #require(buttonSource.range(of: ".frame(maxWidth: .infinity"))
+        let buttonStyle = try #require(buttonSource.range(of: ".buttonStyle"))
+
+        #expect(
+            labelFrame.lowerBound < buttonStyle.lowerBound,
+            "\(identifier) must size its label before applying the button style so the visible control fills the content column."
+        )
+    }
 }
 
 @Test func iosDeveloperSettingsInstallBundledSamplePDFsLocally() throws {
