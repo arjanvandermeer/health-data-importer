@@ -46,6 +46,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     func testPrincipalVisualStates() throws {
         try assertVisualState("upload", rootIdentifier: "upload-screen") { app in
             XCTAssertFalse(app.buttons["cancel-upload"].exists)
+            XCTAssertTrue(app.buttons["home-settings"].exists)
             XCTAssertTrue(app.buttons["upload-health-document"].exists)
             XCTAssertTrue(app.buttons["view-uploaded-documents"].exists)
         }
@@ -65,6 +66,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         try assertVisualState("summary", rootIdentifier: "summary-screen") { app in
             XCTAssertTrue(app.buttons["remove-all-health-data"].exists)
         }
+    }
+
+    func testHomeSettingsActionOpensSettings() throws {
+        let app = XCUIApplication()
+        app.launchArguments += [
+            "-health-data-importer.settings.v1.requireFaceID", "NO"
+        ]
+        app.launch()
+
+        XCTAssertTrue(app.descendants(matching: .any)["upload-screen"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["home-settings"].isHittable)
+        app.buttons["home-settings"].tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 5),
+            app.debugDescription
+        )
     }
 
     func testBeforeAnalysisProviderDisclosureAndDebugControls() throws {
