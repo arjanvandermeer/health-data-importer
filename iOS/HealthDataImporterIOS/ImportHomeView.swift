@@ -235,10 +235,6 @@ struct ImportHomeView: View {
                 selectDocument: {
                     SentryImportTelemetry.recordAction("open_imported_summary")
                     path.append(.summary($0.id))
-                },
-                openSettings: {
-                    SentryImportTelemetry.recordAction("open_settings")
-                    path.append(.settings)
                 }
             )
         case .settings:
@@ -1500,7 +1496,6 @@ struct DocumentsScreen: View {
     let storageWarning: String?
     let refresh: () async -> Void
     let selectDocument: (StoredImportedFile) -> Void
-    let openSettings: () -> Void
     let retrieveOriginal: (StoredImportedFile, URL) async throws -> URL
     let deleteDocument: (StoredImportedFile) async throws -> Void
 
@@ -1509,7 +1504,6 @@ struct DocumentsScreen: View {
         storageWarning: String?,
         refresh: @escaping () async -> Void,
         selectDocument: @escaping (StoredImportedFile) -> Void,
-        openSettings: @escaping () -> Void = {},
         retrieveOriginal: @escaping (StoredImportedFile, URL) async throws -> URL = { file, directory in
             try await CloudKitImportedDocumentStore().retrieve(id: file.id, to: directory)
         },
@@ -1521,7 +1515,6 @@ struct DocumentsScreen: View {
         self.storageWarning = storageWarning
         self.refresh = refresh
         self.selectDocument = selectDocument
-        self.openSettings = openSettings
         self.retrieveOriginal = retrieveOriginal
         self.deleteDocument = deleteDocument
     }
@@ -1598,12 +1591,6 @@ struct DocumentsScreen: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Documents")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button(action: openSettings) {
-                    Label("Settings", systemImage: "gearshape")
-                }
-                .accessibilityIdentifier("open-settings")
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Sort order", selection: $sortOrder) {

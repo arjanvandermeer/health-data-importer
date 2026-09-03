@@ -340,7 +340,7 @@ Compression is selection, not summarization: retained source spans remain exact.
 Sample PDF inputs live in `Samples/`. The iOS target includes that directory as
 a folder resource rather than listing individual files. Add or remove a PDF in
 `Samples/` and the next app build picks it up without a Swift or Xcode project
-edit. In the app, open **Documents → Settings → Developer Options** and choose
+edit. In the app, open **Home → Settings → Developer Options** and choose
 **Install Sample Files**. The app copies every bundled PDF byte-for-byte to the
 on-device **Health Importer Samples** folder, replaces the folder safely when
 run again, applies complete file protection, and excludes the copies from
