@@ -134,6 +134,14 @@ import Testing
     #expect(appSource.contains("Model input"))
     #expect(appSource.contains("Model response"))
     #expect(appSource.contains("Untokenized data"))
+    #expect(appSource.contains("copy-processing-data-"))
+    #expect(appSource.contains("ProcessingDataCopyPolicy.copyableContent"))
+    #expect(appSource.contains("UIPasteboard.general.string = copyableContent"))
+    #expect(appSource.contains("Copied to clipboard"))
+    #expect(appSource.contains(".disabled(copyableContent == nil)"))
+    #expect(!appSource.contains("recordAction(\"copy_processing_data"))
+    #expect(uiTests.contains("copy-processing-data-"))
+    #expect(uiTests.contains("XCTAssertEqual(copy.label, \"Copied\")"))
     #expect(appSource.contains("review-filter-ready"))
     #expect(appSource.contains("review-filter-rejected"))
     #expect(appSource.contains("review-filter-unsupported"))
@@ -256,7 +264,7 @@ import Testing
     #expect(uiTests.contains("sample-files-install-error"))
 }
 
-@Test func processingVerificationPayloadsStayOutOfTelemetryAndClipboardCode() throws {
+@Test func processingVerificationPayloadsStayOutOfTelemetryAndRequireExplicitClipboardAction() throws {
     let repositoryRoot = workflowRepositoryRoot()
     let telemetry = try String(
         contentsOf: repositoryRoot
@@ -272,7 +280,9 @@ import Testing
     for sensitiveName in ["originalOCRData", "modelInput", "modelResponse", "untokenizedData"] {
         #expect(!telemetry.contains(sensitiveName))
     }
-    #expect(!home.contains("UIPasteboard"))
+    #expect(home.contains("Button(action: copyContent)"))
+    #expect(home.contains("UIPasteboard.general.string = copyableContent"))
+    #expect(home.components(separatedBy: "UIPasteboard.general.string =").count == 2)
     #expect(!home.contains("NSPasteboard"))
     #expect(home.contains(".textSelection(.enabled)"))
     #expect(home.contains("SentryImportTelemetry.recordAction(sheet.telemetryAction)"))

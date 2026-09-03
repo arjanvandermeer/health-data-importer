@@ -346,6 +346,13 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(
                 app.descendants(matching: .any)["processing-data-sheet-\(sheet)"].waitForExistence(timeout: 5)
             )
+            let copy = app.buttons["copy-processing-data-\(sheet)"]
+            XCTAssertTrue(copy.waitForExistence(timeout: 2))
+            XCTAssertTrue(copy.isEnabled)
+            XCTAssertEqual(copy.label, "Copy")
+            copy.tap()
+            XCTAssertEqual(copy.label, "Copied")
+            XCTAssertEqual(copy.value as? String, "Copied")
 
             let screenshot = XCTAttachment(screenshot: app.screenshot())
             screenshot.name = "processing-data-\(sheet)"
