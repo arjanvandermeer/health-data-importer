@@ -197,9 +197,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
         app.buttons["model-hosted"].tap()
 
-        XCTAssertTrue(app.alerts["Use Hosted Model?"].waitForExistence(timeout: 3))
-        app.alerts["Use Hosted Model?"].buttons["Use Hosted Model"].tap()
+        let alert = app.alerts["Use Hosted Model?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        let confirmationMessage = "A remote language model will process the tokenized document data. Names and numeric values are tokenized, but tokenization does not guarantee anonymity."
+        XCTAssertTrue(
+            alert.staticTexts
+                .matching(NSPredicate(format: "label == %@", confirmationMessage))
+                .firstMatch
+                .exists
+        )
+        alert.buttons["Use Hosted Model"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["hosted-model-disclosure"].waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            app.staticTexts[
+                "Tokenized document data is sent to a remote language model. Tokenization is limited and does not guarantee anonymity."
+            ].exists
+        )
     }
 
     func testDisablingReviewRequiresAutomaticImportConfirmation() throws {
@@ -218,8 +231,21 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     }
 
     func testHostedModelShowsProcessingDisclosure() throws {
-        try assertVisualState("processingHosted", rootIdentifier: "processing-screen") { app in
-            XCTAssertTrue(app.descendants(matching: .any)["hosted-model-disclosure"].exists)
+        for (scenario, modelName) in [
+            ("processingHosted", "Gemini"),
+            ("processingHostedAlternative", "GPT-4o mini")
+        ] {
+            try assertVisualState(scenario, rootIdentifier: "processing-screen") { app in
+                let modelMetadata = app.descendants(matching: .any)["processing-model-metadata"]
+                XCTAssertTrue(modelMetadata.exists)
+                XCTAssertTrue(modelMetadata.label.contains(modelName))
+                XCTAssertTrue(app.descendants(matching: .any)["hosted-model-disclosure"].exists)
+                XCTAssertTrue(
+                    app.staticTexts[
+                        "Tokenized document data is sent to a remote language model. Tokenization is limited and does not guarantee anonymity."
+                    ].exists
+                )
+            }
         }
     }
 

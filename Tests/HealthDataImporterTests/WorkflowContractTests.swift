@@ -267,6 +267,27 @@ import Testing
     #expect(!project.contains("IPHONEOS_DEPLOYMENT_TARGET = 17.0"))
 }
 
+@Test func iosHostedPrivacyCopyRemainsProviderNeutral() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let settingsScreen = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/SettingsScreen.swift"),
+        encoding: .utf8
+    )
+    let home = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+
+    #expect(settingsScreen.contains("HostedModelPrivacyCopy("))
+    #expect(settingsScreen.contains(".confirmationMessage"))
+    #expect(settingsScreen.contains(".disclosureMessage"))
+    #expect(home.components(separatedBy: "settings.hostedModel.displayName").count == 3)
+    #expect(!settingsScreen.contains("sent to Gemini"))
+    #expect(!home.contains("sent to Gemini"))
+}
+
 @Test func iosSentryTelemetryIsBuildConfiguredAndExcludesHealthData() throws {
     let repositoryRoot = workflowRepositoryRoot()
     let project = try String(

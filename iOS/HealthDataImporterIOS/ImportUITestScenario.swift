@@ -11,6 +11,7 @@ enum ImportUITestScenario: String {
     case processing
     case processingDebug
     case processingHosted
+    case processingHostedAlternative
     case processingAutomatic
     case review
     case reviewDebug
@@ -71,6 +72,7 @@ struct ImportUITestScenarioView: View {
             case .beforeAnalysis:
                 BeforeAnalysisScreen(
                     context: Self.applePreparation,
+                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     showProcessingDebugButtons: false,
                     openSettings: {},
                     analyze: {},
@@ -79,6 +81,7 @@ struct ImportUITestScenarioView: View {
             case .beforeAnalysisHosted:
                 BeforeAnalysisScreen(
                     context: Self.hostedPreparation,
+                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     showProcessingDebugButtons: false,
                     openSettings: {},
                     analyze: {},
@@ -87,6 +90,7 @@ struct ImportUITestScenarioView: View {
             case .beforeAnalysisDebug:
                 BeforeAnalysisScreen(
                     context: Self.applePreparation,
+                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     showProcessingDebugButtons: true,
                     openSettings: {},
                     analyze: {},
@@ -97,6 +101,7 @@ struct ImportUITestScenarioView: View {
                     state: .extracting(fileName: "Health report.pdf"),
                     context: Self.applePreparation,
                     usesHostedModel: false,
+                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: nil,
@@ -110,6 +115,7 @@ struct ImportUITestScenarioView: View {
                     state: .extracting(fileName: "Health report.pdf"),
                     context: Self.applePreparation,
                     usesHostedModel: false,
+                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     requiresImportReview: true,
                     showProcessingDebugButtons: true,
                     processingData: nil,
@@ -123,6 +129,21 @@ struct ImportUITestScenarioView: View {
                     state: .extracting(fileName: "Health report.pdf"),
                     context: Self.hostedPreparation,
                     usesHostedModel: true,
+                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
+                    requiresImportReview: true,
+                    showProcessingDebugButtons: false,
+                    processingData: nil,
+                    canRetry: false,
+                    retry: {},
+                    cancel: {},
+                    continueToReview: {}
+                )
+            case .processingHostedAlternative:
+                ProcessingScreen(
+                    state: .extracting(fileName: "Health report.pdf"),
+                    context: Self.hostedPreparation,
+                    usesHostedModel: true,
+                    hostedModelDisplayName: "GPT-4o mini",
                     requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: nil,
@@ -136,6 +157,7 @@ struct ImportUITestScenarioView: View {
                     state: .extracting(fileName: "Health report.pdf"),
                     context: Self.applePreparation,
                     usesHostedModel: false,
+                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     requiresImportReview: false,
                     showProcessingDebugButtons: false,
                     processingData: nil,
@@ -448,6 +470,7 @@ private struct PushedReviewUITestScenarioView: View {
                 state: .extracting(fileName: "Health report.pdf"),
                 context: nil,
                 usesHostedModel: false,
+                hostedModelDisplayName: HostedImportModel.gemini.displayName,
                 requiresImportReview: true,
                 showProcessingDebugButtons: false,
                 processingData: nil,

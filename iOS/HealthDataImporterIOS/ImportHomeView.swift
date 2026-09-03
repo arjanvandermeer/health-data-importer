@@ -144,6 +144,7 @@ struct ImportHomeView: View {
             if let context = viewModel.activePreparationContext {
                 BeforeAnalysisScreen(
                     context: context,
+                    hostedModelDisplayName: settings.hostedModel.displayName,
                     showProcessingDebugButtons: settings.showProcessingDebugButtons,
                     openSettings: {
                         SentryImportTelemetry.recordAction("open_settings_from_before_analysis")
@@ -167,6 +168,7 @@ struct ImportHomeView: View {
                 state: viewModel.state,
                 context: viewModel.activePreparationContext,
                 usesHostedModel: settings.modelSelection == .hosted,
+                hostedModelDisplayName: settings.hostedModel.displayName,
                 requiresImportReview: settings.requireImportReview,
                 showProcessingDebugButtons: settings.showProcessingDebugButtons,
                 processingData: viewModel.state.reviewResult?.processingData,
@@ -438,6 +440,7 @@ struct BeforeAnalysisScreen: View {
     @State private var presentedData: ProcessingDataSheet?
 
     let context: ImportPreparationContext
+    let hostedModelDisplayName: String
     let showProcessingDebugButtons: Bool
     let openSettings: () -> Void
     let analyze: () -> Void
@@ -587,7 +590,9 @@ struct BeforeAnalysisScreen: View {
     }
 
     private var modelName: String {
-        context.providerCapability.name == "OpenRouter" ? "Gemini" : context.providerCapability.name
+        context.providerCapability.name == "OpenRouter"
+            ? hostedModelDisplayName
+            : context.providerCapability.name
     }
 
     private var modelDetail: String {
@@ -621,6 +626,7 @@ struct ProcessingScreen: View {
     let state: ImportWorkflowState
     let context: ImportPreparationContext?
     let usesHostedModel: Bool
+    let hostedModelDisplayName: String
     let requiresImportReview: Bool
     let showProcessingDebugButtons: Bool
     let processingData: ProcessingDataRepresentations?
@@ -635,7 +641,7 @@ struct ProcessingScreen: View {
                 processingContext
 
                 if usesHostedModel {
-                    HostedModelDisclosure()
+                    HostedModelDisclosure(selectedModelDisplayName: modelName)
                 }
 
                 if !requiresImportReview {
@@ -706,6 +712,7 @@ struct ProcessingScreen: View {
         .padding(16)
         .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("processing-model-metadata")
     }
 
     private var progressCard: some View {
@@ -806,8 +813,10 @@ struct ProcessingScreen: View {
     }
 
     private var modelName: String {
-        let name = context?.providerCapability.name
-        return name == "OpenRouter" ? "Gemini" : (name ?? (usesHostedModel ? "Gemini" : "Apple Foundation Models"))
+        if usesHostedModel {
+            return hostedModelDisplayName
+        }
+        return context?.providerCapability.name ?? "Apple Foundation Models"
     }
 
     private func isAvailable(_ sheet: ProcessingDataSheet) -> Bool {
