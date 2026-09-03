@@ -108,6 +108,23 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         )
     }
 
+    func testDocumentsHasNoSettingsActionAndKeepsSorting() throws {
+        for scenario in ["documents", "documentsEmpty", "documentsSingle"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["documents-screen"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["open-settings"].exists)
+            XCTAssertFalse(app.buttons["Settings"].exists)
+            XCTAssertTrue(app.buttons["documents-sort-order"].exists)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "\(scenario)-without-settings"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
     func testSummaryDestructiveActionsAdaptToDarkModeAndAccessibilityText() throws {
         let profiles: [(name: String, arguments: [String], environment: [String: String])] = [
             (

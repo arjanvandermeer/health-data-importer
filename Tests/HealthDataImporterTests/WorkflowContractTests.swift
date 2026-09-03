@@ -171,7 +171,7 @@ import Testing
     #expect(appSource.contains("Button(role: .cancel, action: cancel)"))
     #expect(appSource.contains("Text(\"Cancel Analysis\")"))
     #expect(appSource.contains("state.isProcessing || viewModel.state.isAwaitingAnalysis"))
-    #expect(appSource.components(separatedBy: "accessibilityIdentifier(\"open-settings\")").count == 2)
+    #expect(!appSource.contains("accessibilityIdentifier(\"open-settings\")"))
     for screen in ["upload-screen", "before-analysis-screen", "processing-screen", "import-review-screen", "documents-screen", "summary-screen"] {
         #expect(appSource.contains("accessibilityIdentifier(\"\(screen)\")"))
         #expect(uiTests.contains("\"\(screen)\""))
@@ -213,9 +213,9 @@ import Testing
     #expect(!appSource.contains("var shortTitle"))
     #expect(!appSource.contains("case .untokenized: \"Untokenized\""))
 
-    #expect(appSource.components(separatedBy: "Label(\"Settings\", systemImage: \"gearshape\")").count == 3)
+    #expect(appSource.components(separatedBy: "Label(\"Settings\", systemImage: \"gearshape\")").count == 2)
     #expect(appSource.contains("accessibilityIdentifier(\"home-settings\")"))
-    #expect(appSource.contains("accessibilityIdentifier(\"open-settings\")"))
+    #expect(!appSource.contains("accessibilityIdentifier(\"open-settings\")"))
     #expect(uiTests.contains("testSummaryDestructiveActionsStateTheirScope"))
     #expect(uiTests.contains("testSummaryDestructiveActionsAdaptToDarkModeAndAccessibilityText"))
     #expect(uiTests.contains("testDiagnosticTerminologyMatchesAcrossWorkflowScreens"))
@@ -268,6 +268,21 @@ import Testing
     let end = try #require(source.range(of: "case .processingDebug:", range: start.upperBound..<source.endIndex))
     let scenario = source[start.upperBound..<end.lowerBound]
     #expect(scenario.contains("hostedModelDisplayName: HostedImportModel.gemini.displayName"))
+}
+
+@Test func documentsScreenHasNoSettingsRouteButKeepsSorting() throws {
+    let source = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let start = try #require(source.range(of: "struct DocumentsScreen: View"))
+    let end = try #require(source.range(of: "struct SummaryScreen: View", range: start.upperBound..<source.endIndex))
+    let documents = source[start.upperBound..<end.lowerBound]
+    #expect(!documents.contains("openSettings"))
+    #expect(!documents.contains("gearshape"))
+    #expect(documents.contains("accessibilityIdentifier(\"documents-sort-order\")"))
+    #expect(source.contains("accessibilityIdentifier(\"home-settings\")"))
 }
 
 @Test func iosDeveloperSettingsInstallBundledSamplePDFsLocally() throws {
