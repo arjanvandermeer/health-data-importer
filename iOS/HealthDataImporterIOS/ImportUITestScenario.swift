@@ -117,6 +117,7 @@ struct ImportUITestScenarioView: View {
                     state: .reviewing(Self.sampleReview),
                     context: Self.applePreparation,
                     usesHostedModel: false,
+                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: Self.sampleReview.processingData,

@@ -129,7 +129,7 @@ import Testing
     #expect(appSource.contains("Analyze Document"))
     #expect(appSource.contains("PROCESSING DATA · DEBUG ENABLED"))
     #expect(appSource.contains("Apple Health compatibility check"))
-    #expect(appSource.contains("Remove All Health Data"))
+    #expect(appSource.contains("Remove Imported Health Data"))
     #expect(appSource.contains("OCR text"))
     #expect(appSource.contains("Model input"))
     #expect(appSource.contains("Model response"))
@@ -171,6 +171,46 @@ import Testing
     #expect(project.contains("com.apple.product-type.bundle.ui-testing"))
 }
 
+@Test func iosFigmaCopyDistinguishesOriginalFilesFromImportedHealthData() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let appSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let uiTests = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOSUITests/HealthDataImporterIOSUITests.swift"),
+        encoding: .utf8
+    )
+
+    #expect(appSource.contains("Remove Imported Health Data"))
+    #expect(appSource.contains("Remove original"))
+    #expect(appSource.contains("Removing the original file keeps imported health data."))
+    #expect(appSource.contains("Imported health data is kept."))
+    #expect(appSource.contains("Removes the archived original file, extracted data, and health samples added to Apple Health."))
+    #expect(!appSource.contains("Remove All Health Data"))
+    #expect(!appSource.contains("Remove document"))
+    #expect(!appSource.contains("Removing this document also removes access to the original file."))
+
+    let diagnosticHeading = "PROCESSING DATA · DEBUG ENABLED"
+    #expect(appSource.contains("static let diagnosticHeading = \"\(diagnosticHeading)\""))
+    #expect(appSource.components(separatedBy: "Text(ProcessingDataSheet.diagnosticHeading)").count == 4)
+    #expect(!appSource.contains("PROCESSING DATA · VISIBLE WHEN DEBUG IS ON"))
+    for label in ["OCR text", "Model input", "Model response", "Untokenized data"] {
+        #expect(appSource.contains("case .") && appSource.contains("\"\(label)\""))
+    }
+    #expect(!appSource.contains("var shortTitle"))
+    #expect(!appSource.contains("case .untokenized: \"Untokenized\""))
+
+    #expect(appSource.components(separatedBy: "Label(\"Settings\", systemImage: \"gearshape\")").count == 3)
+    #expect(appSource.contains("accessibilityIdentifier(\"home-settings\")"))
+    #expect(appSource.contains("accessibilityIdentifier(\"open-settings\")"))
+    #expect(uiTests.contains("testSummaryDestructiveActionsStateTheirScope"))
+    #expect(uiTests.contains("testSummaryDestructiveActionsAdaptToDarkModeAndAccessibilityText"))
+    #expect(uiTests.contains("testDiagnosticTerminologyMatchesAcrossWorkflowScreens"))
+}
+
 @Test func auditedContentActionFramesWrapLabelsBeforeButtonStyling() throws {
     let appSource = try String(
         contentsOf: workflowRepositoryRoot()
@@ -206,6 +246,18 @@ import Testing
             "\(identifier) must size its label before applying the button style so the visible control fills the content column."
         )
     }
+}
+
+@Test func completedProcessingScenarioSuppliesHostedModelMetadata() throws {
+    let source = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportUITestScenario.swift"),
+        encoding: .utf8
+    )
+    let start = try #require(source.range(of: "case .processingComplete:"))
+    let end = try #require(source.range(of: "case .processingDebug:", range: start.upperBound..<source.endIndex))
+    let scenario = source[start.upperBound..<end.lowerBound]
+    #expect(scenario.contains("hostedModelDisplayName: HostedImportModel.gemini.displayName"))
 }
 
 @Test func iosDeveloperSettingsInstallBundledSamplePDFsLocally() throws {
