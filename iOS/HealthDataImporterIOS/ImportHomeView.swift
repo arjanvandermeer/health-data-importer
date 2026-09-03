@@ -552,7 +552,7 @@ struct BeforeAnalysisScreen: View {
 
     private var debugPreviews: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("PROCESSING DATA · DEBUG ENABLED")
+            Text(ProcessingDataSheet.diagnosticHeading)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
@@ -572,7 +572,7 @@ struct BeforeAnalysisScreen: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(sheet.shortTitle).font(.subheadline.weight(.semibold))
+                    Text(sheet.buttonTitle).font(.subheadline.weight(.semibold))
                     Text(detail).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -746,7 +746,7 @@ struct ProcessingScreen: View {
 
     private var diagnosticActions: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("PROCESSING DATA · DEBUG ENABLED")
+            Text(ProcessingDataSheet.diagnosticHeading)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
@@ -756,7 +756,7 @@ struct ProcessingScreen: View {
                         presentedData = sheet
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(sheet.shortTitle).font(.caption.weight(.semibold))
+                            Text(sheet.buttonTitle).font(.caption.weight(.semibold))
                             Text(processingStatus(for: sheet)).font(.caption2).foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1080,7 +1080,7 @@ struct ImportReviewScreen: View {
 
     private var processingDataActions: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("PROCESSING DATA · VISIBLE WHEN DEBUG IS ON")
+            Text(ProcessingDataSheet.diagnosticHeading)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
 
@@ -1247,14 +1247,7 @@ private enum ProcessingDataSheet: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var shortTitle: String {
-        switch self {
-        case .originalOCR: "OCR text"
-        case .modelInput: "Model input"
-        case .modelResponse: "Model response"
-        case .untokenized: "Untokenized"
-        }
-    }
+    static let diagnosticHeading = "PROCESSING DATA · DEBUG ENABLED"
 
     var buttonTitle: String {
         return switch self {
@@ -1657,12 +1650,15 @@ struct SummaryScreen: View {
                 Button(role: .destructive) {
                     confirmation = .healthData
                 } label: {
-                    Text("Remove All Health Data")
+                    Text("Remove Imported Health Data")
                         .frame(maxWidth: .infinity, minHeight: 50)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
-                .accessibilityIdentifier("remove-all-health-data")
+                .accessibilityHint(
+                    "Removes the archived original file, extracted data, and health samples added to Apple Health."
+                )
+                .accessibilityIdentifier("remove-imported-health-data")
 
                 if let errorMessage {
                     StatusMessageView(
@@ -1697,9 +1693,13 @@ struct SummaryScreen: View {
             titleVisibility: .visible
         ) {
             if confirmation == .original {
-                Button("Remove Original Document", role: .destructive, action: removeOriginal)
+                Button("Remove original", role: .destructive, action: removeOriginal)
+                    .accessibilityHint("Removes the archived original file. Imported health data is kept.")
             } else if confirmation == .healthData {
-                Button("Remove All Health Data", role: .destructive, action: removeHealthData)
+                Button("Remove Imported Health Data", role: .destructive, action: removeHealthData)
+                    .accessibilityHint(
+                        "Removes the archived original file, extracted data, and health samples added to Apple Health."
+                    )
             }
             Button("Cancel", role: .cancel) { confirmation = nil }
         } message: {
@@ -1720,7 +1720,7 @@ struct SummaryScreen: View {
                     HStack(spacing: 20) { documentActionButtons }
                     VStack(alignment: .leading, spacing: 10) { documentActionButtons }
                 }
-                Text("Removing this document also removes access to the original file.")
+                Text("Removing the original file keeps imported health data.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -1747,11 +1747,13 @@ struct SummaryScreen: View {
         Button(role: .destructive) {
             confirmation = .original
         } label: {
-            Label("Remove document", systemImage: "trash")
+            Label("Remove original", systemImage: "trash")
         }
         .buttonStyle(.plain)
         .frame(minHeight: 44)
         .disabled(isPerformingDocumentAction)
+        .accessibilityHint("Removes the archived original file. Imported health data is kept.")
+        .accessibilityIdentifier("remove-original")
     }
 
     private var documentDetails: String {
@@ -1880,16 +1882,16 @@ private enum RemovalConfirmation: Hashable {
     var title: String {
         switch self {
         case .original: "Remove the original document?"
-        case .healthData: "Remove all imported health data?"
+        case .healthData: "Remove imported health data?"
         }
     }
 
     var message: String {
         switch self {
         case .original:
-            "The validated summary will remain, but the original file cannot be viewed again."
+            "This removes the archived original file. Imported health data is kept, and the validated summary remains available."
         case .healthData:
-            "This permanently removes the archived document, its extracted data, and the health samples this import added to Apple Health. The document stays available if any part cannot be removed."
+            "This permanently removes the archived original file, extracted data, and health samples this import added to Apple Health. The document stays available if any part cannot be removed."
         }
     }
 }

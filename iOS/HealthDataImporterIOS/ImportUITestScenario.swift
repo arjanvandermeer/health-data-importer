@@ -220,8 +220,24 @@ struct ImportUITestScenarioView: View {
             case .summary:
                 SummaryScreen(file: Self.sampleFile, recordChanged: {}, recordDeleted: {})
             }
+            }
+            .preferredColorScheme(forcedColorScheme)
+            .transformEnvironment(\.dynamicTypeSize) { size in
+                if let forcedDynamicTypeSize {
+                    size = forcedDynamicTypeSize
+                }
+            }
         }
-        }
+    }
+
+    private var forcedColorScheme: ColorScheme? {
+        ProcessInfo.processInfo.environment["UI_TEST_COLOR_SCHEME"] == "dark" ? .dark : nil
+    }
+
+    private var forcedDynamicTypeSize: DynamicTypeSize? {
+        ProcessInfo.processInfo.environment["UI_TEST_DYNAMIC_TYPE_SIZE"] == "accessibility5"
+            ? .accessibility5
+            : nil
     }
 
     private static let applePreparation = ImportPreparationContext(

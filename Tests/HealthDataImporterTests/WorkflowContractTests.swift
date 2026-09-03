@@ -129,7 +129,7 @@ import Testing
     #expect(appSource.contains("Analyze Document"))
     #expect(appSource.contains("PROCESSING DATA · DEBUG ENABLED"))
     #expect(appSource.contains("Apple Health compatibility check"))
-    #expect(appSource.contains("Remove All Health Data"))
+    #expect(appSource.contains("Remove Imported Health Data"))
     #expect(appSource.contains("OCR text"))
     #expect(appSource.contains("Model input"))
     #expect(appSource.contains("Model response"))
@@ -154,6 +154,44 @@ import Testing
     #expect(uiTests.contains("XCTAttachment(screenshot: app.screenshot())"))
     #expect(project.contains("HealthDataImporterIOSUITests.xctest"))
     #expect(project.contains("com.apple.product-type.bundle.ui-testing"))
+}
+
+@Test func iosFigmaCopyDistinguishesOriginalFilesFromImportedHealthData() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let appSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let uiTests = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOSUITests/HealthDataImporterIOSUITests.swift"),
+        encoding: .utf8
+    )
+
+    #expect(appSource.contains("Remove Imported Health Data"))
+    #expect(appSource.contains("Remove original"))
+    #expect(appSource.contains("Removing the original file keeps imported health data."))
+    #expect(appSource.contains("Imported health data is kept."))
+    #expect(appSource.contains("Removes the archived original file, extracted data, and health samples added to Apple Health."))
+    #expect(!appSource.contains("Remove All Health Data"))
+    #expect(!appSource.contains("Remove document"))
+    #expect(!appSource.contains("Removing this document also removes access to the original file."))
+
+    let diagnosticHeading = "PROCESSING DATA · DEBUG ENABLED"
+    #expect(appSource.contains("static let diagnosticHeading = \"\(diagnosticHeading)\""))
+    #expect(appSource.components(separatedBy: "Text(ProcessingDataSheet.diagnosticHeading)").count == 4)
+    #expect(!appSource.contains("PROCESSING DATA · VISIBLE WHEN DEBUG IS ON"))
+    for label in ["OCR text", "Model input", "Model response", "Untokenized data"] {
+        #expect(appSource.contains("case .") && appSource.contains("\"\(label)\""))
+    }
+    #expect(!appSource.contains("var shortTitle"))
+    #expect(!appSource.contains("case .untokenized: \"Untokenized\""))
+
+    #expect(appSource.contains("Label(\"Settings\", systemImage: \"gearshape\")"))
+    #expect(uiTests.contains("testSummaryDestructiveActionsStateTheirScope"))
+    #expect(uiTests.contains("testSummaryDestructiveActionsAdaptToDarkModeAndAccessibilityText"))
+    #expect(uiTests.contains("testDiagnosticTerminologyMatchesAcrossWorkflowScreens"))
 }
 
 @Test func iosDeveloperSettingsInstallBundledSamplePDFsLocally() throws {

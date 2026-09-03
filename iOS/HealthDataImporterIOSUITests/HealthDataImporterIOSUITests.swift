@@ -63,7 +63,112 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
         try assertVisualState("documents", rootIdentifier: "documents-screen")
         try assertVisualState("summary", rootIdentifier: "summary-screen") { app in
-            XCTAssertTrue(app.buttons["remove-all-health-data"].exists)
+            XCTAssertTrue(app.buttons["remove-imported-health-data"].exists)
+        }
+    }
+
+    func testSummaryDestructiveActionsStateTheirScope() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+        app.launch()
+
+        XCTAssertTrue(app.descendants(matching: .any)["summary-screen"].waitForExistence(timeout: 10))
+        let removeOriginal = app.buttons["remove-original"]
+        let removeImportedHealthData = app.buttons["remove-imported-health-data"]
+        XCTAssertEqual(removeOriginal.label, "Remove original")
+        XCTAssertEqual(removeImportedHealthData.label, "Remove Imported Health Data")
+        XCTAssertTrue(app.staticTexts["Removing the original file keeps imported health data."].exists)
+
+        removeOriginal.tap()
+        XCTAssertTrue(app.buttons["Remove original"].waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            app.staticTexts[
+                "This removes the archived original file. Imported health data is kept, and the validated summary remains available."
+            ].exists
+        )
+        app.terminate()
+
+        let healthDataApp = XCUIApplication()
+        healthDataApp.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+        healthDataApp.launch()
+        XCTAssertTrue(
+            healthDataApp.descendants(matching: .any)["summary-screen"].waitForExistence(timeout: 10)
+        )
+        let healthDataAction = healthDataApp.buttons["remove-imported-health-data"]
+        XCTAssertTrue(reveal(healthDataAction, in: healthDataApp))
+        healthDataAction.tap()
+        XCTAssertTrue(healthDataApp.buttons["Remove Imported Health Data"].waitForExistence(timeout: 3))
+        let removalMessage = "This permanently removes the archived original file, extracted data, and health samples this import added to Apple Health. The document stays available if any part cannot be removed."
+        XCTAssertTrue(
+            healthDataApp.staticTexts
+                .matching(NSPredicate(format: "label == %@", removalMessage))
+                .element
+                .exists
+        )
+    }
+
+    func testSummaryDestructiveActionsAdaptToDarkModeAndAccessibilityText() throws {
+        let profiles: [(name: String, arguments: [String], environment: [String: String])] = [
+            (
+                "dark",
+                ["-AppleInterfaceStyle", "Dark"],
+                ["UI_TEST_COLOR_SCHEME": "dark"]
+            ),
+            (
+                "accessibility-text",
+                [
+                    "-UIPreferredContentSizeCategoryName",
+                    "UICTContentSizeCategoryAccessibilityExtraExtraExtraLarge"
+                ],
+                ["UI_TEST_DYNAMIC_TYPE_SIZE": "accessibility5"]
+            )
+        ]
+
+        for profile in profiles {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+            app.launchEnvironment.merge(profile.environment) { _, new in new }
+            app.launchArguments += profile.arguments
+            app.launch()
+
+            let root = app.descendants(matching: .any)["summary-screen"]
+            XCTAssertTrue(root.waitForExistence(timeout: 10))
+            let overviewScreenshot = XCTAttachment(screenshot: app.screenshot())
+            overviewScreenshot.name = "summary-\(profile.name)-overview"
+            overviewScreenshot.lifetime = .keepAlways
+            add(overviewScreenshot)
+
+            let removeOriginal = app.buttons["remove-original"]
+            XCTAssertTrue(removeOriginal.exists)
+            XCTAssertEqual(removeOriginal.label, "Remove original")
+            let removeImportedHealthData = app.buttons["remove-imported-health-data"]
+            XCTAssertTrue(reveal(removeImportedHealthData, in: app))
+            XCTAssertEqual(removeImportedHealthData.label, "Remove Imported Health Data")
+            XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.width, root.frame.width - 40)
+
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "summary-\(profile.name)-destructive-action"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
+    func testDiagnosticTerminologyMatchesAcrossWorkflowScreens() throws {
+        for scenario in ["beforeAnalysisDebug", "processingDebug", "reviewDebug"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+            app.launch()
+
+            XCTAssertTrue(app.staticTexts["PROCESSING DATA · DEBUG ENABLED"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["OCR text"].exists)
+            XCTAssertTrue(app.staticTexts["Model input"].exists)
+            if scenario != "beforeAnalysisDebug" {
+                XCTAssertTrue(app.staticTexts["Model response"].exists)
+                XCTAssertTrue(app.staticTexts["Untokenized data"].exists)
+            }
+            app.terminate()
         }
     }
 
