@@ -119,6 +119,19 @@ does not bundle an OpenRouter API key. On-device extraction requires an Apple
 Intelligence-capable device with Apple Intelligence enabled and its model ready.
 The simulator can exercise the interface, but model extraction may be unavailable.
 
+The app target has a **Generate App Environment** build phase. Debug builds may
+load the ignored root `.env` or `AppEnv.local`; process-environment values take
+precedence. An Xcode Cloud archive must provide `OPENROUTER_ENDPOINT` and
+`OPENROUTER_PROXY_AUTH_TOKEN` as workflow environment variables. The endpoint
+must be the HTTPS Cloudflare Worker URL and the proxy token must contain at least
+32 characters. The archive fails when either value is missing or when the
+endpoint points directly at OpenRouter, preventing a release with a broken
+hosted-model option. The generated `AppEnv.local` resource contains only
+`LLM_PROVIDER`, `OPENROUTER_ENDPOINT`, `OPENROUTER_MODEL`, and
+`OPENROUTER_PROXY_AUTH_TOKEN`; it never copies `OPENROUTER_API_KEY`. The static
+proxy token remains extractable from a distributed app, as noted in the Worker
+security guidance below.
+
 The import flow is Upload, optional Before Analysis, Processing, optional Import
 Review, Documents, and Summary.
 Upload shows one of seven approved doctor portraits for the current app session,

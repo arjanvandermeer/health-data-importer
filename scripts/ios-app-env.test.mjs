@@ -17,9 +17,17 @@ function withTemporaryProject(run) {
   }
 }
 
-function generate(root) {
+function runGeneration(root, { environment = {}, requirement = "optional" } = {}) {
   const output = path.join(root, "Build", "HealthDataImporterIOS.app", "AppEnv.local");
-  const result = spawnSync("bash", [script, root, output], { encoding: "utf8" });
+  const result = spawnSync("bash", [script, root, output, requirement], {
+    encoding: "utf8",
+    env: { ...process.env, ...environment },
+  });
+  return { output, result };
+}
+
+function generate(root, options) {
+  const { output, result } = runGeneration(root, options);
   assert.equal(result.status, 0, result.stderr);
   return readFileSync(output, "utf8");
 }
@@ -58,6 +66,59 @@ test("iOS app env generation succeeds without local configuration", () => {
   });
 });
 
+test("Xcode Cloud environment overrides local app configuration without copying the OpenRouter key", () => {
+  withTemporaryProject(root => {
+    writeFileSync(path.join(root, ".env"), [
+      "OPENROUTER_ENDPOINT=https://local.example/v1/chat/completions",
+      "OPENROUTER_PROXY_AUTH_TOKEN=local-token",
+      "",
+    ].join("\n"));
+
+    assert.equal(generate(root, {
+      environment: {
+        LLM_PROVIDER: "openrouter",
+        OPENROUTER_ENDPOINT: "https://worker.example/v1/chat/completions",
+        OPENROUTER_MODEL: "google/gemini-2.5-flash-lite",
+        OPENROUTER_PROXY_AUTH_TOKEN: "x".repeat(64),
+        OPENROUTER_API_KEY: "must-never-enter-the-app-bundle",
+      },
+      requirement: "require-hosted",
+    }), [
+      "LLM_PROVIDER=openrouter",
+      "OPENROUTER_ENDPOINT=https://worker.example/v1/chat/completions",
+      "OPENROUTER_MODEL=google/gemini-2.5-flash-lite",
+      `OPENROUTER_PROXY_AUTH_TOKEN=${"x".repeat(64)}`,
+      "",
+    ].join("\n"));
+  });
+});
+
+test("release generation fails instead of shipping hosted mode without proxy configuration", () => {
+  withTemporaryProject(root => {
+    const { result } = runGeneration(root, { requirement: "require-hosted" });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /OPENROUTER_ENDPOINT/);
+    assert.match(result.stderr, /OPENROUTER_PROXY_AUTH_TOKEN/);
+  });
+});
+
+test("release generation rejects direct OpenRouter endpoints and short proxy tokens", () => {
+  withTemporaryProject(root => {
+    const { result } = runGeneration(root, {
+      environment: {
+        OPENROUTER_ENDPOINT: "https://openrouter.ai/api/v1/chat/completions",
+        OPENROUTER_PROXY_AUTH_TOKEN: "too-short",
+      },
+      requirement: "require-hosted",
+    });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Cloudflare Worker proxy/);
+    assert.match(result.stderr, /at least 32 characters/);
+  });
+});
+
 test("iOS app env generation does not require an undeclared sibling temporary output", () => {
   withTemporaryProject(root => {
     const tools = path.join(root, "tools");
@@ -67,7 +128,7 @@ test("iOS app env generation does not require an undeclared sibling temporary ou
     chmodSync(deniedMktemp, 0o755);
 
     const output = path.join(root, "Build", "HealthDataImporterIOS.app", "AppEnv.local");
-    const result = spawnSync("bash", [script, root, output], {
+    const result = spawnSync("bash", [script, root, output, "optional"], {
       encoding: "utf8",
       env: { ...process.env, PATH: `${tools}:${process.env.PATH}` },
     });

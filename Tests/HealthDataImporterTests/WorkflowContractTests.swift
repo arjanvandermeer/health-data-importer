@@ -59,6 +59,11 @@ import Testing
         contentsOf: repositoryRoot.appendingPathComponent("README.md"),
         encoding: .utf8
     )
+    let appEnvironmentScript = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("scripts/generate-ios-app-env.sh"),
+        encoding: .utf8
+    )
     #expect(project.contains("XCLocalSwiftPackageReference"))
     #expect(project.contains("XCSwiftPackageProductDependency"))
     #expect(project.contains("productName = HealthDataImporterCore"))
@@ -66,10 +71,15 @@ import Testing
     #expect(!project.contains("../Sources/HealthDataImporterCore"))
     #expect(appSource.contains("import HealthDataImporterCore"))
     #expect(packageManifest.contains(".process(\"Resources\")"))
-    #expect(!project.contains("Generate App Environment"))
-    #expect(!project.contains("AppEnv.local"))
+    #expect(project.contains("Generate App Environment"))
+    #expect(project.contains("generate-ios-app-env.sh"))
+    #expect(project.contains("AppEnv.local"))
+    #expect(project.contains("require-hosted"))
+    #expect(appEnvironmentScript.contains("OPENROUTER_PROXY_AUTH_TOKEN"))
+    #expect(appEnvironmentScript.contains("ENVIRON[key]"))
+    #expect(!appEnvironmentScript.contains("allowed[\"OPENROUTER_API_KEY\"]"))
     #expect(readme.contains("always uses Apple's `SystemLanguageModel.default` on device"))
-    #expect(!readme.contains("For local simulator runs, an app-target build phase"))
+    #expect(readme.contains("Xcode Cloud archive"))
 }
 
 @Test func iosImportWorkflowUsesCancellableAppSupportInsteadOfViewOwnedState() throws {
