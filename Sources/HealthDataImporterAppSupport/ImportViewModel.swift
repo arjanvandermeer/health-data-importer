@@ -656,6 +656,17 @@ public final class ImportViewModel {
         guard case .reviewing = state else {
             return
         }
+        discardPendingReview()
+    }
+
+    public func handleNavigationReturnedToHome() {
+        guard case .reviewing = state else {
+            return
+        }
+        discardPendingReview()
+    }
+
+    private func discardPendingReview() {
         recordTerminalOutcome(.cancelled)
         clearPendingReview()
         lastSelectedURL = nil

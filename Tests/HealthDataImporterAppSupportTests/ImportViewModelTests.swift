@@ -1126,6 +1126,49 @@ import HealthDataImporterCore
 }
 
 @MainActor
+@Test func abandoningReviewDiscardsPendingStateAndAllowsAFreshImport() async {
+    let processCalls = LockedCounter()
+    let archiveCalls = LockedCounter()
+    let importCalls = LockedCounter()
+    let dependencies = makeDependencies(
+        process: { _, _, _ in
+            processCalls.increment()
+            return makeValidatedImport()
+        },
+        archiveCalls: archiveCalls,
+        importReadyMetrics: { _ in
+            importCalls.increment()
+            return HealthKitImportReceipt(objects: [])
+        }
+    )
+    let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+
+    viewModel.handleNavigationReturnedToHome()
+    #expect(viewModel.state == .idle)
+
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/first.pdf"))
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.state.reviewResult?.documentTitle == "First")
+
+    viewModel.handleNavigationReturnedToHome()
+
+    #expect(viewModel.state == .cancelled)
+    #expect(viewModel.state.reviewResult == nil)
+    #expect(importCalls.value == 0)
+    #expect(archiveCalls.value == 0)
+
+    viewModel.beginSelection()
+    #expect(viewModel.state == .selecting)
+    viewModel.handleFileSelection(.success([URL(fileURLWithPath: "/tmp/second.pdf")]))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.reviewResult?.documentTitle == "Second")
+    #expect(processCalls.value == 2)
+    #expect(importCalls.value == 0)
+    #expect(archiveCalls.value == 0)
+}
+
+@MainActor
 @Test func failedReadyMetricImportPreservesReviewForSafeRetry() async {
     let archiveCalls = LockedCounter()
     let dependencies = makeDependencies(
