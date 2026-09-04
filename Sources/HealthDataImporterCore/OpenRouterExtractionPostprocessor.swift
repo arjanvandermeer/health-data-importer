@@ -13,6 +13,7 @@ enum OpenRouterExtractionPostprocessor {
         var observations = (root["observations"] as? [[String: Any]] ?? []).filter(hasConcreteValue)
         restoreSemanticTokenNames(in: &observations, documentText: document.text)
         separateUnitsFromValues(in: &observations)
+        restoreAdjacentUnitEvidence(in: &observations, documentText: document.text)
         applyCatalogMappings(in: &observations, catalog: catalog)
         if let bmiEvidence = bmiObservation(in: document.text, catalog: catalog) {
             if let index = observations.firstIndex(where: isBMIObservation) {
@@ -88,6 +89,32 @@ enum OpenRouterExtractionPostprocessor {
             }
 
             observations[index]["value"] = numericValue
+        }
+    }
+
+    private static func restoreAdjacentUnitEvidence(
+        in observations: inout [[String: Any]],
+        documentText: String
+    ) {
+        let source = documentText as NSString
+        let fullRange = NSRange(location: 0, length: source.length)
+        for index in observations.indices {
+            guard let quote = observations[index]["sourceText"] as? String,
+                  let value = observations[index]["value"] as? String,
+                  let unit = observations[index]["unit"] as? String,
+                  !quote.isEmpty, !value.isEmpty, !unit.isEmpty,
+                  quote.hasSuffix(value), !quote.contains(unit),
+                  !quote.contains("\n"), !unit.contains("\n") else { continue }
+            let escapedQuote = NSRegularExpression.escapedPattern(for: quote)
+            let escapedUnit = NSRegularExpression.escapedPattern(for: unit)
+            guard let quotePattern = try? NSRegularExpression(pattern: escapedQuote),
+                  quotePattern.numberOfMatches(in: documentText, range: fullRange) == 1,
+                  let pattern = try? NSRegularExpression(
+                    pattern: escapedQuote + "[ \\t]*" + escapedUnit + #"(?=$|[\s,;<>\)\]])"#
+                  ),
+                  let match = pattern.firstMatch(in: documentText, range: fullRange) else { continue }
+            // Extend only into an immediately adjacent, exact unit. Never infer or replace a value.
+            observations[index]["sourceText"] = source.substring(with: match.range)
         }
     }
 

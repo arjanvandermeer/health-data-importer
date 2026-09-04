@@ -35,6 +35,9 @@ enum PromptCatalog {
     - Use strings for all extracted source values, even if numeric.
     - Preserve dates exactly as shown in the source. Use ISO 8601 only when the source itself uses it.
     - Copy patient.dateOfBirth whenever the source labels a date of birth, even when it contains tokens. Never calculate or reformat it.
+    - Copy the explicitly named clinic, hospital, practice, or laboratory into organization.name. This is document metadata, not a measurement, and must not be omitted because it has no numeric value or date.
+    - Before returning, check patient, date of birth, clinician, and organization against the existing document text. Use null only when that field is absent or genuinely ambiguous, never merely because its value is tokenized.
+    - Do not infer identity or organization names from email addresses, URLs, or the file name.
     - Use 24-hour times: HH:mm or HH:mm:ss.
 
     Extraction scope:

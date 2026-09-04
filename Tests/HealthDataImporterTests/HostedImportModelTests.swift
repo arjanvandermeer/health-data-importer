@@ -55,6 +55,9 @@ func hostedRequestsUseSupportedParametersAndSameStrictSchema(_ model: HostedImpo
     #expect(dateOfBirth["$ref"] as? String == "#/$defs/nullableString")
     #expect(prompt.content.contains("Copy patient.dateOfBirth whenever the source labels a date of birth"))
     #expect(prompt.content.contains("Preserve dates exactly as shown in the source"))
+    #expect(prompt.content.contains("must not be omitted because it has no numeric value or date"))
+    #expect(prompt.content.contains("Use null only when that field is absent or genuinely ambiguous"))
+    #expect(prompt.content.contains("Do not infer identity or organization names from email addresses, URLs, or the file name"))
     for name in ["medications", "conditions", "allergies", "immunizations", "procedures", "appointments"] {
         let list = try #require(properties[name] as? [String: Any])
         let items = try #require(list["items"] as? [String: Any])

@@ -336,12 +336,18 @@ Reusable nullable definitions keep the same null/string types within Claude's
 schema-compilation limit. Date prompts explicitly preserve source spelling and
 tokens, leaving normalization to local code rather than asking the model to
 reformat dates.
+Metadata instructions explicitly retain named clinics and hospitals even without
+measurements. If a model cuts a source quote off immediately before its stated
+unit, local code may extend that quote using the exact adjacent unit in the
+source. It does not change values or units, cross lines, or repair ambiguous
+matches. Unknown units remain nullable; required corpus units and invented
+values or units still fail the regression checks.
 
 The iOS selection overrides `OPENROUTER_MODEL` and requires an authenticated HTTPS
 proxy. It never uses a direct OpenRouter API key. Deploy the Worker allowlist and
 confirm the production OpenRouter key allows each exact ID before releasing these
-choices. Provider-neutral consent copy is tracked separately in #146; production
-app proxy packaging and TestFlight verification are tracked in #147.
+choices. Provider-neutral consent and authenticated app proxy configuration are
+included; the upstream OpenRouter API key stays on the Worker.
 
 An optional paid test compares every catalog model against the same synthetic
 report corpus. It reports added/missed/changed observations, metadata/date drift,
@@ -353,6 +359,8 @@ LIVE_HOSTED_CATALOG_TESTS=1 swift test --filter liveHostedCatalogRegression
 ```
 
 Configure the endpoint and credentials through the local environment as usual.
+For local diagnosis of this synthetic-only suite, set
+`LIVE_HOSTED_CATALOG_DIAGNOSTICS=1` to print model inputs and extracted responses.
 Do not use personal health records for this regression test or disable production
 guardrails to make it pass.
 

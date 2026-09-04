@@ -83,6 +83,44 @@ import Testing
     #expect(report.providers.first?.added == ["Height | 178 cm"])
 }
 
+@Test func providerParityAllowsUnknownUnitsButStillBlocksMissingRequiredAndInventedEvidence() throws {
+    let suite = try ProviderParitySuite.load()
+    let document = try #require(suite.documents.first { $0.id == "normal-report" })
+    let imported = try DocumentReader.importDocument(from: document.sourceURL)
+    let recording = try #require(document.recordings.first { $0.provider == "openrouter" })
+    let data = Data(recording.rawResponse.utf8)
+    let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let original = try #require(root["observations"] as? [[String: Any]])
+    let quote = "Sleep 7 hours average; occasional late bedtime"
+    #expect(imported.text.contains(quote))
+    for variant in ["unknown", "missingRequired", "inventedValue", "inventedUnit"] {
+        var modified = root
+        var observations = original
+        var extra: [String: Any] = [
+            "name": "Sleep", "value": "7 hours average", "unit": NSNull(),
+            "sourceText": quote, "appleHealthCategory": "other", "date": "2026-07-05"
+        ]
+        switch variant {
+        case "missingRequired": observations[0]["unit"] = NSNull()
+        case "inventedValue": extra["value"] = "99 hours"
+        case "inventedUnit": extra["unit"] = "kg"
+        default: break
+        }
+        observations.append(extra)
+        modified["observations"] = observations
+        let report = try ProviderParityHarness.evaluate(
+            document: document, documentText: imported.text,
+            recordings: [.init(provider: recording.provider, model: recording.model,
+                rawResponse: String(decoding: try JSONSerialization.data(withJSONObject: modified), as: UTF8.self))]
+        )
+        if variant == "unknown" {
+            #expect(report.blockingFindings.isEmpty)
+        } else {
+            #expect(!report.blockingFindings.isEmpty, "Must reject \(variant)")
+        }
+    }
+}
+
 @Test(.enabled(if: liveProviderParityEnabled, Comment(rawValue: liveProviderParityDisabledReason)))
 func liveModelProviderParityRegression() async throws {
     let suite = try ProviderParitySuite.load()
@@ -163,7 +201,13 @@ func liveHostedCatalogRegression() async throws {
             let started = ContinuousClock.now
             do {
                 let imported = try DocumentReader.importDocument(from: document.sourceURL)
-                let response = try await LLMClient().extractAppleHealthData(from: imported, configuration: configuration)
+                _ = try PromptInjectionValidator.validate(document: imported)
+                let result = try await LLMClient().extractValidatedAppleHealthDataResult(from: imported, configuration: configuration)
+                let response = result.content
+                if ProcessInfo.processInfo.environment["LIVE_HOSTED_CATALOG_DIAGNOSTICS"] == "1" {
+                    print("SYNTHETIC INPUT \(modelID)/\(document.id)\n\(result.processingData.modelInput)")
+                    print("SYNTHETIC RESPONSE \(modelID)/\(document.id)\n\(response)")
+                }
                 let report = try ProviderParityHarness.evaluate(
                     document: document, documentText: imported.text,
                     recordings: [ProviderParityRecording(provider: modelID, model: modelID, rawResponse: response)]
