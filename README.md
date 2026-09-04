@@ -460,6 +460,15 @@ Explicitly selected providers fail when unavailable rather than becoming a
 successful skip. The legacy `LIVE_OPENROUTER_REGRESSION_TESTS=1` switch still
 runs the full OpenRouter sample expectations.
 
+Live regression request failures use fixed diagnostic categories such as
+`incomplete_json`, `output_token_limit`, `provider_authentication_failed`,
+`proxy_authentication_failed`, and `network_timeout`. HTTP failures retain only
+a valid numeric status. Failure diagnostics omit response previews, provider
+bodies, parser context, arbitrary error descriptions, URLs, and underlying
+errors. A categorized failure still fails the test; it is not retried or ignored.
+The parity report itself includes source values from the governed synthetic
+corpus, so these live tests must not be repurposed for personal documents.
+
 ## Identity validation
 
 The tool checks whether the extracted patient appears to match the active user before any future HealthKit write step.

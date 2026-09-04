@@ -118,7 +118,7 @@ func liveModelProviderParityRegression() async throws {
                         )
                     )
                 } catch {
-                    let failure = "run \(run), \(document.id), \(provider.rawValue): \(error.localizedDescription)"
+                    let failure = "run \(run), \(document.id), \(provider.rawValue): \(LiveModelFailureDiagnostic(error).message)"
                     providerFailures.append(failure)
                     print("FAILED: \(failure)")
                 }
