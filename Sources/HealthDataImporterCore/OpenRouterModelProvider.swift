@@ -97,6 +97,12 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
         }
 
         guard (200..<300).contains(httpResponse.statusCode) else {
+            if httpResponse.statusCode == 401 {
+                if configuration.endpoint.host?.lowercased() == "openrouter.ai" {
+                    throw LLMClientError.modelProviderAuthenticationFailed
+                }
+                throw LLMClientError.proxyAuthenticationFailed
+            }
             if let failure = try? JSONDecoder().decode(OpenRouterFailure.self, from: data) {
                 throw LLMClientError.requestFailed(httpResponse.statusCode, failure.error.message)
             }

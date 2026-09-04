@@ -7,6 +7,8 @@ enum LLMClientError: LocalizedError {
     case invalidResponse
     case outputIncomplete(String)
     case outputTruncated
+    case modelProviderAuthenticationFailed
+    case proxyAuthenticationFailed
     case requestFailed(Int, String)
 
     var errorDescription: String? {
@@ -23,6 +25,10 @@ enum LLMClientError: LocalizedError {
             return "The model provider returned an incomplete JSON object before the response ended, so there is no valid Apple Health extraction to print to stdout. Try again, use a model with a larger output limit, or reduce the input document size. Model output preview: \(preview)"
         case .outputTruncated:
             return "The model provider stopped generation because the response hit the token limit. Try a smaller input document or a model with a larger output limit."
+        case .modelProviderAuthenticationFailed:
+            return "The hosted model service rejected its credentials. The app configuration must be updated before hosted extraction can be used."
+        case .proxyAuthenticationFailed:
+            return "The secure model proxy rejected this app build. Update to a build with the current hosted-model configuration."
         case .requestFailed(let statusCode, let message):
             return "Model provider request failed with HTTP \(statusCode): \(message)"
         }

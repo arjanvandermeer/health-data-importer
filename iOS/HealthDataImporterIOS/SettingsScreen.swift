@@ -51,7 +51,9 @@ struct SettingsScreen: View {
 
             if settings.modelSelection == .hosted {
                 Section {
-                    HostedModelDisclosure()
+                    HostedModelDisclosure(
+                        selectedModelDisplayName: settings.hostedModel.displayName
+                    )
                 }
             }
 
@@ -178,7 +180,11 @@ struct SettingsScreen: View {
             case .hostedModel:
                 Alert(
                     title: Text("Use Hosted Model?"),
-                    message: Text("Tokenized document data will be sent to Gemini through the configured OpenRouter service. Names and numeric values are tokenized, but tokenization does not guarantee anonymity."),
+                    message: Text(
+                        HostedModelPrivacyCopy(
+                            selectedModelDisplayName: settings.hostedModel.displayName
+                        ).confirmationMessage
+                    ),
                     primaryButton: .default(Text("Use Hosted Model")) {
                         settings.modelSelection = .hosted
                     },
@@ -322,9 +328,15 @@ struct SettingsScreen: View {
 }
 
 struct HostedModelDisclosure: View {
+    let selectedModelDisplayName: String
+
     var body: some View {
         Label {
-            Text("Tokenized document data is sent to Gemini through OpenRouter. Tokenization reduces exposure but does not guarantee anonymity.")
+            Text(
+                HostedModelPrivacyCopy(
+                    selectedModelDisplayName: selectedModelDisplayName
+                ).disclosureMessage
+            )
         } icon: {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)

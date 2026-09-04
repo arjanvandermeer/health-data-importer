@@ -7,6 +7,24 @@ public enum ImportModelSelection: String, CaseIterable, Hashable, Sendable {
     case hosted
 }
 
+public struct HostedModelPrivacyCopy: Equatable, Sendable {
+    public let selectedModelDisplayName: String
+
+    public init(selectedModelDisplayName: String) {
+        self.selectedModelDisplayName = selectedModelDisplayName
+    }
+
+    public var confirmationMessage: String {
+        "A remote language model will process the tokenized document data. "
+            + "Names and numeric values are tokenized, but tokenization does not guarantee anonymity."
+    }
+
+    public var disclosureMessage: String {
+        "Tokenized document data is sent to a remote language model. "
+            + "Tokenization is limited and does not guarantee anonymity."
+    }
+}
+
 public struct ImportSettingsSnapshot: Equatable, Sendable {
     public var modelSelection: ImportModelSelection
     public var hostedModel: HostedImportModel

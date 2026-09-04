@@ -7,6 +7,29 @@ import Testing
     #expect(HostedImportModel.allCases.map(\.displayName) == ["Gemini 2.5 Flash-Lite", "Claude Sonnet 5", "GPT-5.4"])
 }
 
+@Test func hostedModelPrivacyCopyIsProviderNeutralAcrossModelSelections() {
+    let selections = ["Gemini 2.5 Flash Lite", "GPT-4o mini"]
+
+    for selection in selections {
+        let copy = HostedModelPrivacyCopy(
+            selectedModelDisplayName: selection
+        )
+        let confirmation = copy.confirmationMessage
+        let disclosure = copy.disclosureMessage
+
+        #expect(copy.selectedModelDisplayName == selection)
+        #expect(confirmation.contains("A remote language model will process the tokenized document data."))
+        #expect(confirmation.localizedCaseInsensitiveContains("tokenization does not guarantee anonymity"))
+        #expect(disclosure.contains("Tokenized document data is sent to a remote language model."))
+        #expect(disclosure.localizedCaseInsensitiveContains("tokenization is limited"))
+        #expect(disclosure.localizedCaseInsensitiveContains("does not guarantee anonymity"))
+        #expect(!confirmation.localizedCaseInsensitiveContains(selection))
+        #expect(!disclosure.localizedCaseInsensitiveContains(selection))
+        #expect(!confirmation.localizedCaseInsensitiveContains("OpenRouter"))
+        #expect(!disclosure.localizedCaseInsensitiveContains("OpenRouter"))
+    }
+}
+
 @MainActor
 @Test func importSettingsUsePrivacyPreservingProductDefaults() {
     let suiteName = "ImportSettingsTests.defaults.\(UUID().uuidString)"

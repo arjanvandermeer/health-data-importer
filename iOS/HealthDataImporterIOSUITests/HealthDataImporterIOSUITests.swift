@@ -46,6 +46,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     func testPrincipalVisualStates() throws {
         try assertVisualState("upload", rootIdentifier: "upload-screen") { app in
             XCTAssertFalse(app.buttons["cancel-upload"].exists)
+            XCTAssertTrue(app.buttons["home-settings"].exists)
             XCTAssertTrue(app.buttons["upload-health-document"].exists)
             XCTAssertTrue(app.buttons["view-uploaded-documents"].exists)
         }
@@ -63,8 +64,146 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
         try assertVisualState("documents", rootIdentifier: "documents-screen")
         try assertVisualState("summary", rootIdentifier: "summary-screen") { app in
-            XCTAssertTrue(app.buttons["remove-all-health-data"].exists)
+            XCTAssertTrue(app.buttons["remove-imported-health-data"].exists)
         }
+    }
+
+    func testSummaryDestructiveActionsStateTheirScope() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+        app.launch()
+
+        XCTAssertTrue(app.descendants(matching: .any)["summary-screen"].waitForExistence(timeout: 10))
+        let removeOriginal = app.buttons["remove-original"]
+        let removeImportedHealthData = app.buttons["remove-imported-health-data"]
+        XCTAssertEqual(removeOriginal.label, "Remove original")
+        XCTAssertEqual(removeImportedHealthData.label, "Remove Imported Health Data")
+        XCTAssertTrue(app.staticTexts["Removing the original file keeps imported health data."].exists)
+
+        removeOriginal.tap()
+        XCTAssertTrue(app.buttons["Remove original"].waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            app.staticTexts[
+                "This removes the archived original file. Imported health data is kept, and the validated summary remains available."
+            ].exists
+        )
+        app.terminate()
+
+        let healthDataApp = XCUIApplication()
+        healthDataApp.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+        healthDataApp.launch()
+        XCTAssertTrue(
+            healthDataApp.descendants(matching: .any)["summary-screen"].waitForExistence(timeout: 10)
+        )
+        let healthDataAction = healthDataApp.buttons["remove-imported-health-data"]
+        XCTAssertTrue(reveal(healthDataAction, in: healthDataApp))
+        healthDataAction.tap()
+        XCTAssertTrue(healthDataApp.buttons["Remove Imported Health Data"].waitForExistence(timeout: 3))
+        let removalMessage = "This permanently removes the archived original file, extracted data, and health samples this import added to Apple Health. The document stays available if any part cannot be removed."
+        XCTAssertTrue(
+            healthDataApp.staticTexts
+                .matching(NSPredicate(format: "label == %@", removalMessage))
+                .element
+                .exists
+        )
+    }
+
+    func testDocumentsHasNoSettingsActionAndKeepsSorting() throws {
+        for scenario in ["documents", "documentsEmpty", "documentsSingle"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["documents-screen"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["open-settings"].exists)
+            XCTAssertFalse(app.buttons["Settings"].exists)
+            XCTAssertTrue(app.buttons["documents-sort-order"].exists)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "\(scenario)-without-settings"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
+    func testSummaryDestructiveActionsAdaptToDarkModeAndAccessibilityText() throws {
+        let profiles: [(name: String, arguments: [String], environment: [String: String])] = [
+            (
+                "dark",
+                ["-AppleInterfaceStyle", "Dark"],
+                ["UI_TEST_COLOR_SCHEME": "dark"]
+            ),
+            (
+                "accessibility-text",
+                [
+                    "-UIPreferredContentSizeCategoryName",
+                    "UICTContentSizeCategoryAccessibilityExtraExtraExtraLarge"
+                ],
+                ["UI_TEST_DYNAMIC_TYPE_SIZE": "accessibility5"]
+            )
+        ]
+
+        for profile in profiles {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+            app.launchEnvironment.merge(profile.environment) { _, new in new }
+            app.launchArguments += profile.arguments
+            app.launch()
+
+            let root = app.descendants(matching: .any)["summary-screen"]
+            XCTAssertTrue(root.waitForExistence(timeout: 10))
+            let overviewScreenshot = XCTAttachment(screenshot: app.screenshot())
+            overviewScreenshot.name = "summary-\(profile.name)-overview"
+            overviewScreenshot.lifetime = .keepAlways
+            add(overviewScreenshot)
+
+            let removeOriginal = app.buttons["remove-original"]
+            XCTAssertTrue(removeOriginal.exists)
+            XCTAssertEqual(removeOriginal.label, "Remove original")
+            let removeImportedHealthData = app.buttons["remove-imported-health-data"]
+            XCTAssertTrue(reveal(removeImportedHealthData, in: app))
+            XCTAssertEqual(removeImportedHealthData.label, "Remove Imported Health Data")
+            XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.width, root.frame.width - 40)
+
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "summary-\(profile.name)-destructive-action"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
+    func testDiagnosticTerminologyMatchesAcrossWorkflowScreens() throws {
+        for scenario in ["beforeAnalysisDebug", "processingDebug", "reviewDebug"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+            app.launch()
+
+            XCTAssertTrue(app.staticTexts["PROCESSING DATA · DEBUG ENABLED"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["OCR text"].exists)
+            XCTAssertTrue(app.staticTexts["Model input"].exists)
+            if scenario != "beforeAnalysisDebug" {
+                XCTAssertTrue(app.staticTexts["Model response"].exists)
+                XCTAssertTrue(app.staticTexts["Untokenized data"].exists)
+            }
+            app.terminate()
+        }
+    }
+
+    func testHomeSettingsActionOpensSettings() throws {
+        let app = XCUIApplication()
+        app.launchArguments += [
+            "-health-data-importer.settings.v1.requireFaceID", "NO"
+        ]
+        app.launch()
+
+        XCTAssertTrue(app.descendants(matching: .any)["upload-screen"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["home-settings"].isHittable)
+        app.buttons["home-settings"].tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 5),
+            app.debugDescription
+        )
     }
 
     func testBeforeAnalysisProviderDisclosureAndDebugControls() throws {
@@ -90,6 +229,67 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertFalse(app.buttons["processing-live-data-modelResponse"].isEnabled)
             XCTAssertFalse(app.buttons["processing-live-data-untokenized"].isEnabled)
             XCTAssertTrue(app.buttons["cancel-analysis"].exists)
+        }
+    }
+
+    func testAuditedContentActionsFillTheirResponsiveColumns() throws {
+        try assertFullWidthActions(
+            scenario: "upload",
+            rootIdentifier: "upload-screen",
+            buttonIdentifiers: ["upload-health-document", "view-uploaded-documents"],
+            horizontalInset: 20
+        )
+        try assertFullWidthActions(
+            scenario: "beforeAnalysis",
+            rootIdentifier: "before-analysis-screen",
+            buttonIdentifiers: ["analyze-document", "cancel-before-analysis"],
+            horizontalInset: 16
+        )
+        try assertFullWidthActions(
+            scenario: "processing",
+            rootIdentifier: "processing-screen",
+            buttonIdentifiers: ["cancel-analysis"],
+            horizontalInset: 16
+        )
+        try assertFullWidthActions(
+            scenario: "processingComplete",
+            rootIdentifier: "processing-screen",
+            buttonIdentifiers: ["continue-to-import-review"],
+            horizontalInset: 16
+        )
+        try assertFullWidthActions(
+            scenario: "review",
+            rootIdentifier: "import-review-screen",
+            buttonIdentifiers: ["accept-ready-metrics", "reject-import"],
+            horizontalInset: 16
+        )
+    }
+
+    func testFullWidthActionsSurviveDarkModeAndAccessibilityText() throws {
+        for profile in [
+            (
+                name: "dark",
+                arguments: ["-AppleInterfaceStyle", "Dark"],
+                environment: ["UI_TEST_COLOR_SCHEME": "dark"]
+            ),
+            (
+                name: "accessibility-text",
+                arguments: [
+                    "-UIPreferredContentSizeCategoryName",
+                    "UICTContentSizeCategoryAccessibilityExtraExtraExtraLarge"
+                ],
+                environment: ["UI_TEST_DYNAMIC_TYPE_SIZE": "accessibility5"]
+            )
+        ] {
+            try assertFullWidthActions(
+                scenario: "beforeAnalysis",
+                rootIdentifier: "before-analysis-screen",
+                buttonIdentifiers: ["analyze-document", "cancel-before-analysis"],
+                horizontalInset: 16,
+                launchArguments: profile.arguments,
+                launchEnvironment: profile.environment,
+                screenshotName: "full-width-actions-\(profile.name)"
+            )
         }
     }
 
@@ -220,9 +420,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
         app.buttons["model-hosted"].tap()
 
-        XCTAssertTrue(app.alerts["Use Hosted Model?"].waitForExistence(timeout: 3))
-        app.alerts["Use Hosted Model?"].buttons["Use Hosted Model"].tap()
+        let alert = app.alerts["Use Hosted Model?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        let confirmationMessage = "A remote language model will process the tokenized document data. Names and numeric values are tokenized, but tokenization does not guarantee anonymity."
+        XCTAssertTrue(
+            alert.staticTexts
+                .matching(NSPredicate(format: "label == %@", confirmationMessage))
+                .firstMatch
+                .exists
+        )
+        alert.buttons["Use Hosted Model"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["hosted-model-disclosure"].waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            app.staticTexts[
+                "Tokenized document data is sent to a remote language model. Tokenization is limited and does not guarantee anonymity."
+            ].exists
+        )
     }
 
     func testDisablingReviewRequiresAutomaticImportConfirmation() throws {
@@ -241,8 +454,21 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     }
 
     func testHostedModelShowsProcessingDisclosure() throws {
-        try assertVisualState("processingHosted", rootIdentifier: "processing-screen") { app in
-            XCTAssertTrue(app.descendants(matching: .any)["hosted-model-disclosure"].exists)
+        for (scenario, modelName) in [
+            ("processingHosted", "Gemini"),
+            ("processingHostedAlternative", "GPT-4o mini")
+        ] {
+            try assertVisualState(scenario, rootIdentifier: "processing-screen") { app in
+                let modelMetadata = app.descendants(matching: .any)["processing-model-metadata"]
+                XCTAssertTrue(modelMetadata.exists)
+                XCTAssertTrue(modelMetadata.label.contains(modelName))
+                XCTAssertTrue(app.descendants(matching: .any)["hosted-model-disclosure"].exists)
+                XCTAssertTrue(
+                    app.staticTexts[
+                        "Tokenized document data is sent to a remote language model. Tokenization is limited and does not guarantee anonymity."
+                    ].exists
+                )
+            }
         }
     }
 
@@ -265,6 +491,13 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(
                 app.descendants(matching: .any)["processing-data-sheet-\(sheet)"].waitForExistence(timeout: 5)
             )
+            let copy = app.buttons["copy-processing-data-\(sheet)"]
+            XCTAssertTrue(copy.waitForExistence(timeout: 2))
+            XCTAssertTrue(copy.isEnabled)
+            XCTAssertEqual(copy.label, "Copy")
+            copy.tap()
+            XCTAssertEqual(copy.label, "Copied")
+            XCTAssertEqual(copy.value as? String, "Copied")
 
             let screenshot = XCTAttachment(screenshot: app.screenshot())
             screenshot.name = "processing-data-\(sheet)"
@@ -550,6 +783,50 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "\(scenario)-screen"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.terminate()
+    }
+
+    private func assertFullWidthActions(
+        scenario: String,
+        rootIdentifier: String,
+        buttonIdentifiers: [String],
+        horizontalInset: CGFloat,
+        launchArguments: [String] = [],
+        launchEnvironment: [String: String] = [:],
+        screenshotName: String? = nil
+    ) throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+        app.launchEnvironment.merge(launchEnvironment) { _, new in new }
+        app.launchArguments += launchArguments
+        app.launch()
+
+        let root = app.descendants(matching: .any)[rootIdentifier]
+        XCTAssertTrue(root.waitForExistence(timeout: 10), app.debugDescription)
+        let expectedFrame = root.frame.insetBy(dx: horizontalInset, dy: 0)
+
+        for identifier in buttonIdentifiers {
+            let button = app.buttons[identifier]
+            XCTAssertTrue(reveal(button, in: app), "\(identifier) is not visible or hittable.")
+            XCTAssertEqual(
+                button.frame.width,
+                expectedFrame.width,
+                accuracy: 2,
+                "\(identifier) must fill the responsive content column."
+            )
+            XCTAssertEqual(
+                button.frame.midX,
+                expectedFrame.midX,
+                accuracy: 1,
+                "\(identifier) must align with the content column on both edges."
+            )
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        }
+
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = screenshotName ?? "full-width-actions-\(scenario)"
         screenshot.lifetime = .keepAlways
         add(screenshot)
         app.terminate()

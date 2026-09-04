@@ -119,6 +119,35 @@ does not bundle an OpenRouter API key. On-device extraction requires an Apple
 Intelligence-capable device with Apple Intelligence enabled and its model ready.
 The simulator can exercise the interface, but model extraction may be unavailable.
 
+The app target has a **Generate App Environment** build phase. Debug builds may
+load the ignored root `.env` or `AppEnv.local`; process-environment values take
+precedence. An Xcode Cloud archive must provide `OPENROUTER_ENDPOINT` and
+`OPENROUTER_PROXY_AUTH_TOKEN` as workflow environment variables. The endpoint
+must be the HTTPS Cloudflare Worker URL and the proxy token must contain at least
+32 characters. The archive fails when either value is missing or when the
+endpoint points directly at OpenRouter, preventing a release with a broken
+hosted-model option. The generated `AppEnv.local` resource contains only
+`LLM_PROVIDER`, `OPENROUTER_ENDPOINT`, `OPENROUTER_MODEL`, and
+`OPENROUTER_PROXY_AUTH_TOKEN`; it never copies `OPENROUTER_API_KEY`. The static
+proxy token remains extractable from a distributed app, as noted in the Worker
+security guidance below.
+
+After deploying the Worker, run the opt-in production smoke check with Node.js
+22 or later and the local ignored proxy configuration:
+
+```bash
+node --env-file=.env scripts/openrouter-proxy-smoke.mjs
+```
+
+This checks that an unauthenticated request returns HTTP 401, then sends only
+the fixed synthetic text `Reply with exactly OK.` to Gemini 2.5 Flash-Lite through
+the configured Worker. It never reads a document or sends an OpenRouter API key,
+does not follow redirects, and prints only status codes and a pass/fail result.
+The authenticated call incurs a small model charge. The script deliberately
+accepts only HTTPS `workers.dev` chat endpoints and times out requests after
+60 seconds. Run it manually after deployment, not on every commit. A successful
+backend check does not replace verifying the new TestFlight app build.
+
 The import flow is Upload, optional Before Analysis, Processing, optional Import
 Review, Documents, and Summary.
 Upload shows one of seven approved doctor portraits for the current app session,
@@ -152,12 +181,16 @@ When **Require import review** is enabled, successful extraction pauses at Impor
 Review before any Apple Health write or document archive. Every extracted metric appears exactly once as Ready
 to import, Rejected with its validator reason, or Not supported by Apple Health.
 Accept submits only the ready observations through the Apple Health import
-capability; navigation and archival occur only after that capability reports
-success. Reject discards the pending review without calling the capability or
-archiving. The iOS writer requests access only for the represented HealthKit
-types, then writes each accepted quantity or blood-pressure correlation using
-its validated canonical value, unit, and effective date. Rejected and
-unsupported observations never reach the HealthKit adapter.
+capability. When Apple Health explicitly denies write access before any samples
+are written, the app archives the validated document with an empty HealthKit
+receipt, exits Import Review, and shows one dismissible reminder that no metrics
+were added to Apple Health. Other authorization, write, partial-write, and
+archive failures keep the review available for safe retry. Reject discards the
+pending review without calling the capability or archiving. The iOS writer
+requests access only for the represented HealthKit types, then writes each
+accepted quantity or blood-pressure correlation using its validated canonical
+value, unit, and effective date. Rejected and unsupported observations never
+reach the HealthKit adapter.
 
 Every sample receives a deterministic HealthKit external UUID. Before saving,
 the app queries that UUID among samples created by this app, so repeated Accept
@@ -227,8 +260,9 @@ variable to the previous build's commit; the note then covers the exclusive
 range from that commit through `CI_COMMIT`. Failed archives, non-archive actions,
 and manual Organizer uploads do not generate these notes.
 
-After a successful accepted Apple Health write, the validated extraction and
-original file are archived and the app opens Documents. Each row uses the imported document's
+After a successful accepted Apple Health write, or after an explicit write-access
+denial with no HealthKit samples saved, the validated extraction and original
+file are archived and the app opens Documents. Each row uses the imported document's
 title, report date, and clinician metadata. Summary displays only observations
 that have a deterministic Apple Health key and passed validation; rejected and
 unsupported values are never presented as importable health data. Removing the
@@ -350,7 +384,7 @@ Compression is selection, not summarization: retained source spans remain exact.
 Sample PDF inputs live in `Samples/`. The iOS target includes that directory as
 a folder resource rather than listing individual files. Add or remove a PDF in
 `Samples/` and the next app build picks it up without a Swift or Xcode project
-edit. In the app, open **Documents → Settings → Developer Options** and choose
+edit. In the app, open **Home → Settings → Developer Options** and choose
 **Install Sample Files**. The app copies every bundled PDF byte-for-byte to the
 on-device **Health Importer Samples** folder, replaces the folder safely when
 run again, applies complete file protection, and excludes the copies from
