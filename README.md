@@ -331,7 +331,9 @@ The Worker injects `OPENROUTER_API_KEY` server-side and forwards authenticated O
 
 ## Supported inputs
 
-The importer reads PDF, HTML, DOC, DOCX, RTF, ODT, XLSX, and PPTX. PDFs are supported when the PDF has selectable text; scanned PDFs need OCR before import.
+The importer reads PDF, HTML, DOC, DOCX, RTF, ODT, and PPTX. PDFs are supported when the PDF has selectable text; scanned PDFs need OCR before import.
+
+XLSX import is not supported yet. It will remain disabled until measurements from multiple dates can be associated with their source evidence reliably. Previously archived spreadsheets can still be retrieved or deleted. The existing spreadsheet parser and its tests are retained for future re-enablement, but it is not registered for imports.
 
 The app sends at most 90,000 extracted characters to the model. Larger documents are processed by a deterministic, local evidence-aware compressor rather than by taking the first 90,000 characters. It prioritizes patient and clinician details, clinical dates, section headings, tables, observation-bearing lines, and their page markers across the whole document. Retained text is wrapped in structured `EVIDENCE_SECTION` records with stable section, page, and source-span labels; the in-memory metadata records the original length, exact retained and omitted source spans, retained and fully omitted pages, and the compression reason. The model is told not to infer omitted content.
 

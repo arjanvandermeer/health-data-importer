@@ -50,7 +50,6 @@ struct DocumentExtractionRegistry: Sendable {
         PDFDocumentExtractor(),
         HTMLDocumentExtractor(),
         DOCXDocumentExtractor(),
-        XLSXDocumentExtractor(),
         PPTXDocumentExtractor(),
         LegacyOfficeDocumentExtractor()
     ])
@@ -86,6 +85,9 @@ struct DocumentExtractionRegistry: Sendable {
 }
 
 public enum DocumentImportCapabilities {
+    public static let spreadsheetUnavailableMessage =
+        "Spreadsheet import is not supported yet. Multiple measurement dates must be supported before XLSX imports are enabled."
+
     public static var iOSFileExtensions: Set<String> {
         DocumentExtractionRegistry.standard.supportedExtensions(on: .iOS)
     }

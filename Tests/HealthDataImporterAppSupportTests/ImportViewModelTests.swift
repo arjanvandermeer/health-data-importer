@@ -4,6 +4,35 @@ import Testing
 import HealthDataImporterCore
 
 @MainActor
+@Test(arguments: [false, true])
+func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
+    let processes = LockedCounter()
+    let archives = LockedCounter()
+    let writes = LockedCounter()
+    let viewModel = ImportViewModel(
+        configuration: appSupportTestConfiguration,
+        dependencies: makeDependencies(
+            process: { _, _, _ in processes.increment(); return makeValidatedImport() },
+            archiveCalls: archives,
+            importReadyMetrics: { _ in writes.increment(); return HealthKitImportReceipt(objects: []) }
+        )
+    )
+    let url = URL(fileURLWithPath: "/tmp/report.XLSX")
+    if external {
+        viewModel.handleExternalDocument(url)
+    } else {
+        viewModel.beginSelection()
+        viewModel.handleFileSelection(.success([url]))
+    }
+    await viewModel.waitForCurrentImport()
+    #expect(viewModel.state.failure?.title == "Unsupported document")
+    #expect(viewModel.state.failure?.message.contains("Spreadsheet import is not supported yet") == true)
+    #expect(processes.value == 0)
+    #expect(archives.value == 0)
+    #expect(writes.value == 0)
+}
+
+@MainActor
 @Test func viewModelPausesForReviewThenImportsOnlyReadyMetricsAndArchives() async {
     let processCalls = LockedCounter()
     let archiveCalls = LockedCounter()

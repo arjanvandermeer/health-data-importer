@@ -3,13 +3,14 @@ import Testing
 @testable import HealthDataImporterCore
 
 struct ImportedFileStoreTests {
-    @Test func storesListsRetrievesAndDeletesOriginalWithMetadata() throws {
+    @Test(arguments: ["pdf", "xlsx"])
+    func storesListsRetrievesAndDeletesOriginalWithMetadata(fileExtension: String) throws {
         let temporaryRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: temporaryRoot) }
         try FileManager.default.createDirectory(at: temporaryRoot, withIntermediateDirectories: true)
 
-        let input = temporaryRoot.appendingPathComponent("source-report.pdf")
+        let input = temporaryRoot.appendingPathComponent("source-report.\(fileExtension)")
         let contents = Data("original bytes".utf8)
         try contents.write(to: input)
         let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
@@ -19,14 +20,14 @@ struct ImportedFileStoreTests {
         let stored = try store.store(fileAt: input, documentDate: "2024-03-18", uploadedAt: uploadDate)
         #expect(try store.list() == [stored])
         #expect(try store.scan().issues.isEmpty)
-        #expect(stored.fileName == "source-report.pdf")
+        #expect(stored.fileName == "source-report.\(fileExtension)")
         #expect(stored.documentDate == "2024-03-18")
         #expect(stored.uploadedAt == uploadDate)
         #expect(stored.contentLength == Int64(contents.count))
         #expect(stored.contentSHA256?.count == 64)
         #expect(try Data(contentsOf: store.fileURL(for: stored.id)) == contents)
 
-        let output = temporaryRoot.appendingPathComponent("retrieved.pdf")
+        let output = temporaryRoot.appendingPathComponent("retrieved.\(fileExtension)")
         #expect(try store.retrieve(id: stored.id, to: output) == output)
         #expect(try Data(contentsOf: output) == contents)
 

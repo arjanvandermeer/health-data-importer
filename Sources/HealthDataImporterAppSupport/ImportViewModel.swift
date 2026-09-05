@@ -521,7 +521,9 @@ public final class ImportViewModel {
             state = .failed(
                 ImportWorkflowFailure(
                     title: "Unsupported document",
-                    message: "\(fileType) files cannot be extracted on iOS. Select a PDF or HTML document."
+                    message: fileType == "XLSX"
+                        ? DocumentImportCapabilities.spreadsheetUnavailableMessage
+                        : "\(fileType) files cannot be extracted on iOS. Select a PDF or HTML document."
                 )
             )
             return

@@ -3,7 +3,7 @@ import PDFKit
 
 struct ImportedDocument: Sendable {
     private static let safeModelFileExtensions: Set<String> = [
-        "doc", "docx", "htm", "html", "odt", "pdf", "pptx", "rtf", "rtfd", "xlsx"
+        "doc", "docx", "htm", "html", "odt", "pdf", "pptx", "rtf", "rtfd"
     ]
 
     let url: URL
@@ -125,6 +125,9 @@ enum ImportError: LocalizedError {
         case .unreadableOfficeDocument(let fileName):
             return "\(fileName) could not be converted to text."
         case .unsupportedDocumentType(let fileName):
+            if URL(fileURLWithPath: fileName).pathExtension.lowercased() == "xlsx" {
+                return DocumentImportCapabilities.spreadsheetUnavailableMessage
+            }
             return "\(fileName) is not a supported PDF, HTML, or Office document."
         case .unsupportedEncoding(let fileName):
             return "\(fileName) is not a supported text encoding."
