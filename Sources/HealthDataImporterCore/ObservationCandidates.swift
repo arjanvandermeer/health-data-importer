@@ -77,7 +77,7 @@ enum ObservationCandidateExtractor {
             drafts.append(contentsOf: parsed)
         }
 
-        let uniqueDrafts = unique(drafts)
+        let uniqueDrafts = drafts
         guard uniqueDrafts.count <= maximumCandidateCount else {
             throw ObservationCandidateError.tooManyCandidates(maximumCandidateCount)
         }
@@ -275,21 +275,6 @@ enum ObservationCandidateExtractor {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func unique(_ drafts: [Draft]) -> [Draft] {
-        var seen = Set<String>()
-        return drafts.filter { draft in
-            let key = [draft.deterministicName, draft.value, draft.unit ?? ""]
-                .map(normalize)
-                .joined(separator: "|")
-            return seen.insert(key).inserted
-        }
-    }
-
-    private static func normalize(_ value: String) -> String {
-        value.lowercased()
-            .replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
-    }
-
     private static func candidateID(for index: Int) -> String {
         var value = index
         var suffix = Array(repeating: Character("A"), count: 4)
@@ -402,10 +387,7 @@ enum ObservationReconciler {
     ) -> [ObservationCandidate] {
         var seen = Set<String>()
         return candidates.filter { candidate in
-            let key = [candidate.deterministicName, candidate.value, candidate.unit ?? ""]
-                .map { $0.lowercased().replacingOccurrences(of: " ", with: "") }
-                .joined(separator: "|")
-            return seen.insert(key).inserted
+            return seen.insert(candidate.id).inserted
         }
     }
 

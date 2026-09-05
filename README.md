@@ -8,7 +8,7 @@ A standalone Swift command-line app for importing a local PDF, HTML, or Office d
 swift run health-data-importer path/to/document.pdf
 ```
 
-The tool infers the document's primary report, visit, specimen, or measurement date, prints JSON for that date only, and stores the successfully imported original in iCloud Drive. Stdout contains only the extraction JSON; archive notices and errors are written to stderr, so redirecting stdout produces a valid JSON file.
+The tool associates each measurement with its source date, prints validated JSON, and stores the successfully imported original in iCloud Drive. Measurements from different dates remain separate, including repeated values. A report date may be used when no more specific measurement or specimen date is available; birth dates, invalid dates, and ambiguous dates cannot make a measurement ready for import. Stdout contains only the extraction JSON; archive notices and errors are written to stderr, so redirecting stdout produces a valid JSON file.
 
 Control output and archiving explicitly when needed:
 
@@ -82,7 +82,7 @@ For Apple Foundation Models:
 LLM_PROVIDER=apple-foundation
 ```
 
-This keeps document extraction, prompt-injection validation, tokenization, detokenization, date rewriting, identity checks, and HealthKit validation local. The provider only replaces the model-generation step. Before calling the Apple model, Swift deterministically extracts ordered, source-backed observation candidates and classifies known metrics through the bundled HealthKit catalog and digit-bearing term registry. One FoundationModels guided-generation request extracts document metadata and may classify only unresolved candidate IDs; malformed, duplicate, missing, or invented classifications cannot remove or alter locally extracted values, units, or source text. On iOS 26.4 and later, the provider measures the instructions, guided-generation schema, complete user prompt, response allowance, and safety margin against the model's context size, then evidence-compresses the document until the whole request fits. Earlier iOS 26 releases use a conservative whole-request allowance. Compression is never silent: source metadata is marked as truncated, the result UI shows a warning, and the unmodified source remains available to local validation and archival. If even the minimum evidence cannot fit, the import returns an actionable smaller-document/OpenRouter error. The result includes non-PII provider diagnostics with the model-call, candidate, model-classified, and deterministic-fallback counts before it reaches the shared validator. If Apple Foundation Models are unavailable, the app fails with a clear provider-unavailable error instead of falling back silently.
+This keeps document extraction, prompt-injection validation, tokenization, detokenization, source-date association, identity checks, and HealthKit validation local. The provider only replaces the model-generation step. Before calling the Apple model, Swift deterministically extracts ordered, source-backed observation candidates and classifies known metrics through the bundled HealthKit catalog and digit-bearing term registry. One FoundationModels guided-generation request extracts document metadata and may classify only unresolved candidate IDs; malformed, duplicate, missing, or invented classifications cannot remove or alter locally extracted values, units, or source text. On iOS 26.4 and later, the provider measures the instructions, guided-generation schema, complete user prompt, response allowance, and safety margin against the model's context size, then evidence-compresses the document until the whole request fits. Earlier iOS 26 releases use a conservative whole-request allowance. Compression is never silent: source metadata is marked as truncated, the result UI shows a warning, and the unmodified source remains available to local validation and archival. If even the minimum evidence cannot fit, the import returns an actionable smaller-document/OpenRouter error. The result includes non-PII provider diagnostics with the model-call, candidate, model-classified, and deterministic-fallback counts before it reaches the shared validator. If Apple Foundation Models are unavailable, the app fails with a clear provider-unavailable error instead of falling back silently.
 
 ### Prompt Overrides
 
@@ -386,7 +386,7 @@ The extraction prompt asks for:
 - Encounter metadata: visit/report/specimen date, encounter type, and reason.
 - Apple Health categories: vitals, body measurements, activity, workouts, sleep, mindfulness, labs, nutrition, symptoms, and clinical context.
 
-When a document contains several dates, the model chooses the primary clinical date from the document itself and includes ambiguity in `warnings`.
+Swift binds each measurement to a date in its original source row or preceding date heading. A specimen or measurement date takes precedence over a report date. Every accepted measurement records the original date text and source offsets. Missing, invalid, competing, or ambiguous dates prevent that measurement from being imported; the model cannot supply a replacement. Repeated source occurrences remain separate and retain stable identities for retries. The document summary date remains metadata and never overwrites individual measurement dates.
 
 ## Validation
 

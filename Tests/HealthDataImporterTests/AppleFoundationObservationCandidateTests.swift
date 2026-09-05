@@ -108,7 +108,7 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
     #expect(try #require(candidates[safe: 5]).deterministicName == "TOKEN_HEMOGLOBIN_A_ONE_C")
 }
 
-@Test func appleFoundationCandidateExtractionDeduplicatesWithoutReordering() throws {
+@Test func candidateExtractionPreservesRepeatedSourceOccurrences() throws {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return
     }
@@ -117,8 +117,10 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
         from: "Height TOKEN_AAAA cm\nHeight TOKEN_AAAA cm\nWeight TOKEN_AAAB kg"
     )
 
-    #expect(candidates.map(\.rawLabel) == ["Height", "Weight"])
-    #expect(candidates.map(\.id) == ["CANDIDATE_AAAA", "CANDIDATE_AAAB"])
+    #expect(candidates.map(\.rawLabel) == ["Height", "Height", "Weight"])
+    #expect(candidates.map(\.id) == ["CANDIDATE_AAAA", "CANDIDATE_AAAB", "CANDIDATE_AAAC"])
+    let reconciled = ObservationReconciler.reconcile(candidates: candidates + [candidates[0]], classifications: [])
+    #expect(reconciled.observations.count == 3)
 }
 
 @Test func appleFoundationCandidateExtractionClassifiesActivityAndNutritionMetrics() throws {

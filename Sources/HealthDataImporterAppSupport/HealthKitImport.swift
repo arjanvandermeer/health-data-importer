@@ -151,7 +151,7 @@ struct HealthKitImportPlanner: Sendable {
               let originalValue = observation.value,
               let originalUnit = observation.unit,
               let sourceText = observation.sourceText,
-              let dateText = observation.date ?? documentDate,
+              let dateText = observation.date,
               let date = Self.parseDate(dateText) else {
             throw HealthKitMetricImportError.invalidReview([
                 "\(observation.name) is missing validated value, unit, date, mapping, or source evidence"
@@ -202,7 +202,7 @@ struct HealthKitImportPlanner: Sendable {
         let idMaterial = [
             "health-import-v1",
             sourceDocumentReference,
-            String(observation.index),
+            observation.sourceOccurrenceID ?? String(observation.index),
             healthKitKey,
             observation.canonicalValue ?? originalValue,
             canonicalUnit,

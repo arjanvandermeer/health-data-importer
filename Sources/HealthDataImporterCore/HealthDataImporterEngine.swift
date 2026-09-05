@@ -200,7 +200,7 @@ struct HealthDataImportPipeline {
         progress: @escaping ImportProgressHandler = { _ in }
     ) async throws -> ProcessedImport {
         let extraction = try await extractModelResult(preparedImport.document, configuration, progress)
-        let result = extraction.response
+        let result = try SourceDatePolicy.apply(to: extraction.response, source: preparedImport.document.securityScanText)
         try Task.checkCancellation()
         await progress(.validatingResults)
         try Task.checkCancellation()

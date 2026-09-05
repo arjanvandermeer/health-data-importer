@@ -29,6 +29,9 @@ struct ModelResponseNormalizer: Sendable {
         ExtractionResponsePostprocessor.normalizeMetadata(
             &root, documentText: tokenizer.detokenize(document.text)
         )
-        return ParsedHealthKitResponse(root: try root.mapValues(JSONValue.init(any:)))
+        return try SourceDatePolicy.apply(
+            to: ParsedHealthKitResponse(root: root.mapValues(JSONValue.init(any:))),
+            source: document.securityScanText
+        )
     }
 }

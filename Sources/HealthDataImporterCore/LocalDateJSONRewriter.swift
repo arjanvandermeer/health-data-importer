@@ -20,14 +20,6 @@ enum LocalDateJSONRewriter {
 
         root["sourceSummary"] = sourceSummary
 
-        if let observations = root["observations"] as? [[String: Any]] {
-            root["observations"] = observations.map { observation in
-                var updated = observation
-                updated["date"] = locallyInferredDate.date
-                return updated
-            }
-        }
-
         if dateConflict(previousDate, locallyInferredDate.date) || basisConflict(previousBasis, locallyInferredDate.basis) {
             var warnings = root["warnings"] as? [String] ?? []
             warnings.append("Document date was set locally from \(locallyInferredDate.basis) because the model date was missing or disagreed with locally extracted document text.")

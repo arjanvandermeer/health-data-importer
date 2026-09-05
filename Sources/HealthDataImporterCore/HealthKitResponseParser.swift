@@ -7,6 +7,7 @@ enum JSONRepairPolicy {
 
 struct ParsedHealthKitResponse: Equatable, Sendable {
     let root: [String: JSONValue]
+    var sourceDatesApplied = false
 
     var extraction: JSONValue { .object(root) }
     func serialized() throws -> String {

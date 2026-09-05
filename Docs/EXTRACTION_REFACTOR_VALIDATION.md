@@ -1,8 +1,7 @@
 # Shared extraction validation — September 2026
 
 This records work on the integration branch for #165–#169. It is not a release
-approval. XLSX remains disabled (#166). Multi-date association, completeness
-handling and client authentication remain outstanding at this checkpoint.
+approval. XLSX remains disabled (#166). Completeness handling and client authentication remain outstanding at this checkpoint.
 
 ## Deterministic checks
 
@@ -60,8 +59,7 @@ also retained separately by the production pipeline. The final comparison after 
 
 - The quality gate does not run signed-device or iOS UI tests. No signed-device
   authentication validation or production deployment has been performed.
-- Per-observation dates and repeated source occurrences must still replace the
-  global date rewrite and date-blind deduplication (#167).
+- Per-observation dates and repeated source occurrences now use source offsets (#167). Missing/ambiguous dates are rejected; unusual layouts with several competing dates on one measurement line remain conservatively rejected.
 - Completeness warnings and immutable preparation remain part of #169.
 - Retired Apple-only repair/encoding helpers have been removed. Their duplicate
   unit/source checks now run through shared production regressions. Fabricated
@@ -72,3 +70,37 @@ also retained separately by the production pipeline. The final comparison after 
   test now checks FoundationModels' actual generated-content representation
   instead of the retired handwritten encoder. No governed fixtures were changed.
 - No merge or issue closure is justified by this checkpoint alone.
+
+## Source-date checkpoint (#167)
+
+The production regression first reproduced the global-date overwrite, date-blind
+occurrence collapse, unknown-date inheritance, and birth-date fallback. The fix
+associates each source occurrence with its row or preceding date heading, records
+the original date text and offsets, and disables document-date fallback for new
+validated measurements. The HealthKit planner also rejects absent observation
+dates. Repeated values remain distinct, and source occurrence identity survives
+saved-result parsing and determines retry identity.
+
+The intentionally changed tests now require repeated candidate rows to survive,
+individual dates to remain unchanged by summary-date rewriting, and missing-date
+HealthKit writes to fail. No governed corpus fixture was modified. Production
+regressions cover 13 scenarios across both provider configurations, including
+competing dates, invalid dates, same-day repeated values, and identical values
+with known and unknown dates. Additional tests cover forged model dates/evidence,
+duplicate source claims, serialization, composite value spelling and named dates.
+
+Twelve synthetic live calls passed: two runs of both existing corpus documents
+with both providers (eight calls, 68.235 seconds) plus two runs of a new three-row
+multi-date document with both providers (four calls, 24.786 seconds; tests ran
+concurrently). The new document retained two identical values on distinct dates
+and left an explicitly unknown date unset. These tests do not establish support
+for arbitrary tabular layouts or enable XLSX. The final source-order correction
+is covered by an offline production regression; it does not use model dates to
+choose between identical occurrences.
+
+The final full `./scripts/quality-gate.sh` passed after the source-order fix,
+including the iOS simulator build. Whole-branch coverage checked against
+`origin/main`: lines 93.78%, functions 90.15%, regions 88.30%, changed lines
+96.44% (298/309). Live tests remain opt-in in the offline gate and were run
+separately as recorded above. Signed-device, UI interaction, and production
+deployment checks have not been performed at this checkpoint.

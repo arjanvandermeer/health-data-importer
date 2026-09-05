@@ -42,7 +42,7 @@ struct HealthKitValidator {
             observationValidator.validate(
                 index: index,
                 observation: observation.jsonObject,
-                fallbackDate: response.fallbackDate
+                fallbackDate: response.sourceDatesApplied ? nil : response.fallbackDate
             )
         }
 

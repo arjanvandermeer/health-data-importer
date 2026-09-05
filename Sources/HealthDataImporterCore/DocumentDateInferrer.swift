@@ -5,7 +5,32 @@ struct InferredDocumentDate: Equatable {
     let basis: String
 }
 
+struct SourceDateMatch: Sendable {
+    let text: String
+    let date: String?
+    let offset: Int
+    let length: Int
+}
+
 enum DocumentDateInferrer {
+    static func dateMatches(in text: String) -> [SourceDateMatch] {
+        let regex = try! NSRegularExpression(pattern: datePattern)
+        let value = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: value.length)).map { match in
+            let raw = value.substring(with: match.range)
+            return SourceDateMatch(text: raw, date: normalizeDate(raw), offset: match.range.location, length: match.range.length)
+        }
+    }
+
+    static func dateLabel(in text: String) -> (basis: String, priority: Int)? {
+        for (index, candidate) in candidates.enumerated() {
+            let pattern = #"(?i)\b(?:"# + candidate.pattern + #")\b[^\n\r]{0,40}$"#
+            if text.range(of: pattern, options: .regularExpression) != nil {
+                return (candidate.basis, index)
+            }
+        }
+        return nil
+    }
     private static let monthNumbers: [String: Int] = [
         "jan": 1, "january": 1,
         "feb": 2, "february": 2,
@@ -174,6 +199,6 @@ enum DocumentDateInferrer {
         ("reportDate", #"report\s+date|reported\s+on|issued\s+on|date\s+of\s+report"#),
         ("encounterDate", #"encounter\s+date|consultation\s+date"#),
         ("visitDate", #"visit\s+date|appointment\s+date"#),
-        ("documentDate", #"document\s+date|created\s+on|generated\s+on|date"#)
+        ("documentDate", #"document\s+date|created\s+on|generated\s+on|date(?!\s+of\s+birth)"#)
     ]
 }
