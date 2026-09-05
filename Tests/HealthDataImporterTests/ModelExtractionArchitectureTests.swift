@@ -2,6 +2,52 @@ import Foundation
 import Testing
 @testable import HealthDataImporterCore
 
+@Test func preparedOpenRouterRequestKeepsPreviewAndPromptSnapshotUntilExecution() async throws {
+    let promptFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: promptFile) }
+    try "Original custom instructions".write(to: promptFile, atomically: true, encoding: .utf8)
+    let transport = CapturingPreparedTransport()
+    let pipeline = ExtractionPipeline(providerFactory: ModelProviderFactory(
+        providerOverride: OpenRouterModelProvider(transport: transport)
+    ))
+    let config = LLMConfiguration(apiKey: "test", model: "test/model", apiKeySource: "test", promptOverridePath: promptFile.path)
+    let resolvedPrompt = try PromptResolver.resolve(for: config).content
+    let prepared = try await pipeline.prepare(
+        document: testModelDocument(text: "Report date 2026-07-05\nWeight 78 kg"), configuration: config
+    )
+    #expect(await transport.requests.isEmpty)
+    try "Changed instructions".write(to: promptFile, atomically: true, encoding: .utf8)
+    let result = try await prepared.execute(progress: { _ in })
+    let requests = await transport.requests
+    let request = try #require(requests.first)
+    let data = try #require(request.httpBody)
+    let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let messages = try #require(body["messages"] as? [[String: String]])
+    #expect(messages[0]["content"] == resolvedPrompt)
+    #expect(messages[1]["content"] == prepared.modelInput)
+    #expect(result.processingData.modelInput == prepared.modelInput)
+    #expect(!prepared.modelInput.contains("78"))
+    #expect(result.content.contains("78"))
+    #expect(requests.count == 1)
+}
+
+@Test func frozenDetokenizerSurvivesSubsequentTokenizerUse() throws {
+    let tokenizer = try DocumentTokenizer()
+    let tokenized = try tokenizer.tokenize("Weight 78 kg")
+    let frozen = tokenizer.detokenizer
+    _ = try tokenizer.tokenize("Weight 91 kg")
+    #expect(frozen.detokenize(tokenized) == "Weight 78 kg")
+}
+
+private actor CapturingPreparedTransport: OpenRouterTransport {
+    private(set) var requests: [URLRequest] = []
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        requests.append(request)
+        let body = #"{"choices":[{"message":{"content":"{\"observationClassifications\":[]}"}}]}"#
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 @Test func extractionPipelineOwnsTokenizationAndDoesNotExposeOriginalFileName() async throws {
     let capture = PipelineProviderCapture()
     let provider = PipelineEchoProvider(capture: capture)
@@ -112,7 +158,6 @@ import Testing
     )
 
     #expect(result == content)
-    #expect(provider.responseNormalization == .openRouter)
 }
 
 @Test func openRouterProviderSurfacesTransportFailureAndTokenLimit() async throws {
@@ -252,40 +297,15 @@ import Testing
     }
 }
 
-@Test func responseNormalizerAppliesOpenRouterPolicyOutsideTransportProvider() throws {
+@Test func responseNormalizerRejectsValuelessObservations() throws {
     let document = testModelDocument(text: "Activity note")
-    let tokenizer = try DocumentTokenizer()
-    let tokenized = try tokenizer.tokenizeDocument(
-        fileName: document.fileName,
-        text: document.text
-    )
-    let tokenizedDocument = document.replacing(
-        fileName: tokenized.tokenizedFileName,
-        text: tokenized.tokenizedText
-    )
-    let content = #"{"observations":[{"name":"Activity","value":null}]}"#
-    let normalizer = ModelResponseNormalizer()
-
-    let standard = try normalizer.normalize(
-        content,
-        from: StaticModelProvider(content: content),
-        document: tokenizedDocument,
-        tokenizer: tokenizer,
+    let normalized = try ModelResponseNormalizer().normalize(
+        #"{"observations":[{"name":"Activity","value":null}]}"#,
+        document: document,
+        tokenizer: DocumentTokenizer(),
         locallyInferredDate: nil
     )
-    let openRouter = try normalizer.normalize(
-        content,
-        from: OpenRouterModelProvider(transport: StubOpenRouterTransport(
-            data: Data(),
-            response: testHTTPResponse(statusCode: 200)
-        )),
-        document: tokenizedDocument,
-        tokenizer: tokenizer,
-        locallyInferredDate: nil
-    )
-
-    #expect(try observationCount(in: standard) == 1)
-    #expect(try observationCount(in: openRouter) == 0)
+    #expect(try observationCount(in: normalized) == 0)
 }
 
 @Test func responseNormalizerRejectsIncompleteJSONWithBoundedPreview() throws {
@@ -296,7 +316,6 @@ import Testing
     do {
         _ = try ModelResponseNormalizer().normalize(
             partial,
-            from: StaticModelProvider(content: partial),
             document: document,
             tokenizer: tokenizer,
             locallyInferredDate: nil
@@ -308,10 +327,12 @@ import Testing
     }
 }
 
-@Test func promptEvidenceExtractorStopsBeforeOversizedLines() {
+@Test func sharedPromptPreservesLongSourceLinesWithoutAnExtraTruncatedCopy() {
     let oversizedLine = "Measurement TOKEN_AAAA " + String(repeating: "x", count: 8_100)
 
-    #expect(OpenRouterMeasurementEvidenceExtractor.evidenceBlock(for: oversizedLine).isEmpty)
+    let prompt = Prompt.userMessage(for: testModelDocument(text: oversizedLine))
+    #expect(prompt.components(separatedBy: oversizedLine).count == 2)
+    #expect(!prompt.contains("SOURCE MEASUREMENT LINES"))
 }
 
 @Test func llmClientErrorsKeepActionableDescriptions() {

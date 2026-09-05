@@ -85,44 +85,26 @@ struct AppleFoundationRequestBudgetTests {
 #endif
     }
 
-    @Test func measuredBudgetCompressesOversizedEvidenceUntilTheCompleteRequestFits() async throws {
+    @Test func measuredBudgetRejectsOversizedEvidenceWithoutDroppingSections() async throws {
         guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
-        let clinicalEvidence = """
-        Page 1
-        Patient name Alex Sample
-        Report date 5 July 2026
-        Height 178 cm
-        Page 2
-        Weight 72.5 kg
-        """
-        let source = clinicalEvidence
-            + String(repeating: "\nAdministrative narrative without clinical evidence.", count: 500)
-        let document = requestBudgetDocument(text: source)
-        let contextSize = 4_096
-        let fixedTokens = 1_400
-
-        let prepared = try await AppleFoundationRequestBudget.prepareMeasured(
-            document: document,
-            contextSize: contextSize,
-            fixedTokens: fixedTokens,
-            promptTokenCount: { $0.count }
-        )
-
-        #expect(prepared.measuredInputTokens.orZero <= contextSize)
-        #expect(prepared.document.wasTruncated)
-        #expect(prepared.document.compressionMetadata.wasCompressed)
-        #expect(prepared.document.text.contains("Height 178 cm"))
-        #expect(prepared.document.text.contains("Weight 72.5 kg"))
-        #expect(prepared.document.securityScanText == source)
+        let source = "Report date 5 July 2026\nHeight 178 cm\n"
+            + String(repeating: "Administrative narrative. ", count: 500)
+            + "\nWeight 72.5 kg"
+        await #expect(throws: AppleFoundationRequestBudgetError.self) {
+            try await AppleFoundationRequestBudget.prepareMeasured(
+                document: requestBudgetDocument(text: source), contextSize: 4_096,
+                fixedTokens: 1_400, promptTokenCount: { $0.count }
+            )
+        }
     }
 
     @Test func measuredBudgetAcceptsARequestExactlyAtTheContextBoundary() async throws {
         guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
         let document = requestBudgetDocument(text: "Height 178 cm")
-        let candidates = try AppleFoundationObservationCandidateExtractor.extract(
+        let candidates = try ObservationCandidateExtractor.extract(
             from: document.text
         )
-        let userPrompt = AppleFoundationPromptBuilder.userPrompt(
+        let userPrompt = ExtractionPromptBuilder.userPrompt(
             for: document,
             candidates: candidates
         )
@@ -173,19 +155,27 @@ struct AppleFoundationRequestBudgetTests {
         }
     }
 
-    @Test func fallbackBudgetUsesTheEstimatedCompletePromptAndHidesTheEstimateFromDiagnostics() async throws {
+    @Test func fallbackBudgetRejectsOversizedEvidenceWithoutDroppingSections() async throws {
         guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
-        let source = "Height 178 cm\n"
-            + String(repeating: "Administrative narrative. ", count: 300)
+        let source = "Height 178 cm\n" + String(repeating: "Administrative narrative. ", count: 300)
+        await #expect(throws: AppleFoundationRequestBudgetError.self) {
+            try await AppleFoundationRequestBudget.prepareFallback(
+                document: requestBudgetDocument(text: source), instructions: "Extract source-backed health metadata."
+            )
+        }
+    }
 
-        let prepared = try await AppleFoundationRequestBudget.prepareFallback(
-            document: requestBudgetDocument(text: source),
-            instructions: "Extract source-backed health metadata."
-        )
-
+    @Test func fallbackBudgetAccountsForTheWholeUnchangedRequest() async throws {
+        guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
+        let document = requestBudgetDocument(text: "Height 178 cm")
+        let prepared = try await AppleFoundationRequestBudget.prepareFallback(document: document, instructions: "Extract.")
+        #expect(prepared.document.text == document.text)
         #expect(prepared.measuredInputTokens == nil)
-        #expect(prepared.document.wasTruncated)
-        #expect(prepared.document.text.contains("Height 178 cm"))
+        let total = AppleFoundationRequestBudget.fallbackTokenEstimate(prepared.userPrompt)
+            + AppleFoundationInputBudget.fallbackFixedRequestTokenAllowance
+            + AppleFoundationInputBudget.reservedResponseTokens
+            + AppleFoundationInputBudget.safetyMarginTokens
+        #expect(total <= AppleFoundationInputBudget.contextSize)
     }
 
     @Test func budgetErrorsDescribeBothFixedAndDocumentOverflow() {

@@ -7,6 +7,59 @@ import Testing
 #if canImport(CloudKit)
 import CloudKit
 
+@MainActor
+@Test(arguments: [true, false])
+func archiveReacquiresSourceAccessAfterPreparationEnds(requireReview: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = root.appendingPathComponent("synthetic.pdf")
+    let data = Data("synthetic document".utf8)
+    try data.write(to: source)
+    let database = RecordingCloudKitDocumentDatabase()
+    let probe = SecurityScopeProbe()
+    let store = CloudKitImportedDocumentStore(
+        database: database, stagingRootURL: root.appendingPathComponent("staging"),
+        startSecurityScopedAccess: { probe.start($0) },
+        stopSecurityScopedAccess: { probe.stop($0) },
+        fileCopier: { source, destination in
+            probe.recordCopy()
+            #expect(probe.scopeWasActiveDuringCopy)
+            try FileManager.default.copyItem(at: source, to: destination)
+        },
+        applyCompleteFileProtection: { probe.recordProtection($0) }
+    )
+    let dependencies = ImportViewModelDependencies(
+        process: { _, _, _ in makeValidatedImport() },
+        archive: { processed, url, receipt in
+            try await CloudKitImportArchiveCoordinator.archive(
+                processed, originalFileURL: url, healthKitImportReceipt: receipt, store: store
+            )
+        },
+        checkForDuplicate: { try await store.assertNotDuplicate(fileAt: $0) },
+        importReadyMetrics: { _ in HealthKitImportReceipt(objects: []) },
+        scanStoredFiles: { try await store.scan() },
+        startSecurityScopedAccess: { probe.start($0) },
+        stopSecurityScopedAccess: { probe.stop($0) }
+    )
+    let model = ImportViewModel(configuration: appSupportTestConfiguration,
+        workflowOptions: .init(requireReview: requireReview), dependencies: dependencies)
+    model.startImport(at: source)
+    await model.waitForCurrentImport()
+    if requireReview {
+        #expect(model.state.reviewResult != nil)
+        #expect(probe.starts == 2)
+        #expect(probe.stops == 2)
+        model.acceptReview()
+        await model.waitForCurrentImport()
+    }
+    #expect(model.state.completedResult != nil)
+    #expect(probe.starts == 4)
+    #expect(probe.stops == 4)
+    let snapshot = try #require(await database.snapshot())
+    #expect(snapshot.assetData == data)
+}
+
 @Test func cloudKitArchiveUsesProtectedStagingAndEncryptedPrivateRecordFields() async throws {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString, isDirectory: true)

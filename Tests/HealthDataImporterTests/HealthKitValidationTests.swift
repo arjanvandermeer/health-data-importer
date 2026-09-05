@@ -255,7 +255,7 @@ import Testing
 }
 #endif
 
-@Test func localDocumentDateOverridesModelDate() throws {
+@Test func localDocumentSummaryDoesNotOverwriteIndividualMeasurementDates() throws {
     let modelObject: [String: Any] = [
         "sourceSummary": [
             "inferredPrimaryDate": "2024-07-01",
@@ -283,7 +283,7 @@ import Testing
     let warnings = try #require(root["warnings"] as? [String])
 
     #expect(sourceSummary["inferredPrimaryDate"] as? String == "2026-07-05")
-    #expect(observations.first?["date"] as? String == "2026-07-05")
+    #expect(observations.first?["date"] as? String == "2024-07-01")
     #expect(warnings.contains { $0.contains("model date was missing or disagreed") })
 }
 

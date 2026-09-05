@@ -16,7 +16,8 @@ extension HealthDataImportPipeline {
 
     static func live(
         identityProvider: any ActiveUserIdentityProviding,
-        promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent
+        promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent,
+        providerOverride: (any HealthDataModelProvider)? = nil
     ) -> HealthDataImportPipeline {
         let identityValidator = PatientIdentityValidator(identityProvider: identityProvider)
         return HealthDataImportPipeline(
@@ -26,17 +27,23 @@ extension HealthDataImportPipeline {
                 try PromptInjectionValidator.validate(document: $0, policy: promptInjectionPolicy)
             },
             extractModelResult: { document, configuration, progress in
-                try await LLMClient().extractValidatedAppleHealthDataResult(
+                try await LLMClient(providerOverride: providerOverride).extractValidatedAppleHealthDataResult(
                     from: document,
                     configuration: configuration,
                     progress: progress
                 )
             },
-            validateIdentity: { await identityValidator.validate(rawLLMResponse: $0) },
+            validateIdentity: { await identityValidator.validate(response: $0) },
             validateResult: { result, identity in
-                try HealthKitValidator.validate(rawLLMResponse: result, identityValidation: identity)
+                try HealthKitValidator(catalog: HealthKitMetricCatalog.load()).validate(
+                    response: result, identityValidation: identity
+                )
             },
-            formatResult: { try OutputFormatter.prettyPrinted($0) }
+            formatResult: { try OutputFormatter.prettyPrinted($0) },
+            prepareModelRequest: { document, configuration in
+                try await ExtractionPipeline(providerFactory: ModelProviderFactory(providerOverride: providerOverride))
+                    .prepare(document: document, configuration: configuration)
+            }
         )
     }
 }

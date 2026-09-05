@@ -165,7 +165,7 @@ import Testing
     }
     """
 
-    let sanitized = try OpenRouterExtractionPostprocessor.sanitize(modelJSON, document: document)
+    let sanitized = try ExtractionResponsePostprocessor.sanitize(modelJSON, document: document)
     let data = try #require(sanitized.data(using: .utf8))
     let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let observations = try #require(root["observations"] as? [[String: Any]])
@@ -210,7 +210,7 @@ import Testing
     }
     """
 
-    let sanitized = try OpenRouterExtractionPostprocessor.sanitize(modelJSON, document: document)
+    let sanitized = try ExtractionResponsePostprocessor.sanitize(modelJSON, document: document)
     let data = try #require(sanitized.data(using: .utf8))
     let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let observations = try #require(root["observations"] as? [[String: Any]])
@@ -276,7 +276,7 @@ import Testing
     Blood pressure TOKEN_AAAB/TOKEN_AAAC mmHg
     Fasting glucose TOKEN_AAAD mmol/L
     """
-    let candidates = try AppleFoundationObservationCandidateExtractor.extract(from: text)
+    let candidates = try ObservationCandidateExtractor.extract(from: text)
     let catalog = try HealthKitMetricCatalog.load()
 
     #expect(candidates.map(\.deterministicCategory) == ["bodyMeasurement", "vital", "lab"])

@@ -42,7 +42,7 @@ struct TokenizedDocumentResult: Sendable {
     let audit: DocumentRedactionAuditReport
 }
 
-final class DocumentTokenizer {
+final class DocumentTokenizer: DocumentDetokenizing {
     private static let defaultMaxTokenCount = 26 * 26 * 26 * 26
 
     private let maxTokenCount: Int
@@ -235,30 +235,10 @@ final class DocumentTokenizer {
         return output
     }
 
-    func detokenize(_ text: String) -> String {
-        var detokenized = text
+    var detokenizer: DocumentDetokenizer { DocumentDetokenizer(replacements: replacements) }
 
-        for (token, value) in replacements.sorted(by: { $0.key.count > $1.key.count }) {
-            detokenized = detokenized.replacingOccurrences(of: token, with: value)
-        }
-
-        return detokenized
-    }
-
-    func detokenizeJSONValue(_ value: Any) -> Any {
-        switch value {
-        case let dictionary as [String: Any]:
-            Dictionary(uniqueKeysWithValues: dictionary.map { key, value in
-                (key, detokenizeJSONValue(value))
-            })
-        case let array as [Any]:
-            array.map(detokenizeJSONValue)
-        case let string as String:
-            detokenize(string)
-        default:
-            value
-        }
-    }
+    func detokenize(_ text: String) -> String { detokenizer.detokenize(text) }
+    func detokenizeJSONValue(_ value: Any) -> Any { detokenizer.detokenizeJSONValue(value) }
 
     var tokenMap: [String: String] {
         replacements
@@ -575,4 +555,39 @@ enum DocumentTokenizerError: LocalizedError {
             return "Document already contains reserved token text '\(token)'. Rename or edit the source before sending so tokenization cannot collide with document content."
         }
     }
+}
+
+protocol DocumentDetokenizing {
+    func detokenize(_ text: String) -> String
+    func detokenizeJSONValue(_ value: Any) -> Any
+}
+
+struct DocumentDetokenizer: DocumentDetokenizing, Sendable {
+    let replacements: [String: String]
+
+    func detokenize(_ text: String) -> String {
+        var detokenized = text
+
+        for (token, value) in replacements.sorted(by: { $0.key.count > $1.key.count }) {
+            detokenized = detokenized.replacingOccurrences(of: token, with: value)
+        }
+
+        return detokenized
+    }
+
+    func detokenizeJSONValue(_ value: Any) -> Any {
+        switch value {
+        case let dictionary as [String: Any]:
+            Dictionary(uniqueKeysWithValues: dictionary.map { key, value in
+                (key, detokenizeJSONValue(value))
+            })
+        case let array as [Any]:
+            array.map(detokenizeJSONValue)
+        case let string as String:
+            detokenize(string)
+        default:
+            value
+        }
+    }
+
 }

@@ -234,9 +234,10 @@ import Testing
         encoding: .utf8
     )
 
-    for title in ["Before Analysis", "Analyzing", "Import Review"] {
+    for title in ["Before Analysis", "Import Review"] {
         #expect(appSource.contains(".navigationTitle(\"\(title)\")"))
     }
+    #expect(appSource.contains(".navigationTitle(state.failure?.documentRecovery == nil ? \"Analyzing\" : \"Before Analysis\")"))
     for contextIdentifier in [
         "before-analysis-document-context",
         "processing-model-metadata",
@@ -248,9 +249,9 @@ import Testing
     #expect(appSource.contains("ForEach(ProcessingDataSheet.allCases)"))
     #expect(appSource.contains(".disabled(!available)"))
     #expect(appSource.contains("if available"))
-    #expect(appSource.contains("badge: \"Ready\""))
-    #expect(appSource.contains("badge: \"Analyzing\""))
-    #expect(appSource.contains("badge: \"Processed\""))
+    #expect(appSource.contains("badge: context.completeness.isPartial ? \"Partial\" : \"Ready\""))
+    #expect(appSource.contains("badge: state.failure?.documentRecovery == nil ? \"Analyzing\" : \"Not analyzed\""))
+    #expect(appSource.contains("badge: result.completeness.isPartial ? \"Partial\" : \"Processed\""))
     #expect(uiTests.contains("testDocumentProcessingStagesUseApprovedTitlesContextsAndStatuses"))
     #expect(uiTests.contains("testDiagnosticTerminologyMatchesAcrossWorkflowScreens"))
     #expect(uiTests.contains("rows.map(\\.frame.minY).sorted()"))

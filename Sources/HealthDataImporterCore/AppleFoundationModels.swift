@@ -30,53 +30,6 @@ struct AppleFoundationMetadataExtraction: Sendable {
 }
 
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-extension AppleFoundationMetadataExtraction {
-    var healthExtraction: AppleFoundationHealthExtraction {
-        AppleFoundationHealthExtraction(
-            sourceSummary: sourceSummary,
-            patient: patient,
-            clinician: clinician,
-            organization: organization,
-            encounter: encounter,
-            observations: [],
-            medications: medications,
-            conditions: conditions,
-            allergies: allergies,
-            immunizations: immunizations,
-            procedures: procedures,
-            appointments: appointments,
-            warnings: warnings
-        )
-    }
-}
-
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-@Generable
-struct AppleFoundationHealthExtraction: Sendable {
-    var sourceSummary: AppleFoundationSourceSummary
-    var patient: AppleFoundationPatient
-    var clinician: AppleFoundationClinician
-    var organization: AppleFoundationOrganization
-    var encounter: AppleFoundationEncounter
-    @Guide(.maximumCount(30))
-    var observations: [AppleFoundationObservation]
-    @Guide(.maximumCount(30))
-    var medications: [String]
-    @Guide(.maximumCount(30))
-    var conditions: [String]
-    @Guide(.maximumCount(30))
-    var allergies: [String]
-    @Guide(.maximumCount(30))
-    var immunizations: [String]
-    @Guide(.maximumCount(30))
-    var procedures: [String]
-    @Guide(.maximumCount(30))
-    var appointments: [String]
-    @Guide(.maximumCount(20))
-    var warnings: [String]
-}
-
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 @Generable
 struct AppleFoundationGeneratedObservationClassification: Sendable {
     var candidateID: String
@@ -143,18 +96,4 @@ struct AppleFoundationEncounter: Sendable {
     var sourceText: String?
 }
 
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-@Generable
-struct AppleFoundationObservation: Sendable {
-    var appleHealthCategory: String
-    var name: String
-    var value: String?
-    var unit: String?
-    var referenceRange: String?
-    var status: String?
-    var date: String?
-    var time: String?
-    var endDateOrTime: String?
-    var sourceText: String?
-}
 #endif

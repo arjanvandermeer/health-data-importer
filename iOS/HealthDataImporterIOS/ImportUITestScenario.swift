@@ -6,6 +6,7 @@ import SwiftUI
 enum ImportUITestScenario: String {
     case upload
     case beforeAnalysis
+    case partialBefore, partialProcessing, partialReview, tooLong, noReadableText
     case beforeAnalysisHosted
     case beforeAnalysisDebug
     case processing
@@ -71,9 +72,9 @@ struct ImportUITestScenarioView: View {
                     selectDocument: {},
                     viewDocuments: {}
                 )
-            case .beforeAnalysis:
+            case .beforeAnalysis, .partialBefore:
                 BeforeAnalysisScreen(
-                    context: Self.applePreparation,
+                    context: scenario == .partialBefore ? Self.partialPreparation : Self.applePreparation,
                     hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     showProcessingDebugButtons: false,
                     openSettings: {},
@@ -98,10 +99,10 @@ struct ImportUITestScenarioView: View {
                     analyze: {},
                     cancel: {}
                 )
-            case .processing:
+            case .processing, .partialProcessing, .tooLong, .noReadableText:
                 ProcessingScreen(
-                    state: .extracting(fileName: "Health report.pdf"),
-                    context: Self.applePreparation,
+                    state: recoveryState,
+                    context: scenario == .partialProcessing ? Self.partialPreparation : Self.applePreparation,
                     usesHostedModel: false,
                     hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     requiresImportReview: true,
@@ -182,9 +183,9 @@ struct ImportUITestScenarioView: View {
                     cancel: {},
                     continueToReview: {}
                 )
-            case .review, .reviewDebug, .reviewDebugOff, .reviewReadyOnly:
+            case .review, .reviewDebug, .reviewDebugOff, .reviewReadyOnly, .partialReview:
                 ImportReviewScreen(
-                    result: scenario == .reviewReadyOnly ? Self.sampleReadyOnlyReview : Self.sampleReview,
+                    result: scenario == .partialReview ? Self.partialReview : (scenario == .reviewReadyOnly ? Self.sampleReadyOnlyReview : Self.sampleReview),
                     isSubmitting: false,
                     failure: nil,
                     modelName: "Apple Foundation Models",
@@ -269,6 +270,33 @@ struct ImportUITestScenarioView: View {
             }
         }
     }
+
+    private var recoveryState: ImportWorkflowState {
+        if scenario == .tooLong {
+            return .failed(.init(title: "This document is too long", message: DocumentCompletenessError.tooLong.localizedDescription, documentRecovery: .smallerFile))
+        }
+        if scenario == .noReadableText {
+            return .failed(.init(title: "We couldn’t read this document", message: DocumentCompletenessError.noReadableText.localizedDescription, documentRecovery: .readableCopy))
+        }
+        return .extracting(fileName: "Health report.pdf")
+    }
+
+    private static let partialCoverage = DocumentCompleteness(pages: [
+        .init(number: 1, status: .readable), .init(number: 2, status: .noExtractableText),
+        .init(number: 3, status: .readable), .init(number: 4, status: .noExtractableText)
+    ])
+    private static let partialPreparation = ImportPreparationContext(
+        fileName: "Health_Check_June_2025.pdf", documentType: "pdf", pageCount: 4,
+        providerCapability: applePreparation.providerCapability,
+        originalOCRData: applePreparation.originalOCRData, modelInput: applePreparation.modelInput,
+        completeness: partialCoverage
+    )
+    private static let partialReview: ImportResultPresentation = {
+        var root = try! JSONSerialization.jsonObject(with: Data(sampleOutput.utf8)) as! [String: Any]
+        root["documentCompleteness"] = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(partialCoverage))
+        let output = String(decoding: try! JSONSerialization.data(withJSONObject: root), as: UTF8.self)
+        return try! ImportResultPresentation(processedImport: ProcessedImport(output: output, documentDate: "2025-06-16"))
+    }()
 
     private var forcedColorScheme: ColorScheme? {
         ProcessInfo.processInfo.environment["UI_TEST_COLOR_SCHEME"] == "dark" ? .dark : nil

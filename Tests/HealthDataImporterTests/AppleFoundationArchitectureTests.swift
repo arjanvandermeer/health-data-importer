@@ -10,11 +10,7 @@ import Testing
 
     let responsibilitiesOwnedElsewhere = [
         "enum AppleFoundationAvailability",
-        "enum AppleFoundationPromptBuilder",
-        "enum AppleFoundationExtractionPostprocessor",
-        "enum AppleFoundationSourceEvidenceResolver",
-        "enum AppleFoundationPatientEvidenceResolver",
-        "enum AppleFoundationJSONEncoder",
+        "enum ExtractionPromptBuilder",
         "struct AppleFoundationMetadataExtraction",
         "var jsonObject: [String: Any]"
     ]
@@ -29,14 +25,12 @@ import Testing
         .appendingPathComponent("Sources/HealthDataImporterCore", isDirectory: true)
     let componentDeclarations = [
         ("AppleFoundationAvailability.swift", "enum AppleFoundationAvailability"),
-        ("AppleFoundationPromptBuilder.swift", "enum AppleFoundationPromptBuilder"),
+        ("ExtractionPromptBuilder.swift", "enum ExtractionPromptBuilder"),
         ("AppleFoundationRequestBudget.swift", "enum AppleFoundationRequestBudget"),
-        ("AppleFoundationExtractionPostprocessor.swift", "enum AppleFoundationExtractionPostprocessor"),
-        ("AppleFoundationSourceEvidenceResolver.swift", "enum AppleFoundationSourceEvidenceResolver"),
-        ("AppleFoundationPatientEvidenceResolver.swift", "enum AppleFoundationPatientEvidenceResolver"),
-        ("AppleFoundationJSONEncoder.swift", "enum AppleFoundationJSONEncoder"),
         ("AppleFoundationModels.swift", "struct AppleFoundationMetadataExtraction"),
-        ("AppleFoundationJSONConversion.swift", "extension AppleFoundationHealthExtraction")
+        ("ExtractionResponsePostprocessor.swift", "enum ExtractionResponsePostprocessor"),
+        ("SourceEvidenceVerifier.swift", "struct SourceEvidenceVerifier"),
+        ("ObservationCandidates.swift", "enum ObservationCandidateExtractor"),
     ]
 
     for (fileName, declaration) in componentDeclarations {

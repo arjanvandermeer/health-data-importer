@@ -8,7 +8,7 @@ A standalone Swift command-line app for importing a local PDF, HTML, or Office d
 swift run health-data-importer path/to/document.pdf
 ```
 
-The tool infers the document's primary report, visit, specimen, or measurement date, prints JSON for that date only, and stores the successfully imported original in iCloud Drive. Stdout contains only the extraction JSON; archive notices and errors are written to stderr, so redirecting stdout produces a valid JSON file.
+The tool associates each measurement with its source date, prints validated JSON, and stores the successfully imported original in iCloud Drive. Measurements from different dates remain separate, including repeated values. A report date may be used when no more specific measurement or specimen date is available; birth dates, invalid dates, and ambiguous dates cannot make a measurement ready for import. Stdout contains only the extraction JSON; archive notices and errors are written to stderr, so redirecting stdout produces a valid JSON file.
 
 Control output and archiving explicitly when needed:
 
@@ -82,7 +82,7 @@ For Apple Foundation Models:
 LLM_PROVIDER=apple-foundation
 ```
 
-This keeps document extraction, prompt-injection validation, tokenization, detokenization, date rewriting, identity checks, and HealthKit validation local. The provider only replaces the model-generation step. Before calling the Apple model, Swift deterministically extracts ordered, source-backed observation candidates and classifies known metrics through the bundled HealthKit catalog and digit-bearing term registry. One FoundationModels guided-generation request extracts document metadata and may classify only unresolved candidate IDs; malformed, duplicate, missing, or invented classifications cannot remove or alter locally extracted values, units, or source text. On iOS 26.4 and later, the provider measures the instructions, guided-generation schema, complete user prompt, response allowance, and safety margin against the model's context size, then evidence-compresses the document until the whole request fits. Earlier iOS 26 releases use a conservative whole-request allowance. Compression is never silent: source metadata is marked as truncated, the result UI shows a warning, and the unmodified source remains available to local validation and archival. If even the minimum evidence cannot fit, the import returns an actionable smaller-document/OpenRouter error. The result includes non-PII provider diagnostics with the model-call, candidate, model-classified, and deterministic-fallback counts before it reaches the shared validator. If Apple Foundation Models are unavailable, the app fails with a clear provider-unavailable error instead of falling back silently.
+This keeps document extraction, prompt-injection validation, tokenization, detokenization, source-date association, identity checks, and HealthKit validation local. The provider only replaces the model-generation step. Before calling the Apple model, Swift deterministically extracts ordered, source-backed observation candidates and classifies known metrics through the bundled HealthKit catalog and digit-bearing term registry. One FoundationModels guided-generation request extracts document metadata and may classify only unresolved candidate IDs; malformed, duplicate, missing, or invented classifications cannot remove or alter locally extracted values, units, or source text. On iOS 26.4 and later, the provider measures the instructions, guided-generation schema, complete user prompt, response allowance, and safety margin against the model's context size. If the complete request cannot fit, analysis stops and asks for a smaller file. Earlier iOS 26 releases use a conservative whole-request allowance. The prepared request retains its prompt, token map, and complete input, so execution uses exactly the previewed content. Neither provider may drop sections to fit a budget. The result includes non-PII provider diagnostics with the model-call, candidate, model-classified, and deterministic-fallback counts before it reaches the shared validator. If Apple Foundation Models are unavailable, the app fails with a clear provider-unavailable error instead of falling back silently.
 
 ### Prompt Overrides
 
@@ -93,7 +93,7 @@ The importer supports provider/model-specific prompt files. Prompt selection ord
 3. Bundled `Prompts/<provider>.txt`
 4. Built-in default prompt
 
-An unreadable or empty `LLM_PROMPT_PATH` stops the command with a configuration error; it never silently falls back. Local prompt files in the current working directory are not loaded. Use `health-data-importer config` to display the selected prompt source and redacted configuration. Every successful `ProcessedImport` also records the exact prompt source used by its model request. For example, Apple Foundation Models currently uses the compact bundled prompt at `Sources/HealthDataImporterCore/Resources/Prompts/apple-foundation.txt`. OpenRouter uses the built-in strict default unless a matching bundled prompt or explicit `LLM_PROMPT_PATH` is provided. Apple prompt overrides should describe extraction behavior, not raw JSON syntax, because the Apple provider supplies the output structure through FoundationModels guided generation.
+An unreadable or empty `LLM_PROMPT_PATH` stops the command with a configuration error; it never silently falls back. Local prompt files in the current working directory are not loaded. Use `health-data-importer config` to display the selected prompt source and redacted configuration. Every successful `ProcessedImport` also records the exact prompt source used by its model request. Both providers use one built-in prompt and the same source-candidate contract by default. Code retains measurement values, units, and source text; model output classifies unresolved candidate IDs and extracts metadata. Prompt overrides must follow this metadata/classification contract; the output schema is supplied by the adapter. Raw observation responses remain readable for existing recordings and older results, but are subject to the same source verification before import.
 
 `.env` files are ignored by Git.
 
@@ -331,11 +331,15 @@ The Worker injects `OPENROUTER_API_KEY` server-side and forwards authenticated O
 
 ## Supported inputs
 
-The importer reads PDF, HTML, DOC, DOCX, RTF, ODT, XLSX, and PPTX. PDFs are supported when the PDF has selectable text; scanned PDFs need OCR before import.
+The importer reads PDF, HTML, DOC, DOCX, RTF, ODT, and PPTX. PDFs are supported when the PDF has selectable text; scanned PDFs need OCR before import.
 
-The app sends at most 90,000 extracted characters to the model. Larger documents are processed by a deterministic, local evidence-aware compressor rather than by taking the first 90,000 characters. It prioritizes patient and clinician details, clinical dates, section headings, tables, observation-bearing lines, and their page markers across the whole document. Retained text is wrapped in structured `EVIDENCE_SECTION` records with stable section, page, and source-span labels; the in-memory metadata records the original length, exact retained and omitted source spans, retained and fully omitted pages, and the compression reason. The model is told not to infer omitted content.
+XLSX import is not supported yet. It will remain disabled until measurements from multiple dates can be associated with their source evidence reliably. Previously archived spreadsheets can still be retrieved or deleted. The existing spreadsheet parser and its tests are retained for future re-enablement, but it is not registered for imports.
 
-Compression is selection, not summarization: retained source spans remain exact. The full normalized extraction remains in local memory for prompt-injection validation, while only the selected evidence is tokenized and passed to the configured model provider. A compressed import continues to report `truncated: true` so callers can warn that some source content was omitted.
+The preparation limit is 90,000 extracted characters; provider context limits can be smaller. The local evidence scanner records exact retained and omitted source spans and pages. If any non-whitespace source content would be omitted, analysis stops before a model call and asks for smaller files. Removing whitespace alone is harmless normalization. Automatic section-by-section processing is not implemented.
+
+PDF extraction records which pages have readable text. A page with no extractable text is reported as potentially scanned or blank rather than silently skipped. If no text is readable, import stops with guidance to choose selectable text or apply text recognition. Otherwise, missing pages require an explicit “Analyze N Readable Pages” choice, even when Before Analysis is disabled. Partial results always require review with an “Accept N Available Results” action. Coverage metadata and warnings remain in saved output, Documents, and Summary; they are separate from individual rejected/unsupported measurements. The CLI fails on partial input because it has no interactive consent flow.
+
+All app paths prepare before execution. Complete documents pause only when Before Analysis is enabled; missing-page consent cannot be disabled. Changing provider, credentials, endpoint, model, or prompt-path settings rebuilds a paused preparation. The model request and token mapping are immutable after preparation. Deadline and cancellation handling is shared, and late completions cannot overwrite a newer import.
 
 Sample PDF inputs live in `Samples/`. The iOS target includes that directory as
 a folder resource rather than listing individual files. Add or remove a PDF in
@@ -384,7 +388,7 @@ The extraction prompt asks for:
 - Encounter metadata: visit/report/specimen date, encounter type, and reason.
 - Apple Health categories: vitals, body measurements, activity, workouts, sleep, mindfulness, labs, nutrition, symptoms, and clinical context.
 
-When a document contains several dates, the model chooses the primary clinical date from the document itself and includes ambiguity in `warnings`.
+Swift binds each measurement to a date in its original source row or preceding date heading. A specimen or measurement date takes precedence over a report date. Every accepted measurement records the original date text and source offsets. Missing, invalid, competing, or ambiguous dates prevent that measurement from being imported; the model cannot supply a replacement. Repeated source occurrences remain separate and retain stable identities for retries. The document summary date remains metadata and never overwrites individual measurement dates.
 
 ## Validation
 
@@ -461,6 +465,15 @@ successful skip. The legacy `LIVE_OPENROUTER_REGRESSION_TESTS=1` switch still
 runs the full OpenRouter sample expectations.
 
 ## Identity validation
+
+The production import pipeline verifies each observation against the original
+document before it can be marked ready. The cited text must exist in the source,
+and the metric, numeric value, and supplied unit must form the same measurement;
+finding unrelated values elsewhere in the document is insufficient. Failed
+verification produces a rejected observation and cannot create a HealthKit write.
+Verified results retain the original value/unit and source character position
+separately from canonical HealthKit conversions. Provider responses remain
+available separately for diagnostics.
 
 The tool checks whether the extracted patient appears to match the active user before any future HealthKit write step.
 

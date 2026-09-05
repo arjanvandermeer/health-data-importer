@@ -18,6 +18,7 @@ public extension HealthDataImporterEngine {
         configuration: LLMConfiguration,
         identityProvider: any ActiveUserIdentityProviding,
         promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent,
+        acceptingPartialInput: Bool = false,
         progress: @escaping ImportProgressHandler = { _ in }
     ) async throws -> ProcessedImport {
         try await continueImport(
@@ -27,6 +28,7 @@ public extension HealthDataImporterEngine {
                 identityProvider: identityProvider,
                 promptInjectionPolicy: promptInjectionPolicy
             ),
+            acceptingPartialInput: acceptingPartialInput,
             progress: progress
         )
     }

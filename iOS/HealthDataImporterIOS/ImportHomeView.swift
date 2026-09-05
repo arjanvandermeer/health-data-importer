@@ -20,6 +20,8 @@ struct ImportHomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: ImportViewModel
     @State private var path: [ImportRoute] = []
+    @State private var originalPreviewURL: URL?
+    @State private var previewAccess = DocumentPreviewAccess()
     @State private var portraitAssetName: String
     @State private var settings: ImportSettingsStore
     @State private var faceIDLockController: FaceIDLockController
@@ -130,6 +132,15 @@ struct ImportHomeView: View {
                 workflowOptions: Self.workflowOptions(for: snapshot)
             )
         }
+        .quickLookPreview($originalPreviewURL)
+        .onChange(of: originalPreviewURL) { _, newValue in
+            if newValue == nil {
+                previewAccess.close()
+            }
+        }
+        .onDisappear {
+            previewAccess.close()
+        }
         .fileImporter(
             isPresented: filePickerPresentation,
             allowedContentTypes: [.pdf, .html],
@@ -174,7 +185,9 @@ struct ImportHomeView: View {
                         SentryImportTelemetry.recordAction("analyze_prepared_document")
                         viewModel.continueAnalysis()
                     },
-                    cancel: cancelProcessing
+                    cancel: cancelProcessing,
+                    chooseAnother: chooseAnotherDocument,
+                    viewOriginal: previewOriginalDocument
                 )
             } else {
                 ContentUnavailableView(
@@ -193,6 +206,8 @@ struct ImportHomeView: View {
                 showProcessingDebugButtons: settings.showProcessingDebugButtons,
                 processingData: viewModel.state.reviewResult?.processingData,
                 canRetry: viewModel.canRetry,
+                chooseAnother: chooseAnotherDocument,
+                viewOriginal: previewOriginalDocument,
                 retry: {
                     SentryImportTelemetry.recordAction("retry_import")
                     viewModel.retryImport()
@@ -213,6 +228,7 @@ struct ImportHomeView: View {
                     modelName: reviewModelName,
                     modelDetail: reviewModelDetail,
                     showProcessingDebugButtons: settings.showProcessingDebugButtons,
+                    viewOriginal: previewOriginalDocument,
                     accept: {
                         SentryImportTelemetry.recordAction("accept_import_review")
                         viewModel.acceptReview()
@@ -343,6 +359,19 @@ struct ImportHomeView: View {
         } else if state == .cancelled {
             path = []
         }
+    }
+
+    private func chooseAnotherDocument() {
+        viewModel.cancelImport()
+        viewModel.dismissFailure()
+        path = []
+        viewModel.beginSelection()
+    }
+
+    private func previewOriginalDocument() {
+        guard let url = viewModel.originalDocumentURL else { return }
+        previewAccess.open(url)
+        originalPreviewURL = url
     }
 
     private func cancelProcessing() {
@@ -502,26 +531,38 @@ struct BeforeAnalysisScreen: View {
     let openSettings: () -> Void
     let analyze: () -> Void
     let cancel: () -> Void
+    var chooseAnother: () -> Void = {}
+    var viewOriginal: () -> Void = {}
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Confirm what will be used before the model analyzes your document.")
+                Text(context.completeness.isPartial ? "Check the missing pages before continuing." : "Confirm what will be used before the model analyzes your document.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
 
                 documentDisclosure
-                modelDisclosure
+                if !context.completeness.isPartial { modelDisclosure }
+                if context.completeness.isPartial {
+                    DocumentCoverageCard(completeness: context.completeness, title: "Some pages couldn’t be read", viewOriginal: viewOriginal)
+                    Button(action: chooseAnother) {
+                        Text("Choose Another Copy").frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("choose-readable-copy")
+                }
 
                 if showProcessingDebugButtons {
                     debugPreviews
                 }
 
+                if !context.completeness.isPartial {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("This pause can be turned off in Settings.")
+                        Text(context.completeness.isPartial ? "Your confirmation is required for missing pages." : "This pause can be turned off in Settings.")
                             .font(.subheadline)
-                        Text("If disabled, analysis starts immediately after OCR.")
+                        Text(context.completeness.isPartial ? "Nothing has been added to Apple Health." : "If disabled, complete documents proceed after preparation.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -533,14 +574,17 @@ struct BeforeAnalysisScreen: View {
                 .padding(14)
                 .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityElement(children: .combine)
+                }
 
                 Button(action: analyze) {
-                    Text("Analyze Document")
+                    Text(context.completeness.isPartial ? "Analyze \(context.completeness.pages.count - context.completeness.unreadablePages.count) Readable Pages" : "Analyze Document")
                         .frame(maxWidth: .infinity, minHeight: 50)
                 }
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
+                    .tint(context.completeness.isPartial ? Color(uiColor: .tertiarySystemFill) : .accentColor)
+                    .foregroundStyle(context.completeness.isPartial ? Color.primary : Color.white)
                     .accessibilityIdentifier("analyze-document")
 
                 Button(role: .cancel, action: cancel) {
@@ -572,8 +616,8 @@ struct BeforeAnalysisScreen: View {
         WorkflowStageContext(
             title: context.fileName,
             detail: documentMetadata,
-            supplementaryDetail: "Filename and document content will be processed.",
-            badge: "Ready",
+            supplementaryDetail: context.completeness.isPartial ? modelName + " · " + modelDetail : "Filename and document content will be processed.",
+            badge: context.completeness.isPartial ? "Partial" : "Ready",
             accessibilityIdentifier: "before-analysis-document-context"
         )
     }
@@ -683,6 +727,8 @@ struct ProcessingScreen: View {
     let showProcessingDebugButtons: Bool
     let processingData: ProcessingDataRepresentations?
     let canRetry: Bool
+    var chooseAnother: () -> Void = {}
+    var viewOriginal: () -> Void = {}
     let retry: () -> Void
     let cancel: () -> Void
     let continueToReview: () -> Void
@@ -691,12 +737,15 @@ struct ProcessingScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 processingContext
+                if let completeness = context?.completeness, completeness.isPartial {
+                    DocumentCoverageCard(completeness: completeness, title: "Partial document", viewOriginal: viewOriginal)
+                }
 
                 if usesHostedModel {
                     HostedModelDisclosure(selectedModelDisplayName: modelName)
                 }
 
-                if !requiresImportReview {
+                if !requiresImportReview && context?.completeness.isPartial != true {
                     AutomaticImportDisclosure()
                 }
 
@@ -710,7 +759,7 @@ struct ProcessingScreen: View {
                         diagnosticActions
                     }
 
-                    if state.reviewResult != nil, requiresImportReview {
+                    if state.reviewResult != nil {
                         Button(action: continueToReview) {
                             Text("Review Results")
                                 .frame(maxWidth: .infinity, minHeight: 50)
@@ -728,7 +777,7 @@ struct ProcessingScreen: View {
                             .accessibilityIdentifier("cancel-analysis")
                     }
 
-                    Text(requiresImportReview
+                    Text((requiresImportReview || context?.completeness.isPartial == true)
                         ? "Next: Import Review when ‘Require import review’ is enabled."
                         : "Next: validated metrics are imported automatically after analysis.")
                         .font(.caption)
@@ -740,7 +789,7 @@ struct ProcessingScreen: View {
         }
         .accessibilityIdentifier("processing-screen")
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("Analyzing")
+        .navigationTitle(state.failure?.documentRecovery == nil ? "Analyzing" : "Before Analysis")
         .navigationBarTitleDisplayMode(.large)
         .navigationBarBackButtonHidden(state.isProcessing)
         .interactiveDismissDisabled(state.isProcessing)
@@ -757,7 +806,7 @@ struct ProcessingScreen: View {
         WorkflowStageContext(
             title: context?.fileName ?? state.fileName ?? "Health document",
             detail: "\(modelName) · \(usesHostedModel ? "Hosted" : "On-device")",
-            badge: "Analyzing",
+            badge: state.failure?.documentRecovery == nil ? "Analyzing" : "Not analyzed",
             accessibilityIdentifier: "processing-model-metadata"
         )
     }
@@ -885,17 +934,33 @@ struct ProcessingScreen: View {
     private func failureCard(_ failure: ImportWorkflowFailure) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             StatusMessageView(title: failure.title, message: failure.message, systemImage: "exclamationmark.triangle", color: .red)
-            if canRetry {
-                Button("Try Again", systemImage: "arrow.clockwise", action: retry)
-                    .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+            if let recovery = failure.documentRecovery {
+                Button(action: chooseAnother) {
+                    Text(recovery == .smallerFile ? "Choose a Smaller File" : "Choose Another Copy")
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .accessibilityIdentifier("choose-replacement-document")
+            } else if canRetry {
+                Button(action: retry) {
+                    Label("Try Again", systemImage: "arrow.clockwise").frame(maxWidth: .infinity, minHeight: 50)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
             }
-            Button("Cancel", role: .cancel, action: cancel)
-                .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity, minHeight: 44)
+            Button(role: .cancel, action: cancel) {
+                Text("Cancel").frame(maxWidth: .infinity, minHeight: 50)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            if failure.documentRecovery != nil {
+                Button("View Original Document", action: viewOriginal)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
         }
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -955,6 +1020,7 @@ private struct ProcessingStepRow: View {
 
 struct ImportReviewScreen: View {
     @State private var presentedData: ProcessingDataSheet?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedFilter: ImportReviewFilter = .ready
 
     let result: ImportResultPresentation
@@ -963,6 +1029,7 @@ struct ImportReviewScreen: View {
     let modelName: String
     let modelDetail: String
     let showProcessingDebugButtons: Bool
+    var viewOriginal: () -> Void = {}
     let accept: () -> Void
     let reject: () -> Void
 
@@ -986,6 +1053,9 @@ struct ImportReviewScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 documentContext
+                if result.completeness.isPartial {
+                    DocumentCoverageCard(completeness: result.completeness, title: "Partial document", viewOriginal: viewOriginal)
+                }
                 outcomeCounts
                 validationResults
 
@@ -1026,13 +1096,15 @@ struct ImportReviewScreen: View {
         WorkflowStageContext(
             title: result.documentTitle,
             detail: "\(modelName) · \(modelDetail)",
-            badge: "Processed",
+            badge: result.completeness.isPartial ? "Partial" : "Processed",
             accessibilityIdentifier: "review-document-context"
         )
     }
 
     private var outcomeCounts: some View {
-        HStack(spacing: 8) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             ImportOutcomeCount(
                 count: ready.count,
                 title: "Ready",
@@ -1139,6 +1211,7 @@ struct ImportReviewScreen: View {
         if ready.isEmpty {
             return "No Ready Metrics"
         }
+        if result.completeness.isPartial { return "Accept \(ready.count) Available Results" }
         return "Accept \(ready.count) Ready \(ready.count == 1 ? "Metric" : "Metrics")"
     }
 }
@@ -1747,6 +1820,10 @@ private struct DocumentRow: View {
                 Text("Document date: \(ImportedDocumentsPresentation.displayDocumentDate(for: file))")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                if ImportResultPresentation(storedFile: file)?.completeness.isPartial == true {
+                    Label("Partial document", systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange)
+                }
                 Text("Imported: \(ImportedDocumentsPresentation.displayImportedDate(for: file))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1804,6 +1881,9 @@ struct SummaryScreen: View {
         ScrollView {
             VStack(spacing: 16) {
                 documentOverview
+                if let coverage = presentation?.completeness, coverage.isPartial {
+                    DocumentCoverageCard(completeness: coverage, title: "Partial document")
+                }
 
                 if let presentation, !presentation.observationsForHealthSummary.isEmpty {
                     LazyVGrid(
@@ -2092,5 +2172,34 @@ private extension StoredImportedFile {
             .replacingOccurrences(of: "_", with: " ")
             .replacingOccurrences(of: "-", with: " ")
             .localizedCapitalized
+    }
+}
+
+private struct DocumentCoverageCard: View {
+    let completeness: DocumentCompleteness
+    let title: String
+    var viewOriginal: (() -> Void)? = nil
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text(title).foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.red)
+            }
+            .font(.headline)
+            if !completeness.pages.isEmpty {
+                Text("\(completeness.pages.count - completeness.unreadablePages.count) of \(completeness.pages.count) pages readable")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Text(completeness.warning ?? "").font(.body).foregroundStyle(.secondary)
+            if let viewOriginal {
+                Button("View Original Document", action: viewOriginal)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityIdentifier("document-completeness-warning")
     }
 }
