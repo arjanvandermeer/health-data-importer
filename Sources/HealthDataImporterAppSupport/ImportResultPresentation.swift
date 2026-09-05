@@ -150,6 +150,7 @@ public struct ImportObservationPresentation: Hashable, Identifiable, Sendable {
 }
 
 public struct ImportResultPresentation: Hashable, Sendable {
+    public let completeness: DocumentCompleteness
     public let documentDate: String?
     public let metadataSections: [ImportMetadataSection]
     public let identityDecision: String
@@ -259,6 +260,12 @@ public struct ImportResultPresentation: Hashable, Sendable {
         let identity = root["identityValidation"] as? [String: Any] ?? [:]
         let identityDecision = Self.stringValue(identity["decision"]) ?? "unableToVerify"
         var warnings: [String] = []
+        if let storedCoverage = root["documentCompleteness"] {
+            completeness = try JSONDecoder().decode(DocumentCompleteness.self, from: JSONSerialization.data(withJSONObject: storedCoverage))
+        } else {
+            completeness = DocumentCompleteness()
+        }
+        if let warning = completeness.warning { warnings.append(warning) }
         if identityDecision != "accept" {
             warnings.append(contentsOf: Self.stringArray(identity["reasons"]))
         }

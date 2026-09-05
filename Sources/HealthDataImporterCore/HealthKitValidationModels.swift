@@ -4,6 +4,8 @@ struct ValidationOutput: Encodable {
     let extraction: JSONValue
     let identityValidation: IdentityValidationReport
     let validation: HealthKitValidationReport
+    var documentCompleteness: DocumentCompleteness? = nil
+    var partialInputAccepted: Bool? = nil
 }
 
 struct HealthKitValidationReport: Encodable {

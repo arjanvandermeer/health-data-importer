@@ -2,6 +2,52 @@ import Foundation
 import Testing
 @testable import HealthDataImporterCore
 
+@Test func preparedOpenRouterRequestKeepsPreviewAndPromptSnapshotUntilExecution() async throws {
+    let promptFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: promptFile) }
+    try "Original custom instructions".write(to: promptFile, atomically: true, encoding: .utf8)
+    let transport = CapturingPreparedTransport()
+    let pipeline = ExtractionPipeline(providerFactory: ModelProviderFactory(
+        providerOverride: OpenRouterModelProvider(transport: transport)
+    ))
+    let config = LLMConfiguration(apiKey: "test", model: "test/model", apiKeySource: "test", promptOverridePath: promptFile.path)
+    let resolvedPrompt = try PromptResolver.resolve(for: config).content
+    let prepared = try await pipeline.prepare(
+        document: testModelDocument(text: "Report date 2026-07-05\nWeight 78 kg"), configuration: config
+    )
+    #expect(await transport.requests.isEmpty)
+    try "Changed instructions".write(to: promptFile, atomically: true, encoding: .utf8)
+    let result = try await prepared.execute(progress: { _ in })
+    let requests = await transport.requests
+    let request = try #require(requests.first)
+    let data = try #require(request.httpBody)
+    let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let messages = try #require(body["messages"] as? [[String: String]])
+    #expect(messages[0]["content"] == resolvedPrompt)
+    #expect(messages[1]["content"] == prepared.modelInput)
+    #expect(result.processingData.modelInput == prepared.modelInput)
+    #expect(!prepared.modelInput.contains("78"))
+    #expect(result.content.contains("78"))
+    #expect(requests.count == 1)
+}
+
+@Test func frozenDetokenizerSurvivesSubsequentTokenizerUse() throws {
+    let tokenizer = try DocumentTokenizer()
+    let tokenized = try tokenizer.tokenize("Weight 78 kg")
+    let frozen = tokenizer.detokenizer
+    _ = try tokenizer.tokenize("Weight 91 kg")
+    #expect(frozen.detokenize(tokenized) == "Weight 78 kg")
+}
+
+private actor CapturingPreparedTransport: OpenRouterTransport {
+    private(set) var requests: [URLRequest] = []
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        requests.append(request)
+        let body = #"{"choices":[{"message":{"content":"{\"observationClassifications\":[]}"}}]}"#
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 @Test func extractionPipelineOwnsTokenizationAndDoesNotExposeOriginalFileName() async throws {
     let capture = PipelineProviderCapture()
     let provider = PipelineEchoProvider(capture: capture)

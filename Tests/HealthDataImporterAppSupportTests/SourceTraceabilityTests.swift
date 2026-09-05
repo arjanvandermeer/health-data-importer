@@ -96,16 +96,16 @@ private struct TraceabilityIdentity: ActiveUserIdentityProviding {
     )
     let document = try DocumentReader.importDocument(from: file)
     #expect(document.wasTruncated)
-    let processed = try await HealthDataImportPipeline.live(
-        identityProvider: TraceabilityIdentity(),
-        providerOverride: TraceabilityProvider(openRouter: true, scenario: .valid)
-    ).processImport(at: file, configuration: LLMConfiguration(apiKey: "test", model: "test", apiKeySource: "test"))
-    let root = try #require(JSONSerialization.jsonObject(with: Data(processed.output.utf8)) as? [String: Any])
-    let validation = try #require(root["validation"] as? [String: Any])
-    let observation = try #require((validation["observations"] as? [[String: Any]])?.first)
-    let evidence = try #require(observation["sourceEvidence"] as? [String: Any])
+    let evidence = try #require(SourceEvidenceVerifier(catalog: HealthKitMetricCatalog.load()).verify([
+        "name": "Height", "value": "178", "unit": "cm", "sourceText": "Height 178 cm"
+    ], in: document.securityScanText))
     let expectedOffset = (document.securityScanText as NSString).range(of: "Height 178 cm").location
-    #expect(evidence["sourceOffset"] as? Int == expectedOffset)
-    #expect(evidence["occurrenceID"] as? String == "source:\(expectedOffset):13")
-    #expect(processed.processingData?.originalOCRData == document.securityScanText)
+    #expect(evidence.sourceOffset == expectedOffset)
+    #expect(evidence.occurrenceID == "source:\(expectedOffset):13")
+    await #expect(throws: DocumentCompletenessError.self) {
+        try await HealthDataImportPipeline.live(
+            identityProvider: TraceabilityIdentity(),
+            providerOverride: TraceabilityProvider(openRouter: true, scenario: .valid)
+        ).processImport(at: file, configuration: LLMConfiguration(apiKey: "test", model: "test", apiKeySource: "test"))
+    }
 }

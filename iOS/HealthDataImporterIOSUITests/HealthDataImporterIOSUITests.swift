@@ -43,6 +43,43 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Stored documents are temporarily unavailable."].exists)
     }
 
+    func testCompletenessRecoveryAndPartialReviewStayVisible() throws {
+        let cases: [(String, String)] = [
+            ("partialBefore", "analyze-document"), ("partialReview", "accept-ready-metrics"),
+            ("tooLong", "choose-replacement-document"), ("noReadableText", "choose-replacement-document")
+        ]
+        for profile in ["light", "dark", "accessibility5"] {
+            for (scenario, action) in cases {
+                let app = XCUIApplication()
+                app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+                app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = profile
+                if profile == "accessibility5" { app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = profile }
+                app.launch()
+                let button = app.buttons[action]
+                XCTAssertTrue(button.waitForExistence(timeout: 10))
+                if scenario == "partialBefore" || scenario == "partialReview" {
+                    XCTAssertTrue(app.descendants(matching: .any)["document-completeness-warning"].exists)
+                    XCTAssertTrue(button.label.contains(scenario == "partialBefore" ? "Readable Pages" : "Available Results"))
+                } else {
+                    XCTAssertFalse(app.buttons["analyze-document"].exists)
+                    XCTAssertFalse(app.buttons["Try Again"].exists)
+                }
+                if profile == "accessibility5" && scenario == "partialReview" {
+                    let ready = app.buttons["review-filter-ready"]
+                    let rejected = app.buttons["review-filter-rejected"]
+                    XCTAssertGreaterThan(rejected.frame.minY, ready.frame.maxY)
+                }
+                XCTAssertTrue(reveal(button, in: app))
+                XCTAssertGreaterThan(button.frame.width, app.frame.width * 0.7)
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = "completeness-\(scenario)-\(profile)"
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+                app.terminate()
+            }
+        }
+    }
+
     func testPrincipalVisualStates() throws {
         try assertVisualState("upload", rootIdentifier: "upload-screen") { app in
             XCTAssertFalse(app.buttons["cancel-upload"].exists)

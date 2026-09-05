@@ -104,3 +104,57 @@ including the iOS simulator build. Whole-branch coverage checked against
 96.44% (298/309). Live tests remain opt-in in the offline gate and were run
 separately as recorded above. Signed-device, UI interaction, and production
 deployment checks have not been performed at this checkpoint.
+
+## Completeness and preparation work (#169)
+
+All app imports now prepare first. The optional Before Analysis setting only
+controls a pause for complete input. A single generic deadline helper preserves
+prompt cancellation/timeout return and ignores late completions; security-scoped
+access remains paired. The production path prepares the provider request and an
+immutable detokenization map once. A captured HTTP-request regression verifies
+that preview and execution use the same payload and resolved prompt even after
+the prompt file changes. Changing configuration requires preparation again.
+
+The budget regressions first demonstrated that both measured and fallback Apple
+budgets silently selected sections until the request fit. They now expect the
+intentional new behavior: reject the complete oversized input before analysis.
+The retired Apple-only character-compression helper was removed. Generic source
+compression/provenance tests remain, while the fallback test now checks the
+actual complete-request estimator. The large-source traceability regression
+still checks original offsets and now also requires import to reject omitted
+content. Whitespace-only normalization is explicitly harmless. No governed
+fixture or coverage threshold was changed.
+
+Real synthetic PDF tests cover readable pages on either side of a non-text page,
+all-non-text input, exact missing page numbers, zero generation before consent,
+and persisted warning/date/source data. Workflow tests cover both intermediate
+settings, forced partial review with automatic import otherwise enabled,
+settings toggles, explicit acceptance, cancellation and no duplicate archival.
+Missing-page coverage is encoded in processed output and read by Documents and
+Summary; it is independent of per-observation validation status.
+
+The approved Figma frames 126:237, 126:277, 126:317 and 126:357 were re-read with
+SwiftUI design context. Existing screens and semantic colors are reused. Full
+width recovery buttons, explicit readable-page analysis, available-result
+acceptance and local-original preview are wired into the existing navigation.
+The final full `COVERAGE_DIFF_BASE=origin/main ./scripts/quality-gate.sh`
+passed, including warnings-as-errors, all offline tests, iOS simulator build,
+Worker coverage, governance, credential scan and diff hygiene. Whole-branch
+coverage: lines 93.90%, functions 90.51%, regions 88.41%, changed lines 94.81%
+(457/482). No coverage or mutation thresholds were reduced.
+
+Repeated opt-in live validation passed all 12 calls across Apple Foundation
+Models and OpenRouter: eight provider-parity calls and four multi-date calls.
+These are non-deterministic samples, not a guarantee for arbitrary documents.
+The iOS interaction test exercised four completeness/recovery scenarios in
+light, dark and accessibility5 text (12 cases) and passed. Screenshots were
+exported and inspected; that review caught and corrected a misleading Ready
+badge and wrapped accessibility filters. The final simulator rerun passed.
+
+Local evidence logs: `/private/tmp/hdi-completeness-release-quality.log`,
+`/private/tmp/hdi-completeness-live.log`, and
+`/private/tmp/hdi-completeness-ui-final.xcresult`. Live tests are opt-in in the
+offline gate and were executed separately. Signed-device checks and production
+deployment were not performed. PDF coverage reports text availability; it cannot
+distinguish a scanned page from an intentionally blank page, and does not claim
+OCR support. Oversized inputs fail visibly rather than being silently shortened.

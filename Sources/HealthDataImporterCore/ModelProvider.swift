@@ -1,3 +1,8 @@
+struct PreparedProviderRequest: Sendable {
+    let modelInput: String
+    let send: @Sendable () async throws -> ModelProviderExchange
+}
+
 struct ModelProviderExchange: Sendable, Equatable {
     let modelInput: String
     let rawResponse: String
@@ -13,6 +18,7 @@ struct ModelProviderExchange: Sendable, Equatable {
 }
 
 protocol HealthDataModelProvider: Sendable {
+    func prepareRequest(for document: ImportedDocument, configuration: LLMConfiguration, prompt: ResolvedPrompt) async throws -> PreparedProviderRequest
     func modelInputPreview(
         for document: ImportedDocument,
         configuration: LLMConfiguration,
@@ -33,6 +39,12 @@ protocol HealthDataModelProvider: Sendable {
 }
 
 extension HealthDataModelProvider {
+    func prepareRequest(for document: ImportedDocument, configuration: LLMConfiguration, prompt: ResolvedPrompt) async throws -> PreparedProviderRequest {
+        let input = try await modelInputPreview(for: document, configuration: configuration, prompt: prompt)
+        return PreparedProviderRequest(modelInput: input) {
+            try await extractAppleHealthDataExchange(from: document, configuration: configuration, prompt: prompt)
+        }
+    }
     func modelInputPreview(
         for document: ImportedDocument,
         configuration _: LLMConfiguration,

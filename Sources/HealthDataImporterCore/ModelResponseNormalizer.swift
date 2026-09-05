@@ -4,7 +4,7 @@ struct ModelResponseNormalizer: Sendable {
     func normalize(
         _ content: String,
         document: ImportedDocument,
-        tokenizer: DocumentTokenizer,
+        tokenizer: any DocumentDetokenizing,
         locallyInferredDate: InferredDocumentDate?
     ) throws -> String {
         try normalizeResponse(
@@ -17,7 +17,7 @@ struct ModelResponseNormalizer: Sendable {
     func normalizeResponse(
         _ response: ParsedHealthKitResponse,
         document: ImportedDocument,
-        tokenizer: DocumentTokenizer,
+        tokenizer: any DocumentDetokenizing,
         locallyInferredDate: InferredDocumentDate?
     ) throws -> ParsedHealthKitResponse {
         var object = response.root.mapValues(\.foundationValue)

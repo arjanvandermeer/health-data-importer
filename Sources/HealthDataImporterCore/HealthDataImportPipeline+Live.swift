@@ -39,7 +39,11 @@ extension HealthDataImportPipeline {
                     response: result, identityValidation: identity
                 )
             },
-            formatResult: { try OutputFormatter.prettyPrinted($0) }
+            formatResult: { try OutputFormatter.prettyPrinted($0) },
+            prepareModelRequest: { document, configuration in
+                try await ExtractionPipeline(providerFactory: ModelProviderFactory(providerOverride: providerOverride))
+                    .prepare(document: document, configuration: configuration)
+            }
         )
     }
 }

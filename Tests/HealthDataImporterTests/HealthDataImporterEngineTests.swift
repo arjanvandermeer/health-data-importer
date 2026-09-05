@@ -144,7 +144,7 @@ import Testing
     #expect(await calls.count == 1)
 }
 
-@Test func publicTwoPhaseEnginePreparesMetadataBeforeAProviderFailure() async throws {
+@Test func publicTwoPhaseEngineRejectsChangedConfigurationBeforeSending() async throws {
     let temporaryDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
@@ -170,7 +170,7 @@ import Testing
         apiKeySource: "test",
         promptOverridePath: temporaryDirectory.appendingPathComponent("missing-prompt.txt").path
     )
-    await #expect(throws: PromptResolverError.self) {
+    await #expect(throws: ImportError.self) {
         _ = try await HealthDataImporterEngine.continueImport(
             prepared,
             configuration: invalidPromptConfiguration,

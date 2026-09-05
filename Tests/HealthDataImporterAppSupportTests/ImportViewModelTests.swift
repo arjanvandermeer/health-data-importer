@@ -286,7 +286,7 @@ func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
 }
 
 @MainActor
-@Test func disabledIntermediateScreenSkipsPreparationAndStartsModelProcessing() async {
+@Test func disabledIntermediateScreenStillPreparesBeforeModelProcessing() async {
     let prepareCalls = LockedCounter()
     let processCalls = LockedCounter()
     let dependencies = makeDependencies(
@@ -317,8 +317,8 @@ func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
     viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
     await viewModel.waitForCurrentImport()
 
-    #expect(prepareCalls.value == 0)
-    #expect(processCalls.value == 1)
+    #expect(prepareCalls.value == 1)
+    #expect(processCalls.value == 0)
     #expect(viewModel.state.reviewResult != nil)
 }
 
@@ -1486,6 +1486,72 @@ func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
     )
     #expect(viewModel.providerCapability.name == "OpenRouter")
     #expect(viewModel.state.reviewResult != nil)
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func partialPagesRequireConsentAndReviewRegardlessOfOptionalSettings(intermediate: Bool) async throws {
+    let calls = LockedCounter()
+    let archives = LockedCounter()
+    let coverage = DocumentCompleteness(pages: [.init(number: 1, status: .readable), .init(number: 2, status: .noExtractableText)])
+    let baseline = makeValidatedImport()
+    var root = try #require(JSONSerialization.jsonObject(with: Data(baseline.output.utf8)) as? [String: Any])
+    root["documentCompleteness"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(coverage))
+    let output = String(decoding: try JSONSerialization.data(withJSONObject: root), as: UTF8.self)
+    let dependencies = makeDependencies(prepare: { _, configuration, _ in
+        PreparedImportWorkflow(context: ImportPreparationContext(
+            fileName: "report.pdf", documentType: "pdf", providerCapability: .init(configuration: configuration),
+            originalOCRData: "readable page", modelInput: "prepared request", completeness: coverage
+        ), acceptingPartialInput: { accepted, _ in
+            #expect(accepted)
+            calls.increment()
+            return ProcessedImport(output: output, documentDate: baseline.documentDate)
+        })
+    }, archiveCalls: archives)
+    let model = ImportViewModel(configuration: appSupportTestConfiguration,
+                                workflowOptions: .init(enableIntermediateScreen: intermediate, requireReview: false), dependencies: dependencies)
+    model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await model.waitForCurrentImport()
+    #expect(model.state.isAwaitingAnalysis)
+    #expect(calls.value == 0)
+    #expect(archives.value == 0)
+    model.applyPendingPreparationSettings(configuration: appSupportTestConfiguration, workflowOptions: .init(enableIntermediateScreen: false, requireReview: false))
+    #expect(model.state.isAwaitingAnalysis)
+    model.continueAnalysis()
+    await model.waitForCurrentImport()
+    #expect(model.state.reviewResult?.completeness.isPartial == true)
+    #expect(calls.value == 1)
+    #expect(archives.value == 0)
+    model.acceptReview()
+    await model.waitForCurrentImport()
+    #expect(archives.value == 1)
+    model.acceptReview()
+    #expect(archives.value == 1)
+}
+
+@MainActor
+@Test func cancellingPartialPreparationPreventsAnalysisAndDiscardsOriginalReference() async {
+    let calls = LockedCounter()
+    let archives = LockedCounter()
+    let model = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies(
+        prepare: { _, configuration, _ in
+            PreparedImportWorkflow(context: ImportPreparationContext(
+                fileName: "report.pdf", documentType: "pdf", providerCapability: .init(configuration: configuration),
+                originalOCRData: "readable", modelInput: "prepared",
+                completeness: .init(pages: [.init(number: 1, status: .readable), .init(number: 2, status: .noExtractableText)])
+            ), continuation: { _ in calls.increment(); return makeValidatedImport() })
+        }, archiveCalls: archives
+    ))
+    model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await model.waitForCurrentImport()
+    #expect(model.state.isAwaitingAnalysis)
+    #expect(model.originalDocumentURL != nil)
+    model.cancelImport()
+    model.continueAnalysis()
+    #expect(model.originalDocumentURL == nil)
+    #expect(model.activePreparationContext == nil)
+    #expect(calls.value == 0)
+    #expect(archives.value == 0)
 }
 
 private func makeDependencies(

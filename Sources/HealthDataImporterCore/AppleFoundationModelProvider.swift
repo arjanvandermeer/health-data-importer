@@ -18,35 +18,42 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
         configuration: LLMConfiguration,
         prompt: ResolvedPrompt
     ) async throws -> ModelProviderExchange {
+        try await prepareRequest(for: document, configuration: configuration, prompt: prompt).send()
+    }
+
+    func prepareRequest(for document: ImportedDocument, configuration: LLMConfiguration, prompt: ResolvedPrompt) async throws -> PreparedProviderRequest {
 #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) {
             let model = SystemLanguageModel.default
             try AppleFoundationAvailability.requireAvailable(model)
-            let preparedRequest = try await AppleFoundationRequestBudget.prepare(
-                document: document,
-                instructions: prompt.content,
-                model: model
-            )
-            let session = LanguageModelSession(
-                model: model,
-                instructions: prompt.content
-            )
+            let preparedRequest: AppleFoundationPreparedRequest
             do {
-                let response = try await session.respond(
-                    to: preparedRequest.userPrompt,
-                    generating: AppleFoundationMetadataExtraction.self,
-                    includeSchemaInPrompt: true,
-                    options: Self.deterministicGenerationOptions()
+                preparedRequest = try await AppleFoundationRequestBudget.prepare(document: document, instructions: prompt.content, model: model)
+            } catch AppleFoundationRequestBudgetError.documentCannotFit {
+                throw DocumentCompletenessError.tooLong
+            }
+            return PreparedProviderRequest(modelInput: preparedRequest.userPrompt) {
+                let session = LanguageModelSession(
+                    model: model,
+                    instructions: prompt.content
                 )
-                return try ModelProviderExchange(
-                    modelInput: preparedRequest.userPrompt,
-                    rawResponse: response.rawContent.jsonString,
-                    modelDocumentText: preparedRequest.document.text
-                )
-            } catch let error as LanguageModelSession.GenerationError {
-                throw LLMClientError.appleFoundationGenerationFailed(
-                    error.errorDescription ?? error.localizedDescription
-                )
+                do {
+                    let response = try await session.respond(
+                        to: preparedRequest.userPrompt,
+                        generating: AppleFoundationMetadataExtraction.self,
+                        includeSchemaInPrompt: true,
+                        options: Self.deterministicGenerationOptions()
+                    )
+                    return try ModelProviderExchange(
+                        modelInput: preparedRequest.userPrompt,
+                        rawResponse: response.rawContent.jsonString,
+                        modelDocumentText: preparedRequest.document.text
+                    )
+                } catch let error as LanguageModelSession.GenerationError {
+                    throw LLMClientError.appleFoundationGenerationFailed(
+                        error.errorDescription ?? error.localizedDescription
+                    )
+                }
             }
         }
         throw LLMClientError.appleFoundationModelsUnavailable(

@@ -32,6 +32,7 @@ enum DocumentPlatform: String, Sendable {
 struct DocumentTextExtraction: Sendable {
     let documentType: String
     let text: String
+    var completeness: DocumentCompleteness = .complete
 }
 
 protocol DocumentExtracting: Sendable {
@@ -41,6 +42,13 @@ protocol DocumentExtracting: Sendable {
     var supportedPlatforms: Set<DocumentPlatform> { get }
 
     func extractText(from url: URL) throws -> String
+    func extractDocument(from url: URL) throws -> DocumentTextExtraction
+}
+
+extension DocumentExtracting {
+    func extractDocument(from url: URL) throws -> DocumentTextExtraction {
+        DocumentTextExtraction(documentType: documentType, text: try extractText(from: url))
+    }
 }
 
 struct DocumentExtractionRegistry: Sendable {
@@ -68,10 +76,7 @@ struct DocumentExtractionRegistry: Sendable {
             )
         }
 
-        return DocumentTextExtraction(
-            documentType: extractor.documentType,
-            text: try extractor.extractText(from: url)
-        )
+        return try extractor.extractDocument(from: url)
     }
 
     func supportedExtensions(on platform: DocumentPlatform) -> Set<String> {
@@ -104,21 +109,29 @@ struct PDFDocumentExtractor: DocumentExtracting {
     let supportedPlatforms: Set<DocumentPlatform> = [.macOS, .iOS]
 
     func extractText(from url: URL) throws -> String {
+        try extractDocument(from: url).text
+    }
+
+    func extractDocument(from url: URL) throws -> DocumentTextExtraction {
         try Task.checkCancellation()
         guard let document = PDFDocument(url: url) else {
             throw ImportError.unreadablePDF(url.lastPathComponent)
         }
 
         var pages: [String] = []
+        var coverage: [DocumentCompleteness.Page] = []
         pages.reserveCapacity(document.pageCount)
         for index in 0..<document.pageCount {
             try Task.checkCancellation()
-            guard let page = document.page(at: index), let text = page.string else {
+            guard let page = document.page(at: index), let text = page.string,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                coverage.append(.init(number: index + 1, status: .noExtractableText))
                 continue
             }
+            coverage.append(.init(number: index + 1, status: .readable))
             pages.append("Page \(index + 1)\n\(text)")
         }
-        return pages.joined(separator: "\n\n")
+        return DocumentTextExtraction(documentType: documentType, text: pages.joined(separator: "\n\n"), completeness: .init(pages: coverage))
     }
 }
 

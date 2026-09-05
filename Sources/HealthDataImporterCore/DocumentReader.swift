@@ -1,5 +1,4 @@
 import Foundation
-import PDFKit
 
 struct ImportedDocument: Sendable {
     private static let safeModelFileExtensions: Set<String> = [
@@ -16,6 +15,7 @@ struct ImportedDocument: Sendable {
     let wasTruncated: Bool
     let compressionMetadata: DocumentCompressionMetadata
     let securityScanText: String
+    let completeness: DocumentCompleteness
 
     init(
         url: URL,
@@ -27,7 +27,8 @@ struct ImportedDocument: Sendable {
         visibleCharacterCount: Int,
         wasTruncated: Bool,
         compressionMetadata: DocumentCompressionMetadata? = nil,
-        securityScanText: String? = nil
+        securityScanText: String? = nil,
+        completeness: DocumentCompleteness = .complete
     ) {
         self.url = url
         self.fileName = fileName
@@ -42,6 +43,7 @@ struct ImportedDocument: Sendable {
             visibleCharacterCount: visibleCharacterCount
         )
         self.securityScanText = securityScanText ?? text
+        self.completeness = completeness
     }
 
     func replacing(fileName replacementFileName: String, text replacementText: String) -> ImportedDocument {
@@ -55,7 +57,8 @@ struct ImportedDocument: Sendable {
             visibleCharacterCount: replacementText.count,
             wasTruncated: wasTruncated,
             compressionMetadata: compressionMetadata,
-            securityScanText: securityScanText
+            securityScanText: securityScanText,
+            completeness: completeness
         )
     }
 
@@ -83,7 +86,7 @@ enum DocumentReader {
             .replacingOccurrences(of: "\r", with: "\n")
 
         guard !extracted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ImportError.emptyDocument(url.lastPathComponent)
+            throw DocumentCompletenessError.noReadableText
         }
 
         let compressed = compressor.compress(extracted)
@@ -92,18 +95,20 @@ enum DocumentReader {
             url: url,
             fileName: url.lastPathComponent,
             documentType: extraction.documentType,
-            pageCount: extraction.documentType == "pdf" ? PDFDocument(url: url)?.pageCount : nil,
+            pageCount: extraction.documentType == "pdf" ? extraction.completeness.pages.count : nil,
             text: compressed.text,
             originalCharacterCount: extracted.count,
             visibleCharacterCount: compressed.text.count,
             wasTruncated: compressed.metadata.wasCompressed,
             compressionMetadata: compressed.metadata,
-            securityScanText: extracted
+            securityScanText: extracted,
+            completeness: extraction.completeness.addingOmissions(from: compressed.metadata, source: extracted)
         )
     }
 }
 
 enum ImportError: LocalizedError {
+    case preparedConfigurationChanged
     case emptyDocument(String)
     case helperToolFailed(String, String)
     case documentTypeUnavailable(fileName: String, format: String, platform: String)
@@ -114,6 +119,8 @@ enum ImportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .preparedConfigurationChanged:
+            return "Import settings changed. Prepare this document again before analysis."
         case .emptyDocument(let fileName):
             return "\(fileName) did not contain extractable text."
         case .helperToolFailed(let tool, let message):
