@@ -187,6 +187,8 @@ struct ImportUITestScenarioView: View {
                     result: scenario == .reviewReadyOnly ? Self.sampleReadyOnlyReview : Self.sampleReview,
                     isSubmitting: false,
                     failure: nil,
+                    modelName: "Apple Foundation Models",
+                    modelDetail: "On-device · Private",
                     showProcessingDebugButtons: scenario == .reviewDebug,
                     accept: {},
                     reject: {}
@@ -521,6 +523,8 @@ private struct PushedReviewUITestScenarioView: View {
                         result: result,
                         isSubmitting: false,
                         failure: nil,
+                        modelName: "Apple Foundation Models",
+                        modelDetail: "On-device · Private",
                         showProcessingDebugButtons: false,
                         accept: {},
                         reject: {}

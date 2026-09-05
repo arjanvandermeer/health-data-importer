@@ -174,18 +174,47 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     }
 
     func testDiagnosticTerminologyMatchesAcrossWorkflowScreens() throws {
-        for scenario in ["beforeAnalysisDebug", "processingDebug", "reviewDebug"] {
+        let scenarios: [(name: String, prefix: String, unavailable: Set<String>)] = [
+            ("beforeAnalysisDebug", "before-analysis-data", ["modelResponse", "untokenized"]),
+            ("processingDebug", "processing-live-data", ["modelResponse", "untokenized"]),
+            ("reviewDebug", "processing-data", [])
+        ]
+        let orderedRepresentations = ["originalOCR", "modelInput", "modelResponse", "untokenized"]
+
+        for scenario in scenarios {
             let app = XCUIApplication()
-            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario.name
             app.launch()
 
             XCTAssertTrue(app.staticTexts["PROCESSING DATA · DEBUG ENABLED"].waitForExistence(timeout: 10))
-            XCTAssertTrue(app.staticTexts["OCR text"].exists)
-            XCTAssertTrue(app.staticTexts["Model input"].exists)
-            if scenario != "beforeAnalysisDebug" {
-                XCTAssertTrue(app.staticTexts["Model response"].exists)
-                XCTAssertTrue(app.staticTexts["Untokenized data"].exists)
+            let rows = orderedRepresentations.map { app.buttons["\(scenario.prefix)-\($0)"] }
+            for (representation, row) in zip(orderedRepresentations, rows) {
+                XCTAssertTrue(row.exists, "Missing \(representation) in \(scenario.name)")
+                XCTAssertEqual(row.isEnabled, !scenario.unavailable.contains(representation))
+                XCTAssertGreaterThanOrEqual(row.frame.height, 44)
             }
+            XCTAssertEqual(rows.map(\.frame.minY), rows.map(\.frame.minY).sorted())
+            app.terminate()
+        }
+    }
+
+    func testDocumentProcessingStagesUseApprovedTitlesContextsAndStatuses() throws {
+        let stages = [
+            (scenario: "beforeAnalysis", root: "before-analysis-screen", title: "Before Analysis", context: "before-analysis-document-context", status: "Ready"),
+            (scenario: "processing", root: "processing-screen", title: "Analyzing", context: "processing-model-metadata", status: "Analyzing"),
+            (scenario: "review", root: "import-review-screen", title: "Import Review", context: "review-document-context", status: "Processed")
+        ]
+
+        for stage in stages {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = stage.scenario
+            app.launch()
+
+            XCTAssertTrue(app.descendants(matching: .any)[stage.root].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.navigationBars[stage.title].exists, app.debugDescription)
+            let context = app.descendants(matching: .any)[stage.context]
+            XCTAssertTrue(context.exists)
+            XCTAssertTrue(context.label.contains(stage.status), context.debugDescription)
             app.terminate()
         }
     }

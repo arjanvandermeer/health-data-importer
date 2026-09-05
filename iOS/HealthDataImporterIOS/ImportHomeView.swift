@@ -188,7 +188,7 @@ struct ImportHomeView: View {
                 state: viewModel.state,
                 context: viewModel.activePreparationContext,
                 usesHostedModel: settings.modelSelection == .hosted,
-                hostedModelDisplayName: settings.hostedModel.displayName,
+                hostedModelDisplayName: hostedModelDisplayName,
                 requiresImportReview: settings.requireImportReview,
                 showProcessingDebugButtons: settings.showProcessingDebugButtons,
                 processingData: viewModel.state.reviewResult?.processingData,
@@ -210,6 +210,8 @@ struct ImportHomeView: View {
                     result: result,
                     isSubmitting: viewModel.state.isImportingReviewedMetrics,
                     failure: viewModel.reviewFailure,
+                    modelName: reviewModelName,
+                    modelDetail: reviewModelDetail,
                     showProcessingDebugButtons: settings.showProcessingDebugButtons,
                     accept: {
                         SentryImportTelemetry.recordAction("accept_import_review")
@@ -270,6 +272,25 @@ struct ImportHomeView: View {
                 )
             }
         }
+    }
+
+    private var reviewModelName: String {
+        guard let capability = viewModel.activePreparationContext?.providerCapability else {
+            return settings.modelSelection == .hosted
+                ? hostedModelDisplayName
+                : "Apple Foundation Models"
+        }
+        return capability.name == "OpenRouter" ? hostedModelDisplayName : capability.name
+    }
+
+    private var hostedModelDisplayName: String {
+        settings.hostedModel.displayName
+    }
+
+    private var reviewModelDetail: String {
+        viewModel.activePreparationContext?.providerCapability.name == "OpenRouter"
+            ? "Hosted · Tokenized"
+            : "On-device · Private"
     }
 
     private static func configuration(for settings: ImportSettingsSnapshot) -> LLMConfiguration {
@@ -536,7 +557,8 @@ struct BeforeAnalysisScreen: View {
         }
         .accessibilityIdentifier("before-analysis-screen")
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("Before analysis")
+        .navigationTitle("Before Analysis")
+        .navigationBarTitleDisplayMode(.large)
         .sheet(item: $presentedData) { sheet in
             ProcessingDataSheetView(
                 sheet: sheet,
@@ -547,28 +569,13 @@ struct BeforeAnalysisScreen: View {
     }
 
     private var documentDisclosure: some View {
-        HStack(alignment: .top, spacing: 16) {
-            Image(systemName: "doc.text.fill")
-                .font(.title2)
-                .foregroundStyle(.blue)
-                .frame(width: 44, height: 52)
-                .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(context.fileName)
-                    .font(.headline)
-                Text(documentMetadata)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text("Filename and document content will be processed.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .combine)
+        WorkflowStageContext(
+            title: context.fileName,
+            detail: documentMetadata,
+            supplementaryDetail: "Filename and document content will be processed.",
+            badge: "Ready",
+            accessibilityIdentifier: "before-analysis-document-context"
+        )
     }
 
     private var modelDisclosure: some View {
@@ -603,34 +610,24 @@ struct BeforeAnalysisScreen: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
-            VStack(spacing: 0) {
-                preparationRow(.originalOCR, detail: "Recognized text from the document")
-                Divider().padding(.leading, 16)
-                preparationRow(.modelInput, detail: "Tokenized preview · ready")
+            ProcessingDataRows(
+                identifierPrefix: "before-analysis-data",
+                detail: preparationStatus,
+                isAvailable: preparationContentIsAvailable
+            ) { sheet in
+                SentryImportTelemetry.recordAction(sheet.telemetryAction)
+                presentedData = sheet
             }
-            .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
-    private func preparationRow(_ sheet: ProcessingDataSheet, detail: String) -> some View {
-        Button {
-            SentryImportTelemetry.recordAction(sheet.telemetryAction)
-            presentedData = sheet
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(sheet.buttonTitle).font(.subheadline.weight(.semibold))
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-            }
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-            .contentShape(Rectangle())
-            .padding(.horizontal, 16)
+    private func preparationStatus(for sheet: ProcessingDataSheet) -> String {
+        switch sheet {
+        case .originalOCR: "Recognized text from the document · Ready"
+        case .modelInput: "Tokenized preview · Ready"
+        case .modelResponse: "Not available before analysis"
+        case .untokenized: "Not available before analysis"
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("before-analysis-data-\(sheet.rawValue)")
     }
 
     private var modelName: String {
@@ -744,6 +741,7 @@ struct ProcessingScreen: View {
         .accessibilityIdentifier("processing-screen")
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Analyzing")
+        .navigationBarTitleDisplayMode(.large)
         .navigationBarBackButtonHidden(state.isProcessing)
         .interactiveDismissDisabled(state.isProcessing)
         .sheet(item: $presentedData) { sheet in
@@ -756,26 +754,12 @@ struct ProcessingScreen: View {
     }
 
     private var processingContext: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(context?.fileName ?? state.fileName ?? "Health document")
-                    .font(.subheadline.weight(.semibold))
-                Text("\(modelName) · \(usesHostedModel ? "Hosted" : "On-device")")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            Text(usesHostedModel ? "Tokenized" : "Secure")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.blue)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 28)
-                .background(Color.blue.opacity(0.08), in: Capsule())
-        }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("processing-model-metadata")
+        WorkflowStageContext(
+            title: context?.fileName ?? state.fileName ?? "Health document",
+            detail: "\(modelName) · \(usesHostedModel ? "Hosted" : "On-device")",
+            badge: "Analyzing",
+            accessibilityIdentifier: "processing-model-metadata"
+        )
     }
 
     private var progressCard: some View {
@@ -819,23 +803,13 @@ struct ProcessingScreen: View {
             Text(ProcessingDataSheet.diagnosticHeading)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                ForEach(ProcessingDataSheet.allCases) { sheet in
-                    Button {
-                        SentryImportTelemetry.recordAction(sheet.telemetryAction)
-                        presentedData = sheet
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(sheet.buttonTitle).font(.caption.weight(.semibold))
-                            Text(processingStatus(for: sheet)).font(.caption2).foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .padding(.horizontal, 12)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(!isAvailable(sheet))
-                    .accessibilityIdentifier("processing-live-data-\(sheet.rawValue)")
-                }
+            ProcessingDataRows(
+                identifierPrefix: "processing-live-data",
+                detail: processingStatus,
+                isAvailable: isAvailable
+            ) { sheet in
+                SentryImportTelemetry.recordAction(sheet.telemetryAction)
+                presentedData = sheet
             }
         }
     }
@@ -986,6 +960,8 @@ struct ImportReviewScreen: View {
     let result: ImportResultPresentation
     let isSubmitting: Bool
     let failure: ImportWorkflowFailure?
+    let modelName: String
+    let modelDetail: String
     let showProcessingDebugButtons: Bool
     let accept: () -> Void
     let reject: () -> Void
@@ -1035,8 +1011,8 @@ struct ImportReviewScreen: View {
         }
         .accessibilityIdentifier("import-review-screen")
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("Review Import")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Import Review")
+        .navigationBarTitleDisplayMode(.large)
         .sheet(item: $presentedData) { sheet in
             ProcessingDataSheetView(
                 sheet: sheet,
@@ -1047,20 +1023,12 @@ struct ImportReviewScreen: View {
     }
 
     private var documentContext: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(result.documentTitle)
-                .font(.headline)
-            Text("\(result.observations.count) metrics found · Select a filter to review")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.08), radius: 12, y: 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("review-document-context")
+        WorkflowStageContext(
+            title: result.documentTitle,
+            detail: "\(modelName) · \(modelDetail)",
+            badge: "Processed",
+            accessibilityIdentifier: "review-document-context"
+        )
     }
 
     private var outcomeCounts: some View {
@@ -1119,8 +1087,7 @@ struct ImportReviewScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.08), radius: 12, y: 2)
+        .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var decisionActions: some View {
@@ -1157,42 +1124,14 @@ struct ImportReviewScreen: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            VStack(spacing: 0) {
-                ForEach(ProcessingDataSheet.allCases) { sheet in
-                    Button {
-                        SentryImportTelemetry.recordAction(sheet.telemetryAction)
-                        presentedData = sheet
-                    } label: {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(sheet.buttonTitle)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                Text(sheet.rowDetail)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.horizontal, 16)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier(sheet.accessibilityIdentifier)
-
-                    if sheet != ProcessingDataSheet.allCases.last {
-                        Divider()
-                            .padding(.leading, 16)
-                    }
-                }
+            ProcessingDataRows(
+                identifierPrefix: "processing-data",
+                detail: { $0.rowDetail },
+                isAvailable: { _ in result.processingData != nil }
+            ) { sheet in
+                SentryImportTelemetry.recordAction(sheet.telemetryAction)
+                presentedData = sheet
             }
-            .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
     }
 
@@ -1309,6 +1248,121 @@ private struct ImportObservationRow: View {
         [outcomeTitle, observation.name, observation.displayValue, reason]
             .compactMap { $0 }
             .joined(separator: ", ")
+    }
+}
+
+private struct WorkflowStageContext: View {
+    let title: String
+    let detail: String
+    var supplementaryDetail: String? = nil
+    let badge: String
+    let accessibilityIdentifier: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    titleText
+                    Spacer(minLength: 4)
+                    statusBadge
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    titleText
+                    statusBadge
+                }
+            }
+
+            Text(detail)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let supplementaryDetail {
+                Text(supplementaryDetail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), \(badge)")
+        .accessibilityValue([detail, supplementaryDetail].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier(accessibilityIdentifier)
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .font(.headline)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
+    }
+
+    private var statusBadge: some View {
+        Text(badge)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.blue)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 28)
+            .background(Color.blue.opacity(0.08), in: Capsule())
+            .accessibilityLabel("Status: \(badge)")
+    }
+}
+
+private struct ProcessingDataRows: View {
+    let identifierPrefix: String
+    let detail: (ProcessingDataSheet) -> String
+    let isAvailable: (ProcessingDataSheet) -> Bool
+    let action: (ProcessingDataSheet) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(ProcessingDataSheet.allCases) { sheet in
+                row(for: sheet)
+                if sheet != ProcessingDataSheet.allCases.last {
+                    Divider().padding(.leading, 16)
+                }
+            }
+        }
+        .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func row(for sheet: ProcessingDataSheet) -> some View {
+        let available = isAvailable(sheet)
+        return Button {
+            action(sheet)
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(sheet.buttonTitle)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(detail(sheet))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if available {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 45)
+            .padding(.horizontal, 16)
+            .contentShape(Rectangle())
+            .opacity(available ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .disabled(!available)
+        .accessibilityValue("\(detail(sheet)), \(available ? "Available" : "Unavailable")")
+        .accessibilityIdentifier("\(identifierPrefix)-\(sheet.rawValue)")
     }
 }
 
