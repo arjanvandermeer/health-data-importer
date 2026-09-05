@@ -2,7 +2,6 @@ import Foundation
 
 enum OpenRouterExtractionPostprocessor {
     static func sanitize(_ content: String, document: ImportedDocument) throws -> String {
-        let catalog = try HealthKitMetricCatalog.load()
         let cleaned = JSONResultFormatter.cleanedJSONCandidate(content)
         let repaired = JSONRepair.repairCommonModelJSONIssues(cleaned)
         guard let data = repaired.data(using: .utf8),
@@ -10,6 +9,19 @@ enum OpenRouterExtractionPostprocessor {
             return content
         }
 
+        try normalize(&root, document: document)
+
+        guard JSONSerialization.isValidJSONObject(root),
+              let sanitizedData = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]),
+              let sanitized = String(data: sanitizedData, encoding: .utf8) else {
+            return content
+        }
+
+        return sanitized
+    }
+
+    static func normalize(_ root: inout [String: Any], document: ImportedDocument) throws {
+        let catalog = try HealthKitMetricCatalog.load()
         var observations = (root["observations"] as? [[String: Any]] ?? []).filter(hasConcreteValue)
         restoreSemanticTokenNames(in: &observations, documentText: document.text)
         separateUnitsFromValues(in: &observations)
@@ -26,13 +38,6 @@ enum OpenRouterExtractionPostprocessor {
         }
         root["observations"] = observations
 
-        guard JSONSerialization.isValidJSONObject(root),
-              let sanitizedData = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]),
-              let sanitized = String(data: sanitizedData, encoding: .utf8) else {
-            return content
-        }
-
-        return sanitized
     }
 
     private static func restoreSemanticTokenNames(

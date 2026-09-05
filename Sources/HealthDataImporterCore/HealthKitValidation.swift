@@ -31,6 +31,13 @@ struct HealthKitValidator {
         identityValidation: IdentityValidationReport
     ) throws -> ValidationOutput {
         let response = try parser.parse(rawLLMResponse)
+        return validate(response: response, identityValidation: identityValidation)
+    }
+
+    func validate(
+        response: ParsedHealthKitResponse,
+        identityValidation: IdentityValidationReport
+    ) -> ValidationOutput {
         let observations = response.observations.enumerated().map { index, observation in
             observationValidator.validate(
                 index: index,

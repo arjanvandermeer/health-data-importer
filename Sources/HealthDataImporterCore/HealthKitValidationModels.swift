@@ -19,6 +19,7 @@ struct ValidationSummary: Encodable {
 }
 
 struct ObservationValidation: Encodable {
+    var sourceEvidence: ObservationSourceEvidence? = nil
     let index: Int
     let name: String?
     let value: String?
@@ -38,13 +39,24 @@ enum ValidationDecision: String, Encodable {
     case unsupported
 }
 
-enum JSONValue: Encodable {
+enum JSONValue: Encodable, Equatable, Sendable {
     case array([JSONValue])
     case bool(Bool)
     case null
     case number(Double)
     case object([String: JSONValue])
     case string(String)
+
+    var foundationValue: Any {
+        switch self {
+        case .array(let values): values.map(\.foundationValue)
+        case .object(let values): values.mapValues(\.foundationValue)
+        case .bool(let value): value
+        case .number(let value): value
+        case .string(let value): value
+        case .null: NSNull()
+        }
+    }
 
     init(any value: Any) throws {
         switch value {

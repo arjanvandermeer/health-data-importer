@@ -464,6 +464,15 @@ runs the full OpenRouter sample expectations.
 
 ## Identity validation
 
+The production import pipeline verifies each observation against the original
+document before it can be marked ready. The cited text must exist in the source,
+and the metric, numeric value, and supplied unit must form the same measurement;
+finding unrelated values elsewhere in the document is insufficient. Failed
+verification produces a rejected observation and cannot create a HealthKit write.
+Verified results retain the original value/unit and source character position
+separately from canonical HealthKit conversions. Provider responses remain
+available separately for diagnostics.
+
 The tool checks whether the extracted patient appears to match the active user before any future HealthKit write step.
 
 - Name is compared against Contacts My Card when permission is granted. On macOS only, the local account full name is also used as a fallback signal.

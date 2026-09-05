@@ -56,7 +56,7 @@ struct ExtractionPipeline: Sendable {
             configuration: configuration,
             prompt: prompt
         )
-        let normalizedContent = try responseNormalizer.normalize(
+        let response = try responseNormalizer.normalizeResponse(
             exchange.rawResponse,
             from: provider,
             document: tokenizedDocument,
@@ -64,7 +64,9 @@ struct ExtractionPipeline: Sendable {
             locallyInferredDate: locallyInferredDate
         )
 
+        let normalizedContent = try response.serialized()
         return ModelExtractionResult(
+            response: response,
             content: normalizedContent,
             promptSource: prompt.source,
             processingData: ProcessingDataRepresentations(

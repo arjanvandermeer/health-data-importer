@@ -110,14 +110,14 @@ import Testing
         extractModelResult: { _, _, progress in
             await calls.recordCall()
             await progress(.extracting)
-            return ModelExtractionResult(
+            return try ModelExtractionResult(
                 content: "{\"patient\":{},\"observations\":[]}",
                 promptSource: .builtInDefault
             )
         },
         validateIdentity: { _ in testIdentityReport },
         validateResult: { result, identity in
-            try HealthKitValidator.validate(rawLLMResponse: result, identityValidation: identity)
+            try HealthKitValidator(catalog: HealthKitMetricCatalog.load()).validate(response: result, identityValidation: identity)
         },
         formatResult: { try OutputFormatter.prettyPrinted($0) }
     )
@@ -340,11 +340,11 @@ private func makePipeline(
         validateInput: validateInput,
         extractModelResult: { _, _, progress in
             await progress(.extracting)
-            return ModelExtractionResult(content: modelResult, promptSource: promptSource)
+            return try ModelExtractionResult(content: modelResult, promptSource: promptSource)
         },
         validateIdentity: { _ in identity },
         validateResult: { result, identity in
-            try HealthKitValidator.validate(rawLLMResponse: result, identityValidation: identity)
+            try HealthKitValidator(catalog: HealthKitMetricCatalog.load()).validate(response: result, identityValidation: identity)
         },
         formatResult: { try OutputFormatter.prettyPrinted($0) }
     )
@@ -381,7 +381,7 @@ private func makeFailingPipeline(at failureStage: PipelineFailureStage) -> Healt
             if failureStage == .model {
                 throw PipelineFailure(stage: .model)
             }
-            return ModelExtractionResult(content: modelResult, promptSource: .builtInDefault)
+            return try ModelExtractionResult(content: modelResult, promptSource: .builtInDefault)
         },
         validateIdentity: { _ in
             if failureStage == .identity {
@@ -393,7 +393,7 @@ private func makeFailingPipeline(at failureStage: PipelineFailureStage) -> Healt
             if failureStage == .validation {
                 throw PipelineFailure(stage: .validation)
             }
-            return try HealthKitValidator.validate(rawLLMResponse: result, identityValidation: identity)
+            return try HealthKitValidator(catalog: HealthKitMetricCatalog.load()).validate(response: result, identityValidation: identity)
         },
         formatResult: { result in
             if failureStage == .formatting {

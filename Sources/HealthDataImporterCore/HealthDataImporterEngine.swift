@@ -157,8 +157,8 @@ struct HealthDataImportPipeline {
         LLMConfiguration,
         ImportProgressHandler
     ) async throws -> ModelExtractionResult
-    typealias IdentityValidator = @Sendable (String) async throws -> IdentityValidationReport
-    typealias ResultValidator = @Sendable (String, IdentityValidationReport) throws -> ValidationOutput
+    typealias IdentityValidator = @Sendable (ParsedHealthKitResponse) async throws -> IdentityValidationReport
+    typealias ResultValidator = @Sendable (ParsedHealthKitResponse, IdentityValidationReport) throws -> ValidationOutput
     typealias ResultFormatter = @Sendable (ValidationOutput) throws -> String
 
     let readDocument: DocumentLoader
@@ -200,18 +200,20 @@ struct HealthDataImportPipeline {
         progress: @escaping ImportProgressHandler = { _ in }
     ) async throws -> ProcessedImport {
         let extraction = try await extractModelResult(preparedImport.document, configuration, progress)
-        let result = extraction.content
+        let result = extraction.response
         try Task.checkCancellation()
         await progress(.validatingResults)
         try Task.checkCancellation()
         let identityValidation = try await validateIdentity(result)
         try Task.checkCancellation()
-        let validated = try validateResult(result, identityValidation)
+        let validated = try SourceEvidenceVerifier(catalog: HealthKitMetricCatalog.load()).validate(
+            validateResult(result, identityValidation), source: preparedImport.document.text
+        )
         try Task.checkCancellation()
 
         return ProcessedImport(
             output: try formatResult(validated),
-            documentDate: extractedDocumentDate(from: result) ?? preparedImport.locallyInferredDate,
+            documentDate: result.fallbackDate ?? preparedImport.locallyInferredDate,
             inputValidation: preparedImport.inputValidation,
             promptSource: extraction.promptSource,
             processingData: extraction.processingData
@@ -243,34 +245,33 @@ struct HealthDataImportPipeline {
         )
     }
 
-    private func extractedDocumentDate(from modelResult: String) -> String? {
-        let cleaned = JSONResultFormatter.cleanedJSONCandidate(modelResult)
-        let repaired = JSONRepair.repairCommonModelJSONIssues(cleaned)
-        for candidate in [cleaned, repaired] {
-            guard let data = candidate.data(using: .utf8),
-                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let summary = root["sourceSummary"] as? [String: Any],
-                  let date = summary["inferredPrimaryDate"] as? String,
-                  !date.isEmpty else {
-                continue
-            }
-            return date
-        }
-        return nil
-    }
 }
 
 struct ModelExtractionResult: Sendable, Equatable {
     let content: String
+    let response: ParsedHealthKitResponse
     let promptSource: PromptSource
     let processingData: ProcessingDataRepresentations
+
+    init(
+        response: ParsedHealthKitResponse,
+        content: String,
+        promptSource: PromptSource,
+        processingData: ProcessingDataRepresentations
+    ) {
+        self.response = response
+        self.content = content
+        self.promptSource = promptSource
+        self.processingData = processingData
+    }
 
     init(
         content: String,
         promptSource: PromptSource,
         processingData: ProcessingDataRepresentations = .empty
-    ) {
+    ) throws {
         self.content = content
+        response = try HealthKitResponseParser().parse(content)
         self.promptSource = promptSource
         self.processingData = processingData
     }

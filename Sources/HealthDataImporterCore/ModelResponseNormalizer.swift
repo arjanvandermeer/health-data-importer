@@ -8,55 +8,46 @@ struct ModelResponseNormalizer: Sendable {
         tokenizer: DocumentTokenizer,
         locallyInferredDate: InferredDocumentDate?
     ) throws -> String {
-        let providerNormalized: String
-        switch provider.responseNormalization {
-        case .standard:
-            providerNormalized = content
-        case .openRouter:
-            providerNormalized = try OpenRouterExtractionPostprocessor.sanitize(
-                content,
-                document: document
-            )
-        }
-
-        return try detokenize(
-            providerNormalized,
-            tokenizer: tokenizer,
+        try normalizeResponse(
+            content, from: provider, document: document, tokenizer: tokenizer,
             locallyInferredDate: locallyInferredDate
-        )
+        ).serialized()
     }
 
-    private func detokenize(
+    func normalizeResponse(
         _ content: String,
+        from provider: any HealthDataModelProvider,
+        document: ImportedDocument,
         tokenizer: DocumentTokenizer,
         locallyInferredDate: InferredDocumentDate?
-    ) throws -> String {
+    ) throws -> ParsedHealthKitResponse {
         let cleaned = JSONResultFormatter.cleanedJSONCandidate(content)
         let repaired = JSONRepair.repairCommonModelJSONIssues(cleaned)
 
         for candidate in [cleaned, repaired] {
             guard let data = candidate.data(using: .utf8),
-                  let object = try? JSONSerialization.jsonObject(with: data) else {
+                  var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 continue
             }
 
+            if provider.responseNormalization == .openRouter {
+                try OpenRouterExtractionPostprocessor.normalize(&object, document: document)
+            }
             let detokenized = LocalDateJSONRewriter.apply(
                 to: tokenizer.detokenizeJSONValue(object),
                 locallyInferredDate: locallyInferredDate
             )
-            guard JSONSerialization.isValidJSONObject(detokenized) else {
-                return tokenizer.detokenize(content)
+            guard let root = detokenized as? [String: Any] else {
+                throw ValidationError.expectedObject
             }
-
-            let detokenizedData = try JSONSerialization.data(withJSONObject: detokenized)
-            return String(data: detokenizedData, encoding: .utf8) ?? tokenizer.detokenize(content)
+            return ParsedHealthKitResponse(root: try root.mapValues(JSONValue.init(any:)))
         }
 
         if JSONResultFormatter.appearsIncompleteJSON(cleaned) {
             throw LLMClientError.outputIncomplete(Self.preview(cleaned))
         }
 
-        return tokenizer.detokenize(content)
+        throw ValidationError.invalidLLMJSON(Self.preview(cleaned), "Expected a JSON object.")
     }
 
     private static func preview(_ value: String) -> String {

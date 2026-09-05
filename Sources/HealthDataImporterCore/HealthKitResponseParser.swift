@@ -5,10 +5,32 @@ enum JSONRepairPolicy {
     case commonModelIssues
 }
 
-struct ParsedHealthKitResponse {
-    let extraction: JSONValue
-    let observations: [[String: Any]]
-    let fallbackDate: String?
+struct ParsedHealthKitResponse: Equatable, Sendable {
+    let root: [String: JSONValue]
+
+    var extraction: JSONValue { .object(root) }
+    func serialized() throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: root.mapValues(\.foundationValue)), as: UTF8.self)
+    }
+    var observations: [[String: Any]] {
+        guard case .array(let values) = root["observations"] else { return [] }
+        return values.compactMap { $0.foundationValue as? [String: Any] }
+    }
+    var fallbackDate: String? {
+        let source = root["sourceSummary"]?.foundationValue as? [String: Any]
+        let encounter = root["encounter"]?.foundationValue as? [String: Any]
+        return HealthKitValidationValueParser.firstNonEmptyString([
+            HealthKitValidationValueParser.string(source?["inferredPrimaryDate"]),
+            HealthKitValidationValueParser.string(encounter?["date"])
+        ])
+    }
+    var patient: ExtractedPatientIdentity {
+        let fields = root["patient"]?.foundationValue as? [String: Any]
+        return ExtractedPatientIdentity(
+            name: HealthKitValidationValueParser.string(fields?["name"]),
+            dateOfBirth: HealthKitValidationValueParser.string(fields?["dateOfBirth"])
+        )
+    }
 }
 
 struct HealthKitResponseParser {
@@ -25,18 +47,14 @@ struct HealthKitResponseParser {
             throw ValidationError.expectedObject
         }
 
-        let extraction: JSONValue
+        let extraction: [String: JSONValue]
         do {
-            extraction = try JSONValue(any: object)
+            extraction = try root.mapValues(JSONValue.init(any:))
         } catch {
             throw ValidationError.unsupportedJSONValue
         }
 
-        return ParsedHealthKitResponse(
-            extraction: extraction,
-            observations: root["observations"] as? [[String: Any]] ?? [],
-            fallbackDate: fallbackDate(from: root)
-        )
+        return ParsedHealthKitResponse(root: extraction)
     }
 
     private func parseJSONObject(_ cleaned: String) throws -> Any {
@@ -55,16 +73,6 @@ struct HealthKitResponseParser {
             }
             return repairedObject
         }
-    }
-
-    private func fallbackDate(from root: [String: Any]) -> String? {
-        let sourceSummary = root["sourceSummary"] as? [String: Any]
-        let encounter = root["encounter"] as? [String: Any]
-
-        return HealthKitValidationValueParser.firstNonEmptyString([
-            sourceSummary.flatMap { HealthKitValidationValueParser.string($0["inferredPrimaryDate"]) },
-            encounter.flatMap { HealthKitValidationValueParser.string($0["date"]) }
-        ])
     }
 
     private static func preview(_ value: String) -> String {
