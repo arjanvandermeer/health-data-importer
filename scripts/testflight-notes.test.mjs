@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
-const scriptPath = path.join(repositoryRoot, "iOS", "ci_scripts", "ci_post_xcodebuild.sh");
+const scriptPath = path.join(repositoryRoot, "iOS", "ci_scripts", "generate_testflight_notes.sh");
 
 function git(repository, ...arguments_) {
   return execFileSync("git", arguments_, { cwd: repository, encoding: "utf8" }).trim();
