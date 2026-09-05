@@ -158,3 +158,10 @@ offline gate and were executed separately. Signed-device checks and production
 deployment were not performed. PDF coverage reports text availability; it cannot
 distinguish a scanned page from an intentionally blank page, and does not claim
 OCR support. Oversized inputs fail visibly rather than being silently shortened.
+
+Mutation execution was unavailable as documented in `QUALITY.md`: no reviewed,
+immutable runner artifact is pinned. Its 40% threshold was not changed. Signed
+iCloud store/retrieve/delete remains a manual physical-device release check and
+was not performed. The matching acceptance scenarios are recorded in
+`Features/source-dates-and-completeness.feature` and
+`Features/unsupported-spreadsheets.feature`.
