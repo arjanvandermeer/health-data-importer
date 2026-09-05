@@ -165,3 +165,31 @@ iCloud store/retrieve/delete remains a manual physical-device release check and
 was not performed. The matching acceptance scenarios are recorded in
 `Features/source-dates-and-completeness.feature` and
 `Features/unsupported-spreadsheets.feature`.
+
+## Review follow-up: original-document access
+
+The automated review identified a repeat-preview resource leak. The new
+`DocumentPreviewAccess` owner closes any prior scope before acquiring another;
+the UI closes it on dismissal/disappearance. A regression first failed with six
+assertions against the original behavior, then passed for repeated same-file
+preview, replacement, denied access and repeated dismissal.
+
+The archive finding was checked against the live dependency chain:
+`CloudKitImportArchiveCoordinator.archive` calls `store.store`, while duplicate
+checking calls `store.assertNotDuplicate`. Both use `makeProtectedStagingCopy`,
+which already reacquires and releases source access around the copy. New tests
+exercise the actual view model and store/coordinator with a recording database
+for manual and automatic acceptance. They prove access is active during every
+copy, preparation has already released its scope, all four acquisitions/releases
+balance, and the archived bytes match. No extra long-lived scope was added.
+Focused regression command `swift test --filter
+'replacingOrRepeatingOriginalPreview|archiveReacquiresSourceAccess'` passed both
+tests (three cases). Live extraction behavior is unchanged by this follow-up;
+the previously recorded 30-call five-repetition run remains applicable.
+
+The follow-up full `COVERAGE_DIFF_BASE=origin/main ./scripts/quality-gate.sh`
+passed, including the iOS build. Coverage: 93.94% lines, 90.56% functions, 88.53%
+regions, 94.07% changed lines (460/489). The simulator recovery test rerun passed
+all 12 cases. Logs: `/private/tmp/hdi-review-followup-quality.log` and
+`/private/tmp/hdi-review-followup-ui.xcresult`. Signed-device and mutation checks
+remain unavailable as noted above. No thresholds or fixtures were changed.

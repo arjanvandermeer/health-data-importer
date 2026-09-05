@@ -43,3 +43,15 @@ Feature: Source-bound dates and complete prepared input
     When the user cancels or the deadline expires
     Then late completion does not update the current import
     And scoped document access is released when its operation finishes
+
+  Scenario: The original document is previewed repeatedly
+    Given an original document preview already holds security-scoped access
+    When the same or another document is opened for preview
+    Then the previous access is released before new access is acquired
+    And dismissal releases only the current granted access
+
+  Scenario: Archiving follows completed preparation
+    Given preparation has released security-scoped source access
+    When manual or automatic acceptance archives the document
+    Then duplicate checking and archiving each acquire access for their protected copy
+    And every granted access is released

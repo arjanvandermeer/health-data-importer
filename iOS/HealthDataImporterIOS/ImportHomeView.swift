@@ -21,7 +21,7 @@ struct ImportHomeView: View {
     @State private var viewModel: ImportViewModel
     @State private var path: [ImportRoute] = []
     @State private var originalPreviewURL: URL?
-    @State private var previewSecurityScope: URL?
+    @State private var previewAccess = DocumentPreviewAccess()
     @State private var portraitAssetName: String
     @State private var settings: ImportSettingsStore
     @State private var faceIDLockController: FaceIDLockController
@@ -135,13 +135,11 @@ struct ImportHomeView: View {
         .quickLookPreview($originalPreviewURL)
         .onChange(of: originalPreviewURL) { _, newValue in
             if newValue == nil {
-                previewSecurityScope?.stopAccessingSecurityScopedResource()
-                previewSecurityScope = nil
+                previewAccess.close()
             }
         }
         .onDisappear {
-            previewSecurityScope?.stopAccessingSecurityScopedResource()
-            previewSecurityScope = nil
+            previewAccess.close()
         }
         .fileImporter(
             isPresented: filePickerPresentation,
@@ -372,7 +370,7 @@ struct ImportHomeView: View {
 
     private func previewOriginalDocument() {
         guard let url = viewModel.originalDocumentURL else { return }
-        previewSecurityScope = url.startAccessingSecurityScopedResource() ? url : nil
+        previewAccess.open(url)
         originalPreviewURL = url
     }
 
