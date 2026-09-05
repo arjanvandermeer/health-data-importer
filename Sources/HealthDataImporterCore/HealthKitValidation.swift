@@ -41,7 +41,7 @@ struct HealthKitValidator {
         let observations = response.observations.enumerated().map { index, observation in
             observationValidator.validate(
                 index: index,
-                observation: observation,
+                observation: observation.jsonObject,
                 fallbackDate: response.fallbackDate
             )
         }

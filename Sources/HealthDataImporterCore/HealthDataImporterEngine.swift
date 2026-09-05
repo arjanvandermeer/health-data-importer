@@ -31,7 +31,7 @@ public struct PreparedImport: Sendable {
         documentType = document.documentType
         pageCount = document.pageCount
         fileSizeBytes = try? document.url.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(Int64.init)
-        originalOCRData = document.text
+        originalOCRData = document.securityScanText
         self.modelInput = modelInput
         self.document = document
         self.locallyInferredDate = locallyInferredDate
@@ -207,7 +207,7 @@ struct HealthDataImportPipeline {
         let identityValidation = try await validateIdentity(result)
         try Task.checkCancellation()
         let validated = try SourceEvidenceVerifier(catalog: HealthKitMetricCatalog.load()).validate(
-            validateResult(result, identityValidation), source: preparedImport.document.text
+            validateResult(result, identityValidation), source: preparedImport.document.securityScanText
         )
         try Task.checkCancellation()
 

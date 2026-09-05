@@ -50,7 +50,6 @@ enum TraceabilityCase: CaseIterable, Sendable {
 private struct TraceabilityProvider: HealthDataModelProvider {
     let openRouter: Bool
     let scenario: TraceabilityCase
-    var responseNormalization: ModelResponseNormalization { openRouter ? .openRouter : .standard }
 
     func extractAppleHealthData(
         from document: ImportedDocument,
@@ -84,4 +83,29 @@ private struct TraceabilityIdentity: ActiveUserIdentityProviding {
             contactsStatus: "test", healthKitDateOfBirth: nil, healthKitStatus: "test"
         )
     }
+}
+
+@Test func sourcePositionsAndOriginalDebugTextReferToUncompressedDocument() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("synthetic.html")
+    let filler = String(repeating: "<p>Background narrative without measurements.</p>", count: 3_000)
+    try ("<p>Report date 2026-07-05</p>" + filler + "<p>Height 178 cm</p>").write(
+        to: file, atomically: true, encoding: .utf8
+    )
+    let document = try DocumentReader.importDocument(from: file)
+    #expect(document.wasTruncated)
+    let processed = try await HealthDataImportPipeline.live(
+        identityProvider: TraceabilityIdentity(),
+        providerOverride: TraceabilityProvider(openRouter: true, scenario: .valid)
+    ).processImport(at: file, configuration: LLMConfiguration(apiKey: "test", model: "test", apiKeySource: "test"))
+    let root = try #require(JSONSerialization.jsonObject(with: Data(processed.output.utf8)) as? [String: Any])
+    let validation = try #require(root["validation"] as? [String: Any])
+    let observation = try #require((validation["observations"] as? [[String: Any]])?.first)
+    let evidence = try #require(observation["sourceEvidence"] as? [String: Any])
+    let expectedOffset = (document.securityScanText as NSString).range(of: "Height 178 cm").location
+    #expect(evidence["sourceOffset"] as? Int == expectedOffset)
+    #expect(evidence["occurrenceID"] as? String == "source:\(expectedOffset):13")
+    #expect(processed.processingData?.originalOCRData == document.securityScanText)
 }

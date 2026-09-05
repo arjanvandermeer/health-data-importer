@@ -108,7 +108,7 @@ struct DocumentEvidenceCompressorTests {
         let compressed = DocumentEvidenceCompressor(maxCharacters: 1_400).compress(source)
         let document = importedDocument(source: source, compressed: compressed)
 
-        let prompt = AppleFoundationPromptBuilder.userPrompt(for: document, candidates: [])
+        let prompt = ExtractionPromptBuilder.userPrompt(for: document, candidates: [])
 
         #expect(prompt.contains("COMPRESSION METADATA"))
         #expect(prompt.contains("reason: characterLimitExceeded"))

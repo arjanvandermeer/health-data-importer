@@ -323,7 +323,7 @@ struct CLIApplicationTests {
         #expect(standardOutput.contains("Model: apple-foundation"))
         #expect(standardOutput.contains("API key source: environment:OPENROUTER_API_KEY"))
         #expect(standardOutput.contains("Proxy auth token configured: true"))
-        #expect(standardOutput.contains("Prompt source: bundled resource: Prompts/apple-foundation.txt"))
+        #expect(standardOutput.contains("Prompt source: built-in default"))
         #expect(!standardOutput.contains("sk-private-api-key"))
         #expect(!standardOutput.contains("private-proxy-token"))
     }

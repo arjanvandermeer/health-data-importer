@@ -1,10 +1,8 @@
 import Foundation
 
-#if canImport(FoundationModels)
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-enum AppleFoundationPromptBuilder {
+enum ExtractionPromptBuilder {
     static func userPrompt(for document: ImportedDocument) -> String {
-        let candidates = (try? AppleFoundationObservationCandidateExtractor.extract(
+        let candidates = (try? ObservationCandidateExtractor.extract(
             from: document.text
         )) ?? []
         return userPrompt(for: document, candidates: candidates)
@@ -12,7 +10,7 @@ enum AppleFoundationPromptBuilder {
 
     static func userPrompt(
         for document: ImportedDocument,
-        candidates: [AppleFoundationObservationCandidate]
+        candidates: [ObservationCandidate]
     ) -> String {
         let unresolvedCandidates = candidates.filter { $0.deterministicCategory == "other" }
         let candidateList = unresolvedCandidates.isEmpty
@@ -58,4 +56,3 @@ enum AppleFoundationPromptBuilder {
         """
     }
 }
-#endif

@@ -110,6 +110,14 @@ func liveModelProviderParityRegression() async throws {
                         from: imported,
                         configuration: configuration
                     )
+                    if let outputDirectory = ProcessInfo.processInfo.environment["LIVE_MODEL_OUTPUT_DIRECTORY"] {
+                        let directory = URL(fileURLWithPath: outputDirectory, isDirectory: true)
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                        try response.write(
+                            to: directory.appendingPathComponent("\(provider.rawValue)-\(document.id)-\(run).json"),
+                            atomically: true, encoding: .utf8
+                        )
+                    }
                     recordings.append(
                         ProviderParityRecording(
                             provider: provider.rawValue,

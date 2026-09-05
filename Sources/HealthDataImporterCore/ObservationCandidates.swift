@@ -1,8 +1,6 @@
 import Foundation
 
-#if canImport(FoundationModels)
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-struct AppleFoundationObservationCandidate: Equatable, Sendable {
+struct ObservationCandidate: Equatable, Sendable {
     let id: String
     let rawLabel: String
     let value: String
@@ -12,29 +10,25 @@ struct AppleFoundationObservationCandidate: Equatable, Sendable {
     let deterministicCategory: String
 }
 
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-struct AppleFoundationObservationClassification: Equatable, Sendable {
+struct ObservationClassification: Equatable, Sendable {
     let candidateID: String
     let name: String
     let appleHealthCategory: String
 }
 
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-struct AppleFoundationProviderDiagnostics: Equatable, Sendable {
+struct ExtractionDiagnostics: Equatable, Sendable {
     let modelCallCount: Int
     let candidateCount: Int
     let modelClassifiedCount: Int
     let deterministicFallbackCount: Int
 }
 
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-struct AppleFoundationObservationReconciliation: Sendable {
-    let observations: [AppleFoundationObservation]
-    let diagnostics: AppleFoundationProviderDiagnostics
+struct ObservationReconciliation: Sendable {
+    let observations: [ExtractedObservation]
+    let diagnostics: ExtractionDiagnostics
 }
 
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-enum AppleFoundationObservationCandidateExtractor {
+enum ObservationCandidateExtractor {
     private enum SectionScope: Equatable {
         case unscoped
         case categorized(String)
@@ -57,7 +51,7 @@ enum AppleFoundationObservationCandidateExtractor {
         let deterministicCategory: String
     }
 
-    static func extract(from documentText: String) throws -> [AppleFoundationObservationCandidate] {
+    static func extract(from documentText: String) throws -> [ObservationCandidate] {
         let catalog = try HealthKitMetricCatalog.load()
         let registry = try DigitBearingTermRegistry.loadBundled()
         var sectionScope = SectionScope.unscoped
@@ -85,11 +79,11 @@ enum AppleFoundationObservationCandidateExtractor {
 
         let uniqueDrafts = unique(drafts)
         guard uniqueDrafts.count <= maximumCandidateCount else {
-            throw AppleFoundationObservationCandidateError.tooManyCandidates(maximumCandidateCount)
+            throw ObservationCandidateError.tooManyCandidates(maximumCandidateCount)
         }
 
         return uniqueDrafts.enumerated().map { index, draft in
-            AppleFoundationObservationCandidate(
+            ObservationCandidate(
                 id: candidateID(for: index),
                 rawLabel: draft.rawLabel,
                 value: draft.value,
@@ -99,6 +93,12 @@ enum AppleFoundationObservationCandidateExtractor {
                 deterministicCategory: draft.deterministicCategory
             )
         }
+    }
+
+    private static func isMeasurementName(_ name: String) -> Bool {
+        !["clinician", "doctor", "provider", "patient", "patient name", "sex", "clinic",
+          "organization", "page", "report id", "report date", "date of birth", "status"]
+            .contains(name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     private static func draftsInLine(
@@ -129,7 +129,7 @@ enum AppleFoundationObservationCandidateExtractor {
             let unit = Range(match.range(at: 3), in: line).map {
                 String(line[$0]).trimmingCharacters(in: .whitespacesAndNewlines)
             }.flatMap { $0.isEmpty ? nil : $0 }
-            guard AppleFoundationSourceEvidenceResolver.isMeasurementName(rawLabel) else {
+            guard isMeasurementName(rawLabel) else {
                 return nil
             }
 
@@ -179,6 +179,21 @@ enum AppleFoundationObservationCandidateExtractor {
                 mapping.appleHealthCategory,
                 true
             )
+        }
+
+        // A known metric can appear inside prose or after another measurement on
+        // the same line. Only linking words may follow its name before the value.
+        let aliases = catalog.mappings.flatMap { mapping in
+            mapping.matchingNames.map { ($0, mapping) }
+        }.sorted { $0.0.count > $1.0.count }
+        for (alias, mapping) in aliases {
+            let pattern = #"(?<![\p{L}\p{N}])"# + NSRegularExpression.escapedPattern(for: alias)
+                + #"(?:[ \t]+(?:was|is|measured|at|of))*$"#
+            if let range = rawLabel.range(of: pattern, options: [.regularExpression, .caseInsensitive]),
+               ["", "her", "his", "their", "the patient's", "patient's", "and", "measured"]
+                .contains(rawLabel[..<range.lowerBound].trimmingCharacters(in: .whitespaces).lowercased()) {
+                return (mapping.promptNames[0], mapping.appleHealthCategory, true)
+            }
         }
 
         return (
@@ -299,12 +314,11 @@ enum AppleFoundationObservationCandidateExtractor {
         + #")[ \t]*[:=]?[ \t]+("# + valuePattern + #")[ \t]*("# + unitPattern + #")?"#
 }
 
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-enum AppleFoundationObservationReconciler {
+enum ObservationReconciler {
     static func reconcile(
-        candidates: [AppleFoundationObservationCandidate],
-        classifications: [AppleFoundationObservationClassification]
-    ) -> AppleFoundationObservationReconciliation {
+        candidates: [ObservationCandidate],
+        classifications: [ObservationClassification]
+    ) -> ObservationReconciliation {
         let uniqueCandidates = unique(candidates)
         let classificationsByID = Dictionary(grouping: classifications, by: \.candidateID)
         var modelClassifiedCount = 0
@@ -318,7 +332,7 @@ enum AppleFoundationObservationReconciler {
                 modelClassifiedCount += 1
             }
 
-            return AppleFoundationObservation(
+            return ExtractedObservation(
                 appleHealthCategory: acceptedClassification?.appleHealthCategory
                     ?? candidate.deterministicCategory,
                 name: acceptedClassification?.name ?? candidate.deterministicName,
@@ -333,9 +347,9 @@ enum AppleFoundationObservationReconciler {
             )
         }
 
-        return AppleFoundationObservationReconciliation(
+        return ObservationReconciliation(
             observations: observations,
-            diagnostics: AppleFoundationProviderDiagnostics(
+            diagnostics: ExtractionDiagnostics(
                 modelCallCount: 1,
                 candidateCount: uniqueCandidates.count,
                 modelClassifiedCount: modelClassifiedCount,
@@ -345,9 +359,9 @@ enum AppleFoundationObservationReconciler {
     }
 
     private static func acceptedClassification(
-        _ classifications: [AppleFoundationObservationClassification]?,
-        for candidate: AppleFoundationObservationCandidate
-    ) -> AppleFoundationObservationClassification? {
+        _ classifications: [ObservationClassification]?,
+        for candidate: ObservationCandidate
+    ) -> ObservationClassification? {
         guard candidate.deterministicCategory == "other",
               let classifications,
               classifications.count == 1,
@@ -362,12 +376,9 @@ enum AppleFoundationObservationReconciler {
 
     private static func nameIsTraceable(
         _ modelName: String,
-        to candidate: AppleFoundationObservationCandidate
+        to candidate: ObservationCandidate
     ) -> Bool {
-        if candidate.sourceText.range(
-            of: modelName,
-            options: [.caseInsensitive, .diacriticInsensitive]
-        ) != nil {
+        if candidate.rawLabel.compare(modelName, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame {
             return true
         }
 
@@ -387,8 +398,8 @@ enum AppleFoundationObservationReconciler {
     }
 
     private static func unique(
-        _ candidates: [AppleFoundationObservationCandidate]
-    ) -> [AppleFoundationObservationCandidate] {
+        _ candidates: [ObservationCandidate]
+    ) -> [ObservationCandidate] {
         var seen = Set<String>()
         return candidates.filter { candidate in
             let key = [candidate.deterministicName, candidate.value, candidate.unit ?? ""]
@@ -403,36 +414,34 @@ enum AppleFoundationObservationReconciler {
     ])
 }
 
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-struct AppleFoundationObservationCandidatePipelineOutput<Metadata> {
+struct ObservationCandidatePipelineOutput<Metadata> {
     let metadata: Metadata
-    let reconciliation: AppleFoundationObservationReconciliation
+    let reconciliation: ObservationReconciliation
 }
 
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-enum AppleFoundationObservationCandidatePipeline {
+enum ObservationCandidatePipeline {
     static func run<Metadata>(
         documentText: String,
-        request: ([AppleFoundationObservationCandidate]) async throws -> (
+        request: ([ObservationCandidate]) async throws -> (
             metadata: Metadata,
-            classifications: [AppleFoundationObservationClassification]
+            classifications: [ObservationClassification]
         )
-    ) async throws -> AppleFoundationObservationCandidatePipelineOutput<Metadata> {
-        let candidates = try AppleFoundationObservationCandidateExtractor.extract(from: documentText)
+    ) async throws -> ObservationCandidatePipelineOutput<Metadata> {
+        let candidates = try ObservationCandidateExtractor.extract(from: documentText)
         return try await run(candidates: candidates, request: request)
     }
 
     static func run<Metadata>(
-        candidates: [AppleFoundationObservationCandidate],
-        request: ([AppleFoundationObservationCandidate]) async throws -> (
+        candidates: [ObservationCandidate],
+        request: ([ObservationCandidate]) async throws -> (
             metadata: Metadata,
-            classifications: [AppleFoundationObservationClassification]
+            classifications: [ObservationClassification]
         )
-    ) async throws -> AppleFoundationObservationCandidatePipelineOutput<Metadata> {
+    ) async throws -> ObservationCandidatePipelineOutput<Metadata> {
         let response = try await request(candidates)
-        return AppleFoundationObservationCandidatePipelineOutput(
+        return ObservationCandidatePipelineOutput(
             metadata: response.metadata,
-            reconciliation: AppleFoundationObservationReconciler.reconcile(
+            reconciliation: ObservationReconciler.reconcile(
                 candidates: candidates,
                 classifications: response.classifications
             )
@@ -440,14 +449,13 @@ enum AppleFoundationObservationCandidatePipeline {
     }
 }
 
-enum AppleFoundationObservationCandidateError: LocalizedError, Equatable {
+enum ObservationCandidateError: LocalizedError, Equatable {
     case tooManyCandidates(Int)
 
     var errorDescription: String? {
         switch self {
         case .tooManyCandidates(let maximum):
-            return "The document contains more than \(maximum) observation candidates, so Apple Foundation processing was stopped."
+            return "The document contains more than \(maximum) observation candidates, so document processing was stopped."
         }
     }
 }
-#endif

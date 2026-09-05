@@ -12,9 +12,9 @@ struct ParsedHealthKitResponse: Equatable, Sendable {
     func serialized() throws -> String {
         String(decoding: try JSONSerialization.data(withJSONObject: root.mapValues(\.foundationValue)), as: UTF8.self)
     }
-    var observations: [[String: Any]] {
+    var observations: [ExtractedObservation] {
         guard case .array(let values) = root["observations"] else { return [] }
-        return values.compactMap { $0.foundationValue as? [String: Any] }
+        return values.compactMap { $0.foundationValue as? [String: Any] }.map(ExtractedObservation.init(fields:))
     }
     var fallbackDate: String? {
         let source = root["sourceSummary"]?.foundationValue as? [String: Any]
@@ -38,6 +38,18 @@ struct HealthKitResponseParser {
 
     init(repairPolicy: JSONRepairPolicy = .commonModelIssues) {
         self.repairPolicy = repairPolicy
+    }
+
+    static func parseProviderResponse(_ content: String) throws -> ParsedHealthKitResponse {
+        do {
+            return try HealthKitResponseParser().parse(content)
+        } catch {
+            let cleaned = JSONResultFormatter.cleanedJSONCandidate(content)
+            if JSONResultFormatter.appearsIncompleteJSON(cleaned) {
+                throw LLMClientError.outputIncomplete(Self.preview(cleaned))
+            }
+            throw error
+        }
     }
 
     func parse(_ rawLLMResponse: String) throws -> ParsedHealthKitResponse {

@@ -57,9 +57,11 @@ struct ExtractionPipeline: Sendable {
             prompt: prompt
         )
         let response = try responseNormalizer.normalizeResponse(
-            exchange.rawResponse,
-            from: provider,
-            document: tokenizedDocument,
+            exchange.response,
+            document: tokenizedDocument.replacing(
+                fileName: tokenizedDocument.fileName,
+                text: exchange.modelDocumentText ?? tokenizedDocument.text
+            ),
             tokenizer: tokenizer,
             locallyInferredDate: locallyInferredDate
         )
@@ -70,7 +72,7 @@ struct ExtractionPipeline: Sendable {
             content: normalizedContent,
             promptSource: prompt.source,
             processingData: ProcessingDataRepresentations(
-                originalOCRData: document.text,
+                originalOCRData: document.securityScanText,
                 modelInput: exchange.modelInput,
                 modelResponse: exchange.rawResponse,
                 untokenizedData: normalizedContent

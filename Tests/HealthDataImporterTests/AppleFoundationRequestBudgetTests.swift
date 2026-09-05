@@ -119,10 +119,10 @@ struct AppleFoundationRequestBudgetTests {
     @Test func measuredBudgetAcceptsARequestExactlyAtTheContextBoundary() async throws {
         guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else { return }
         let document = requestBudgetDocument(text: "Height 178 cm")
-        let candidates = try AppleFoundationObservationCandidateExtractor.extract(
+        let candidates = try ObservationCandidateExtractor.extract(
             from: document.text
         )
-        let userPrompt = AppleFoundationPromptBuilder.userPrompt(
+        let userPrompt = ExtractionPromptBuilder.userPrompt(
             for: document,
             candidates: candidates
         )

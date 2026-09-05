@@ -6,7 +6,7 @@ import FoundationModels
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 struct AppleFoundationPreparedRequest: Sendable {
     let document: ImportedDocument
-    let candidates: [AppleFoundationObservationCandidate]
+    let candidates: [ObservationCandidate]
     let userPrompt: String
     let measuredInputTokens: Int?
 }
@@ -111,10 +111,10 @@ enum AppleFoundationRequestBudget {
                 document,
                 maximumDocumentCharacters: characterLimit
             )
-            let candidates = try AppleFoundationObservationCandidateExtractor.extract(
+            let candidates = try ObservationCandidateExtractor.extract(
                 from: preparedDocument.text
             )
-            let userPrompt = AppleFoundationPromptBuilder.userPrompt(
+            let userPrompt = ExtractionPromptBuilder.userPrompt(
                 for: preparedDocument,
                 candidates: candidates
             )

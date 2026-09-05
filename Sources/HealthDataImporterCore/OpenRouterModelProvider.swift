@@ -56,7 +56,6 @@ struct OpenRouterRequestBuilder: Sendable {
 }
 
 struct OpenRouterModelProvider: HealthDataModelProvider {
-    let responseNormalization = ModelResponseNormalization.openRouter
     private let requestBuilder: OpenRouterRequestBuilder
     private let transport: any OpenRouterTransport
 

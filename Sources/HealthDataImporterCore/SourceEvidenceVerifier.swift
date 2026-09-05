@@ -7,7 +7,15 @@ struct ObservationSourceEvidence: Encodable, Equatable, Sendable {
     let originalValue: String
     let originalUnit: String?
 
-    var occurrenceID: String { "source:\(sourceOffset):\(sourceLength)" }
+    let occurrenceID: String
+
+    init(sourceOffset: Int, sourceLength: Int, originalValue: String, originalUnit: String?) {
+        self.sourceOffset = sourceOffset
+        self.sourceLength = sourceLength
+        self.originalValue = originalValue
+        self.originalUnit = originalUnit
+        occurrenceID = "source:\(sourceOffset):\(sourceLength)"
+    }
 }
 
 struct SourceEvidenceVerifier {

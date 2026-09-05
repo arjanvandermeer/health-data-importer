@@ -100,17 +100,10 @@ enum OpenRouterHealthExtractionSchema {
                 "reason": nullableString,
                 "sourceText": nullableString
             ]),
-            "observations": array(items: object(properties: [
-                "appleHealthCategory": string,
+            "observationClassifications": array(items: object(properties: [
+                "candidateID": string,
                 "name": string,
-                "value": nullableString,
-                "unit": nullableString,
-                "referenceRange": nullableString,
-                "status": nullableString,
-                "date": nullableString,
-                "time": nullableString,
-                "endDateOrTime": nullableString,
-                "sourceText": nullableString
+                "appleHealthCategory": string
             ])),
             "medications": openArray,
             "conditions": openArray,

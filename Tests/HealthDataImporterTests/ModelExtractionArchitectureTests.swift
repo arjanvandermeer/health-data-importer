@@ -112,7 +112,6 @@ import Testing
     )
 
     #expect(result == content)
-    #expect(provider.responseNormalization == .openRouter)
 }
 
 @Test func openRouterProviderSurfacesTransportFailureAndTokenLimit() async throws {
@@ -252,40 +251,15 @@ import Testing
     }
 }
 
-@Test func responseNormalizerAppliesOpenRouterPolicyOutsideTransportProvider() throws {
+@Test func responseNormalizerRejectsValuelessObservations() throws {
     let document = testModelDocument(text: "Activity note")
-    let tokenizer = try DocumentTokenizer()
-    let tokenized = try tokenizer.tokenizeDocument(
-        fileName: document.fileName,
-        text: document.text
-    )
-    let tokenizedDocument = document.replacing(
-        fileName: tokenized.tokenizedFileName,
-        text: tokenized.tokenizedText
-    )
-    let content = #"{"observations":[{"name":"Activity","value":null}]}"#
-    let normalizer = ModelResponseNormalizer()
-
-    let standard = try normalizer.normalize(
-        content,
-        from: StaticModelProvider(content: content),
-        document: tokenizedDocument,
-        tokenizer: tokenizer,
+    let normalized = try ModelResponseNormalizer().normalize(
+        #"{"observations":[{"name":"Activity","value":null}]}"#,
+        document: document,
+        tokenizer: DocumentTokenizer(),
         locallyInferredDate: nil
     )
-    let openRouter = try normalizer.normalize(
-        content,
-        from: OpenRouterModelProvider(transport: StubOpenRouterTransport(
-            data: Data(),
-            response: testHTTPResponse(statusCode: 200)
-        )),
-        document: tokenizedDocument,
-        tokenizer: tokenizer,
-        locallyInferredDate: nil
-    )
-
-    #expect(try observationCount(in: standard) == 1)
-    #expect(try observationCount(in: openRouter) == 0)
+    #expect(try observationCount(in: normalized) == 0)
 }
 
 @Test func responseNormalizerRejectsIncompleteJSONWithBoundedPreview() throws {
@@ -296,7 +270,6 @@ import Testing
     do {
         _ = try ModelResponseNormalizer().normalize(
             partial,
-            from: StaticModelProvider(content: partial),
             document: document,
             tokenizer: tokenizer,
             locallyInferredDate: nil
@@ -308,10 +281,12 @@ import Testing
     }
 }
 
-@Test func promptEvidenceExtractorStopsBeforeOversizedLines() {
+@Test func sharedPromptPreservesLongSourceLinesWithoutAnExtraTruncatedCopy() {
     let oversizedLine = "Measurement TOKEN_AAAA " + String(repeating: "x", count: 8_100)
 
-    #expect(OpenRouterMeasurementEvidenceExtractor.evidenceBlock(for: oversizedLine).isEmpty)
+    let prompt = Prompt.userMessage(for: testModelDocument(text: oversizedLine))
+    #expect(prompt.components(separatedBy: oversizedLine).count == 2)
+    #expect(!prompt.contains("SOURCE MEASUREMENT LINES"))
 }
 
 @Test func llmClientErrorsKeepActionableDescriptions() {
