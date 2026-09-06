@@ -206,6 +206,21 @@ import HealthDataImporterCore
     #expect(ImportObservationDecision.unsupported.title == "Unsupported")
 }
 
+@Test(arguments: [nil, "", " \n", "2025-06-16", "June 2025", " 2024-02-29 "] as [String?])
+func measurementDateDescriptionPreservesSourceDatesWithoutInventingPrecision(date: String?) {
+    for decision in ImportObservationDecision.allCases {
+        let observation = ImportObservationPresentation(
+            index: 0, name: "Weight", value: "72", unit: "kg", date: date,
+            category: nil, appleHealthKey: nil, canonicalValue: nil, canonicalUnit: nil,
+            sourceText: "Weight 72 kg", decision: decision, reasons: []
+        )
+        let trimmed = date?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        #expect(observation.measurementDateDescription == (trimmed.isEmpty
+            ? "Measurement date unavailable" : "Measured: \(trimmed)"))
+        #expect(observation.date == date)
+    }
+}
+
 @Test func structuredResultUsesValidatedFallbacksAndOmitsEmptyMetadata() throws {
     let processed = ProcessedImport(
         output: """

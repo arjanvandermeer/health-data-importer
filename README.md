@@ -222,6 +222,11 @@ It does not contain filenames, names, raw OCR, prompts, model responses, or the
 source line itself. The encrypted archived extraction retains the source text
 that can be verified against the evidence hash.
 
+Each Import Review metric shows its own measurement date in both the visible row
+and its accessibility label, including rejected and unsupported metrics. Dates
+retain their extracted precision; absent dates say "Measurement date unavailable"
+instead of falling back to the report date.
+
 Import Review uses a compact navigation title so the document and results begin
 directly below the back navigation, without a reserved large-title gap.
 It also exposes selectable, scrollable views of the original OCR

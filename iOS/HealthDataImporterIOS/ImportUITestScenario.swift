@@ -406,8 +406,8 @@ struct ImportUITestScenarioView: View {
         "clinician": {"name":"Dr. Sample Clinician"},
         "observations": [
           {"name":"Weight","value":"72","unit":"kg","date":"2025-06-16","sourceText":"Weight 72 kg"},
-          {"name":"Temperature","value":"51","unit":"C","date":"2025-06-16","sourceText":"Temperature 51 C"},
-          {"name":"LDL / HDL ratio","value":"2.4","date":"2025-06-16","sourceText":"LDL / HDL ratio 2.4"}
+          {"name":"Temperature","value":"51","unit":"C","date":"2025-06-15","sourceText":"2025-06-15 Temperature 51 C"},
+          {"name":"LDL / HDL ratio","value":"2.4","date":null,"sourceText":"LDL / HDL ratio 2.4"}
         ]
       },
       "identityValidation": {"decision":"accept","reasons":[]},
@@ -415,8 +415,8 @@ struct ImportUITestScenarioView: View {
         "summary": {"totalObservations":3,"accepted":1,"rejected":1,"unsupported":1},
         "observations": [
           {"index":0,"name":"Weight","value":"72","unit":"kg","date":"2025-06-16","appleHealthCategory":"bodyMeasurement","appleHealthKey":"HKQuantityTypeIdentifierBodyMass","canonicalValue":"72","canonicalUnit":"kg","decision":"accept","reasons":[]},
-          {"index":1,"name":"Temperature","value":"51","unit":"C","date":"2025-06-16","appleHealthCategory":"vital","appleHealthKey":"HKQuantityTypeIdentifierBodyTemperature","canonicalValue":"51","canonicalUnit":"degC","decision":"reject","reasons":["Outside the supported safety range"]},
-          {"index":2,"name":"LDL / HDL ratio","value":"2.4","date":"2025-06-16","appleHealthCategory":"other","decision":"unsupported","reasons":["No matching Apple Health data type"]}
+          {"index":1,"name":"Temperature","value":"51","unit":"C","date":"2025-06-15","appleHealthCategory":"vital","appleHealthKey":"HKQuantityTypeIdentifierBodyTemperature","canonicalValue":"51","canonicalUnit":"degC","decision":"reject","reasons":["Outside the supported safety range"]},
+          {"index":2,"name":"LDL / HDL ratio","value":"2.4","date":null,"appleHealthCategory":"other","decision":"unsupported","reasons":["No matching Apple Health data type"]}
         ]
       }
     }
