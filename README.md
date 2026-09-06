@@ -162,16 +162,16 @@ those are the formats currently extractable on iOS. OCR and prompt-injection
 validation happen locally first. When **Before analysis** is on under Settings >
 **Import Workflow**,
 Before Analysis then shows the file metadata, selected model and privacy mode,
-and (when developer diagnostics are enabled) the exact OCR text and tokenized
+and (when developer diagnostics are enabled) the exact OCR text and prepared
 model input. No model request is made until the user chooses **Analyze Document**.
 The screen omits the optional-pause Settings reminder; model disclosures and
 required missing-page warnings remain visible.
 Hosted-model confirmation, Before Analysis, Processing and Import Review share
 the same disclosure naming the selected model and OpenRouter, including the
-warning that tokenization does not guarantee anonymity. Review uses the import's
+warning that tokenization does not guarantee anonymity, or that original health information leaves the device when tokenization is off. Review uses the import's
 provider configuration even after temporary preparation data is released; later
 settings changes cannot relabel a remote extraction as on-device.
-Turning the setting off starts model analysis immediately after local preparation.
+Turning **Before analysis** off starts model analysis immediately after local preparation.
 
 The same **Import Workflow** section contains **After analysis**, which controls
 review before writing extracted values to Apple Health. Disabling review retains
@@ -265,7 +265,7 @@ Changing the Ready, Rejected, or Unsupported filter returns to the document
 header. The navigation bar remains opaque while scrolling, including when debug
 details keep an empty category scrollable.
 It also exposes selectable, scrollable views of the original OCR
-text, exact tokenized model input, unmodified model response, and locally
+text, exact prepared model input, unmodified model response, and locally
 untokenized response. These sensitive representations remain in memory for the
 pending review only. They are never placed on the clipboard automatically,
 archived, logged, added to analytics, or attached to Sentry. They are cleared
@@ -488,7 +488,9 @@ The expected-result JSON fixtures remain test-only and are not copied.
 
 ## Tokenization and privacy
 
-Before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is retained only as private archive metadata. A separate model-facing copy is replaced first with a neutral display name such as `Health document.pdf`; neither OpenRouter nor Apple Foundation Models receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called.
+Settings includes **Model Data Privacy > Tokenize model data**, enabled by default for new and existing installations. It applies to both Apple Foundation Models and hosted models and persists when switching models. Turning it off requires confirmation: original document text, filenames, and health values then reach the selected model without token replacement. Apple processing remains on-device; hosted processing sends these originals off-device. Settings and import screens show an off-state warning. Preview, execution, and debug views share the same prepared request and tokenization choice; changing configuration invalidates an already prepared import. Transport authentication, source validation, original-document archival, and temporary-data cleanup are unchanged. The CLI remains tokenized by default.
+
+With tokenization enabled, before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is retained only as private archive metadata. A separate model-facing copy is replaced first with a neutral display name such as `Health document.pdf`; neither OpenRouter nor Apple Foundation Models receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called. The following token-specific protections apply when the setting is enabled:
 
 - The privacy-safe display filename is replaced with `TOKEN_FILENAME`. Detokenization restores only that neutral name, never the original filename.
 - Email addresses are replaced with `TOKEN_EMAIL_ADDRESS`, then `TOKEN_EMAIL_ADDRESS_AAAA`, and so on.

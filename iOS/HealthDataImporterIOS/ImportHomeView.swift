@@ -202,6 +202,7 @@ struct ImportHomeView: View {
                 selectedFileName: viewModel.selectedFileName,
                 backToPreparation: settings.enableIntermediateScreen ? { viewModel.retryImport() } : nil,
                 usesHostedModel: viewModel.providerCapability.isHosted,
+                tokenizeModelData: viewModel.providerCapability.tokenizeModelData,
                 hostedModelDisplayName: viewModel.providerCapability.modelName,
                 requiresImportReview: settings.requireImportReview,
                 showProcessingDebugButtons: settings.showProcessingDebugButtons,
@@ -508,7 +509,9 @@ struct BeforeAnalysisScreen: View {
                 documentDisclosure
                 if !context.completeness.isPartial { modelDisclosure }
                 if context.providerCapability.isHosted {
-                    HostedModelDisclosure(selectedModelDisplayName: context.providerCapability.modelName)
+                    HostedModelDisclosure(selectedModelDisplayName: context.providerCapability.modelName, tokenizeModelData: context.providerCapability.tokenizeModelData)
+                } else if !context.providerCapability.tokenizeModelData {
+                    TokenizationOffDisclosure()
                 }
                 if context.completeness.isPartial {
                     DocumentCoverageCard(completeness: context.completeness, title: "Some pages couldn’t be read", viewOriginal: viewOriginal)
@@ -638,7 +641,7 @@ struct BeforeAnalysisScreen: View {
     private func preparationStatus(for sheet: ProcessingDataSheet) -> String {
         switch sheet {
         case .originalOCR: "Recognized text from the document · Ready"
-        case .modelInput: "Tokenized preview · Ready"
+        case .modelInput: context.providerCapability.tokenizeModelData ? "Tokenized preview · Ready" : "Original data preview · Ready"
         case .modelResponse: "Not available before analysis"
         case .untokenized: "Not available before analysis"
         }
@@ -692,6 +695,7 @@ struct ProcessingScreen: View {
     var selectedFileName: String? = nil
     var backToPreparation: (() -> Void)? = nil
     let usesHostedModel: Bool
+    var tokenizeModelData: Bool = true
     let hostedModelDisplayName: String
     let requiresImportReview: Bool
     let showProcessingDebugButtons: Bool
@@ -712,7 +716,9 @@ struct ProcessingScreen: View {
                 }
 
                 if usesHostedModel {
-                    HostedModelDisclosure(selectedModelDisplayName: modelName)
+                    HostedModelDisclosure(selectedModelDisplayName: modelName, tokenizeModelData: tokenizeModelData)
+                } else if !tokenizeModelData {
+                    TokenizationOffDisclosure()
                 }
 
                 if !requiresImportReview, state.failure == nil, context?.completeness.isPartial != true {
@@ -786,7 +792,7 @@ struct ProcessingScreen: View {
     private var processingContext: some View {
         WorkflowStageContext(
             title: context?.fileName ?? state.fileName ?? selectedFileName ?? "Health document",
-            detail: "\(modelName) · \((usesHostedModel ? ImportModelSelection.hosted : .appleFoundation).processingDetail)",
+            detail: "\(modelName) · \(context?.providerCapability.processingDetail ?? (usesHostedModel ? "Remote · OpenRouter" : "On-device · Private"))",
             badge: state.failure?.documentRecovery == nil ? "Analyzing" : "Not analyzed",
             accessibilityIdentifier: "processing-model-metadata"
         )
@@ -1077,7 +1083,9 @@ struct ImportReviewScreen: View {
                     documentContext
                         .id("review-document-context")
                     if providerCapability.isHosted {
-                        HostedModelDisclosure(selectedModelDisplayName: providerCapability.modelName)
+                        HostedModelDisclosure(selectedModelDisplayName: providerCapability.modelName, tokenizeModelData: providerCapability.tokenizeModelData)
+                    } else if !providerCapability.tokenizeModelData {
+                        TokenizationOffDisclosure()
                     }
                     if result.completeness.isPartial {
                         DocumentCoverageCard(completeness: result.completeness, title: "Partial document", viewOriginal: viewOriginal)
@@ -1498,7 +1506,7 @@ private enum ProcessingDataSheet: String, CaseIterable, Identifiable {
     var rowDetail: String {
         switch self {
         case .originalOCR: "Recognized document text"
-        case .modelInput: "Tokenized request"
+        case .modelInput: "Prepared model request"
         case .modelResponse: "Structured extraction"
         case .untokenized: "Local traceability source"
         }

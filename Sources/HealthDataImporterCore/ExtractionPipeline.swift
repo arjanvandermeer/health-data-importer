@@ -18,16 +18,28 @@ struct ExtractionPipeline: Sendable {
         guard document.completeness.addingOmissions(from: document.compressionMetadata, source: document.securityScanText).omissions.isEmpty else {
             throw DocumentCompletenessError.tooLong
         }
-        let prompt = try PromptResolver.resolve(for: configuration)
-        let tokenizer = try DocumentTokenizer()
-        let tokenized = try tokenizer.tokenizeDocument(fileName: document.modelFacingFileName, text: document.text)
-        let tokenizedDocument = document.replacing(fileName: tokenized.tokenizedFileName, text: tokenized.tokenizedText)
+        let resolvedPrompt = try PromptResolver.resolve(for: configuration)
+        let prompt = configuration.tokenizeModelData ? resolvedPrompt : ResolvedPrompt(
+            content: resolvedPrompt.content + "\n\nINPUT MODE: Tokenization is disabled. The document contains original text and values. Extract source values verbatim; do not invent TOKEN_ placeholders. Token-preservation instructions apply only to placeholders actually present in the source.",
+            source: resolvedPrompt.source
+        )
+        let modelDocument: ImportedDocument
+        let detokenizer: DocumentDetokenizer
+        if configuration.tokenizeModelData {
+            let tokenizer = try DocumentTokenizer()
+            let tokenized = try tokenizer.tokenizeDocument(fileName: document.modelFacingFileName, text: document.text)
+            modelDocument = document.replacing(fileName: tokenized.tokenizedFileName, text: tokenized.tokenizedText)
+            detokenizer = tokenizer.detokenizer
+        } else {
+            modelDocument = document
+            detokenizer = DocumentDetokenizer(replacements: [:])
+        }
         let request = try await providerFactory.provider(for: configuration).prepareRequest(
-            for: tokenizedDocument, configuration: configuration, prompt: prompt
+            for: modelDocument, configuration: configuration, prompt: prompt
         )
         return PreparedModelExtraction(
-            request: request, document: tokenizedDocument,
-            detokenizer: tokenizer.detokenizer, promptSource: prompt.source,
+            request: request, document: modelDocument,
+            detokenizer: detokenizer, promptSource: prompt.source,
             locallyInferredDate: DocumentDateInferrer.inferPrimaryDate(from: document.text),
             responseNormalizer: responseNormalizer
         )
