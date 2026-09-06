@@ -725,7 +725,7 @@ struct ProcessingScreen: View {
                     }
 
                     Text((requiresImportReview || context?.completeness.isPartial == true)
-                        ? "Next: Import Review when ‘Require import review’ is enabled."
+                        ? "Next: Import Review when ‘After analysis’ is enabled."
                         : "Next: validated metrics are imported automatically after analysis.")
                         .font(.caption)
                         .foregroundStyle(.secondary)

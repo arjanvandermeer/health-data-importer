@@ -57,24 +57,33 @@ struct SettingsScreen: View {
                 }
             }
 
-            Section("PROCESSING") {
+            Section("IMPORT WORKFLOW") {
                 Toggle(isOn: $settings.enableIntermediateScreen) {
                     settingLabel(
-                        "Enable intermediate screen",
-                        subtitle: "Pause before model analysis"
+                        "Before analysis",
+                        subtitle: "Pause to confirm the document and model"
                     )
                 }
                 .accessibilityIdentifier("enable-intermediate-screen")
-            }
-
-            Section {
-                Label(
-                    "Originals are stored automatically. Temporary OCR and model data is always deleted.",
-                    systemImage: "info.circle.fill"
+                Toggle(isOn: requireImportReviewBinding) {
+                    settingLabel(
+                        "After analysis",
+                        subtitle: "Review extracted values before writing to Apple Health"
+                    )
+                }
+                .accessibilityIdentifier("require-import-review")
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        guard settings.requireImportReview else {
+                            return
+                        }
+                        confirmation = .automaticImport
+                    }
                 )
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .accessibilityElement(children: .combine)
+
+                if !settings.requireImportReview {
+                    AutomaticImportDisclosure()
+                }
             }
 
             Section {
@@ -106,28 +115,6 @@ struct SettingsScreen: View {
                     .accessibilityIdentifier("face-id-availability")
             }
 
-            Section("REVIEW") {
-                Toggle(isOn: requireImportReviewBinding) {
-                    settingLabel(
-                        "Require import review",
-                        subtitle: "Show confirmation before writing to Apple Health"
-                    )
-                }
-                .accessibilityIdentifier("require-import-review")
-                .simultaneousGesture(
-                    TapGesture().onEnded {
-                        guard settings.requireImportReview else {
-                            return
-                        }
-                        confirmation = .automaticImport
-                    }
-                )
-
-                if !settings.requireImportReview {
-                    AutomaticImportDisclosure()
-                }
-            }
-
             Section("DEVELOPER OPTIONS") {
                 Toggle(isOn: $settings.showProcessingDebugButtons) {
                     settingLabel(
@@ -137,38 +124,11 @@ struct SettingsScreen: View {
                 }
                 .accessibilityIdentifier("show-processing-debug-buttons")
 
-                Button(action: installSampleFiles) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "doc.badge.plus")
-                            .font(.title3)
-                            .foregroundStyle(.blue)
-                            .frame(width: 28)
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Install Sample Files")
-                                .foregroundStyle(.blue)
-                            Text("Copies bundled fictional reports to this device for testing.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.leading)
-                        }
-
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
+                if settings.showProcessingDebugButtons {
+                    installSampleFilesButton
+                    if let installFeedback {
+                        feedbackView(installFeedback)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("install-sample-files")
-                .accessibilityLabel("Install Sample Files")
-                .accessibilityHint("Copies bundled fictional reports to this device for testing")
-
-                if let installFeedback {
-                    feedbackView(installFeedback)
                 }
             }
         }
@@ -201,6 +161,38 @@ struct SettingsScreen: View {
                 )
             }
         }
+    }
+
+    private var installSampleFilesButton: some View {
+        Button(action: installSampleFiles) {
+            HStack(spacing: 12) {
+                Image(systemName: "doc.badge.plus")
+                    .font(.title3)
+                    .foregroundStyle(.blue)
+                    .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Install Sample Files")
+                        .foregroundStyle(.blue)
+                    Text("Copies bundled fictional reports to this device for testing.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("install-sample-files")
+        .accessibilityLabel("Install Sample Files")
+        .accessibilityHint("Copies bundled fictional reports to this device for testing")
     }
 
     private var requireImportReviewBinding: Binding<Bool> {

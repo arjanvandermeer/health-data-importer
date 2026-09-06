@@ -158,7 +158,8 @@ Upload shows one of seven approved doctor portraits for the current app session,
 the Apple Foundation Models capability, and, when archived imports exist, a
 View Uploaded Documents action. The picker offers only PDF and HTML because
 those are the formats currently extractable on iOS. OCR and prompt-injection
-validation happen locally first. When **Enable intermediate screen** is on,
+validation happen locally first. When **Before analysis** is on under Settings >
+**Import Workflow**,
 Before Analysis then shows the file metadata, selected model and privacy mode,
 and (when developer diagnostics are enabled) the exact OCR text and tokenized
 model input. No model request is made until the user chooses **Analyze Document**.
@@ -170,6 +171,13 @@ warning that tokenization does not guarantee anonymity. Review uses the import's
 provider configuration even after temporary preparation data is released; later
 settings changes cannot relabel a remote extraction as on-device.
 Turning the setting off starts model analysis immediately after local preparation.
+
+The same **Import Workflow** section contains **After analysis**, which controls
+review before writing extracted values to Apple Health. Disabling review retains
+the explicit automatic-import confirmation and warning. **Install Sample Files**
+and its success/error feedback appear only while **Show processing/debug buttons**
+is enabled. Removing the Settings storage reminder does not change automatic
+original-document storage or temporary-data cleanup.
 
 Processing preserves the filename and selected-model context, and reports the
 real OCR, model-analysis, and Apple Health compatibility-validation stages. Its
@@ -204,7 +212,7 @@ enabled. It contains an allowlisted error category/status, never raw provider
 responses, credentials, or model output. Processing-data controls retain their
 existing availability checks.
 
-When **Require import review** is enabled, successful extraction pauses at Import
+When **After analysis** is enabled, successful extraction pauses at Import
 Review before any Apple Health write or document archive. Every extracted metric appears exactly once as Ready
 to import, Rejected with its validator reason, or Not supported by Apple Health.
 Accept submits only the ready observations through the Apple Health import
