@@ -228,6 +228,14 @@ accepted quantity or blood-pressure correlation using its validated canonical
 value, unit, and effective date. Rejected and unsupported observations never
 reach the HealthKit adapter.
 
+Percentage measurements remain in percentage points throughout extraction and
+review. The HealthKit request planner converts them once to fractions (13.1% body
+fat becomes 0.131; 98% oxygen saturation becomes 0.98). Original values, units,
+source evidence, and deterministic identifiers are unchanged. Retries rebuild
+from the original reviewed values, not from previously converted quantities.
+Deletion uses stored type/UUID receipts and does not reconstruct quantities.
+This fix does not automatically alter percentage samples saved by older builds.
+
 Every sample receives a deterministic HealthKit external UUID. Before saving,
 the app queries that UUID among samples created by this app, so repeated Accept
 actions and retries skip values HealthKit already stored. A partial failure

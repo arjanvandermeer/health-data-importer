@@ -191,9 +191,11 @@ struct HealthKitImportPlanner: Sendable {
                     "\(observation.name) does not contain a validated HealthKit quantity"
                 ])
             }
+            // Review/catalog values use percentage points; HealthKit percent quantities use fractions.
+            // Convert only the outgoing payload, leaving evidence and stable identity unchanged.
             payload = .quantity(
                 typeIdentifier: healthKitKey,
-                value: canonicalValue,
+                value: canonicalUnit == "%" ? canonicalValue / 100 : canonicalValue,
                 unit: canonicalUnit
             )
         }
