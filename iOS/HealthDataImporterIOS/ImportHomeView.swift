@@ -542,25 +542,6 @@ struct BeforeAnalysisScreen: View {
                     debugPreviews
                 }
 
-                if !context.completeness.isPartial {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(context.completeness.isPartial ? "Your confirmation is required for missing pages." : "This pause can be turned off in Settings.")
-                            .font(.subheadline)
-                        Text(context.completeness.isPartial ? "Nothing has been added to Apple Health." : "If disabled, complete documents proceed after preparation.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: "info.circle.fill")
-                }
-                .foregroundStyle(.blue)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityElement(children: .combine)
-                }
-
                 Button(action: analyze) {
                     Text(context.completeness.isPartial ? "Analyze \(context.completeness.pages.count - context.completeness.unreadablePages.count) Readable Pages" : "Analyze Document")
                         .frame(maxWidth: .infinity, minHeight: 50)
