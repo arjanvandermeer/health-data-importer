@@ -1,6 +1,7 @@
 name: Quality gate
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
 
@@ -13,6 +14,7 @@ permissions:
 
 jobs:
   portable-quality:
+    if: github.event_name == 'push'
     name: Portable quality
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -33,6 +35,7 @@ jobs:
         run: ./scripts/quality-gate.sh
 
   apple-quality:
+    if: github.event_name == 'push'
     name: Apple quality
     runs-on: macos-latest
     timeout-minutes: 30
@@ -60,3 +63,27 @@ jobs:
           COVERAGE_DIFF_BASE: ${{ github.event.before }}
           XCODE_SOURCE_PACKAGES_PATH: ${{ runner.temp }}/xcode-source-packages
         run: ./scripts/quality-gate.sh
+
+  diagnose-retry:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        test:
+          - failedRetryRetainsModelAndStartsOnlyOneAttempt
+          - cancellingFailedPreparedAnalysisReleasesDataAndKeepsStoredDocuments
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Use failing CI toolchain
+        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - name: Record toolchain
+        run: swift --version
+      - name: Isolate retry and cancellation regressions
+        env:
+          SWIFT_BACKTRACE: enable=yes,interactive=no
+          TEST_FILTER: ${{ matrix.test }}
+        run: swift test --enable-code-coverage --filter "$TEST_FILTER"
