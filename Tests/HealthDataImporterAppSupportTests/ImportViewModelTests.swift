@@ -1652,10 +1652,7 @@ private func makeDependencies(
     startCalls: LockedCounter = LockedCounter(),
     stopCalls: LockedCounter = LockedCounter(),
     importTimeout: Duration = .seconds(300),
-    sleep: @escaping ImportViewModelDependencies.TimeoutSleeper = { duration in
-        let clock = ContinuousClock()
-        try await clock.sleep(until: clock.now.advanced(by: duration))
-    },
+    sleep: ImportViewModelDependencies.TimeoutSleeper? = nil,
     uptime: @escaping ImportViewModelDependencies.UptimeProvider = { ProcessInfo.processInfo.systemUptime },
     recordTelemetry: @escaping ImportViewModelDependencies.TelemetryRecorder = { _ in },
     scanner: @escaping ImportViewModelDependencies.StoredFileScanner = {

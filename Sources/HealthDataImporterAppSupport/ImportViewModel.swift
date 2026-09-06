@@ -290,11 +290,7 @@ public struct ImportViewModelDependencies: Sendable {
         startSecurityScopedAccess: @escaping SecurityScopeStarter,
         stopSecurityScopedAccess: @escaping SecurityScopeStopper,
         importTimeout: Duration = .seconds(300),
-        // Avoid Task.sleep(for:) specialization across module boundaries (Swift #86204).
-        sleep: @escaping TimeoutSleeper = { duration in
-            let clock = ContinuousClock()
-            try await clock.sleep(until: clock.now.advanced(by: duration))
-        },
+        sleep: TimeoutSleeper? = nil,
         uptime: @escaping UptimeProvider = { ProcessInfo.processInfo.systemUptime },
         recordTelemetry: @escaping TelemetryRecorder = { _ in }
     ) {
@@ -321,9 +317,14 @@ public struct ImportViewModelDependencies: Sendable {
         self.startSecurityScopedAccess = startSecurityScopedAccess
         self.stopSecurityScopedAccess = stopSecurityScopedAccess
         self.importTimeout = importTimeout
-        self.sleep = sleep
+        self.sleep = sleep ?? Self.defaultSleeper
         self.uptime = uptime
         self.recordTelemetry = recordTelemetry
+    }
+
+    private static let defaultSleeper: TimeoutSleeper = { duration in
+        let clock = ContinuousClock()
+        try await clock.sleep(until: clock.now.advanced(by: duration))
     }
 
     public func recordingTelemetry(with recorder: @escaping TelemetryRecorder) -> Self {
