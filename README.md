@@ -365,7 +365,11 @@ The native JavaScript Worker lives in `Backend/openrouter-worker`.
 
 Settings offers **Gemini 2.5 Flash-Lite** (`google/gemini-2.5-flash-lite`),
 **Claude Sonnet 5** (`anthropic/claude-sonnet-5`), and **GPT-5.4** (`openai/gpt-5.4`).
-Apple Foundation Models remains the default, on-device option. The existing
+Apple Foundation Models remains the default, on-device option. The
+MODEL settings group shows the versioned picker and shared privacy warning only
+after hosted processing is selected and confirmed; switching back to Apple hides
+both without forgetting the saved hosted model. Cancelling confirmation keeps
+on-device processing selected. The existing
 persisted `gemini` choice still selects Gemini 2.5 Flash-Lite. An unknown or
 retired saved choice remains unavailable until the user chooses another model;
 it is never silently replaced. Explicit version names are not immutable provider
