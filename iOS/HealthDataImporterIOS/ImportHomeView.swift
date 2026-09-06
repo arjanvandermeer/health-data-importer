@@ -512,28 +512,19 @@ struct BeforeAnalysisScreen: View {
                 }
                 if context.completeness.isPartial {
                     DocumentCoverageCard(completeness: context.completeness, title: "Some pages couldn’t be read", viewOriginal: viewOriginal)
-                    Button(action: chooseAnother) {
-                        Text("Choose Another Copy").frame(maxWidth: .infinity, minHeight: 50)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .accessibilityIdentifier("choose-readable-copy")
                 }
 
                 if showProcessingDebugButtons {
                     debugPreviews
                 }
 
-                Button(action: analyze) {
-                    Text(context.completeness.isPartial ? "Analyze \(context.completeness.pages.count - context.completeness.unreadablePages.count) Readable Pages" : "Analyze Document")
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                if context.completeness.isPartial && !context.prefersAnalysisAction {
+                    chooseAnotherButton
                 }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.large)
-                    .tint(context.completeness.isPartial ? Color(uiColor: .tertiarySystemFill) : .accentColor)
-                    .foregroundStyle(context.completeness.isPartial ? Color.primary : Color.white)
-                    .accessibilityIdentifier("analyze-document")
+                analyzeButton
+                if context.completeness.isPartial && context.prefersAnalysisAction {
+                    chooseAnotherButton
+                }
 
                 Button(role: .cancel, action: cancel) {
                     Text("Cancel")
@@ -558,6 +549,37 @@ struct BeforeAnalysisScreen: View {
                 isCopyAvailable: preparationContentIsAvailable(for: sheet)
             )
         }
+    }
+
+    private var analyzeButton: some View {
+        Button(action: analyze) {
+            Text(analysisActionTitle)
+                .frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .tint(context.prefersAnalysisAction ? .accentColor : Color(uiColor: .tertiarySystemFill))
+        .foregroundStyle(context.prefersAnalysisAction ? Color.white : Color.primary)
+        .accessibilityIdentifier("analyze-document")
+    }
+
+    private var analysisActionTitle: String {
+        guard context.completeness.isPartial else { return "Analyze Document" }
+        let count = context.completeness.pages.count - context.completeness.unreadablePages.count
+        return "Analyze \(count) Readable \(count == 1 ? "Page" : "Pages")"
+    }
+
+    private var chooseAnotherButton: some View {
+        Button(action: chooseAnother) {
+            Text("Choose Another Copy").frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .tint(context.prefersAnalysisAction ? Color(uiColor: .tertiarySystemFill) : .accentColor)
+        .foregroundStyle(context.prefersAnalysisAction ? Color.primary : Color.white)
+        .accessibilityIdentifier("choose-readable-copy")
     }
 
     private var documentDisclosure: some View {

@@ -180,6 +180,14 @@ and its success/error feedback appear only while **Show processing/debug buttons
 is enabled. Removing the Settings storage reminder does not change automatic
 original-document storage or temporary-data cleanup.
 
+For partially readable documents, Before Analysis prioritizes **Analyze Readable
+Pages** when more than 25% of pages are readable. At or below 25%, **Choose Another
+Copy** comes first and is emphasized instead. Both choices remain available when
+some pages are readable, but analysis always requires an explicit tap. The
+missing-page warning and mandatory partial-result review remain in place. A
+document with no readable text is blocked before analysis. Processing-limit
+omissions never receive the preferred-continue treatment.
+
 Processing preserves the filename and selected-model context, and reports the
 real OCR, model-analysis, and Apple Health compatibility-validation stages. Its
 diagnostic buttons expose only representations that are available at that moment;

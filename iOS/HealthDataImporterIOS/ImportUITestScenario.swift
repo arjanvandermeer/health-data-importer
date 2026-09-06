@@ -7,7 +7,7 @@ enum ImportUITestScenario: String {
     case upload
     case uploadHosted
     case beforeAnalysis
-    case partialBefore, partialProcessing, partialReview, tooLong, noReadableText
+    case partialBefore, partialBeforeLow, partialBeforeQuarter, partialProcessing, partialReview, tooLong, noReadableText
     case beforeAnalysisHosted
     case beforeAnalysisDebug
     case processing
@@ -44,6 +44,7 @@ enum ImportUITestScenario: String {
 struct ImportUITestScenarioView: View {
     let scenario: ImportUITestScenario
     @State private var uploadRequested = false
+    @State private var partialAction: String?
 
     private let providerCapability = ImportProviderCapability(
         configuration: LLMConfiguration(
@@ -91,14 +92,18 @@ struct ImportUITestScenarioView: View {
                 .alert("Document selection requested", isPresented: $uploadRequested) {
                     Button("OK", role: .cancel) {}
                 }
-            case .beforeAnalysis, .partialBefore:
+            case .beforeAnalysis, .partialBefore, .partialBeforeLow, .partialBeforeQuarter:
                 BeforeAnalysisScreen(
-                    context: scenario == .partialBefore ? Self.partialPreparation : Self.applePreparation,
+                    context: beforeAnalysisContext,
                     showProcessingDebugButtons: false,
                     openSettings: {},
-                    analyze: {},
-                    cancel: {}
+                    analyze: { partialAction = "Analysis requested" },
+                    cancel: {},
+                    chooseAnother: { partialAction = "Another document requested" }
                 )
+                .alert(partialAction ?? "", isPresented: Binding(
+                    get: { partialAction != nil }, set: { if !$0 { partialAction = nil } }
+                )) { Button("OK", role: .cancel) { partialAction = nil } }
             case .beforeAnalysisHosted:
                 BeforeAnalysisScreen(
                     context: Self.hostedPreparation,
@@ -297,6 +302,20 @@ struct ImportUITestScenarioView: View {
             return .failed(.init(title: "We couldn’t read this document", message: DocumentCompletenessError.noReadableText.localizedDescription, documentRecovery: .readableCopy))
         }
         return .extracting(fileName: "Health report.pdf")
+    }
+
+    private var beforeAnalysisContext: ImportPreparationContext {
+        if scenario == .beforeAnalysis { return Self.applePreparation }
+        if scenario == .partialBefore { return Self.partialPreparation }
+        let count = scenario == .partialBeforeLow ? 5 : 4
+        return ImportPreparationContext(
+            fileName: "Health_Check_June_2025.pdf", documentType: "pdf", pageCount: count,
+            providerCapability: Self.applePreparation.providerCapability,
+            originalOCRData: Self.applePreparation.originalOCRData, modelInput: Self.applePreparation.modelInput,
+            completeness: DocumentCompleteness(pages: (1...count).map {
+                .init(number: $0, status: $0 == 1 ? .readable : .noExtractableText)
+            })
+        )
     }
 
     private static let partialCoverage = DocumentCompleteness(pages: [

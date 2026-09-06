@@ -43,6 +43,33 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Stored documents are temporarily unavailable."].exists)
     }
 
+    func testPartialDocumentPrimaryActionUsesReadablePercentage() throws {
+        for (scenario, analyzeFirst) in [("partialBefore", true), ("partialBeforeLow", false), ("partialBeforeQuarter", false)] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+            app.launch()
+            let analyze = app.buttons["analyze-document"]
+            let choose = app.buttons["choose-readable-copy"]
+            XCTAssertTrue(analyze.waitForExistence(timeout: 10))
+            XCTAssertEqual(analyze.label, analyzeFirst ? "Analyze 2 Readable Pages" : "Analyze 1 Readable Page")
+            XCTAssertTrue(choose.exists)
+            XCTAssertTrue(reveal(analyzeFirst ? choose : analyze, in: app))
+            let first = analyzeFirst ? analyze : choose
+            let second = analyzeFirst ? choose : analyze
+            XCTAssertLessThan(first.frame.minY, second.frame.minY)
+            XCTAssertGreaterThanOrEqual(second.frame.minY, first.frame.maxY)
+            XCTAssertFalse(app.alerts.firstMatch.exists)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "partial-actions-\(scenario)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            XCTAssertTrue(reveal(first, in: app))
+            first.tap()
+            XCTAssertTrue(app.alerts[analyzeFirst ? "Analysis requested" : "Another document requested"].waitForExistence(timeout: 3))
+            app.terminate()
+        }
+    }
+
     func testCompletenessRecoveryAndPartialReviewStayVisible() throws {
         let cases: [(String, String)] = [
             ("partialBefore", "analyze-document"), ("partialReview", "accept-ready-metrics"),
