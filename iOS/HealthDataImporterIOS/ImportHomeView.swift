@@ -200,6 +200,8 @@ struct ImportHomeView: View {
             ProcessingScreen(
                 state: viewModel.state,
                 context: viewModel.activePreparationContext,
+                selectedFileName: viewModel.selectedFileName,
+                backToPreparation: settings.enableIntermediateScreen ? { viewModel.retryImport() } : nil,
                 usesHostedModel: settings.modelSelection == .hosted,
                 hostedModelDisplayName: hostedModelDisplayName,
                 requiresImportReview: settings.requireImportReview,
@@ -704,6 +706,8 @@ struct ProcessingScreen: View {
 
     let state: ImportWorkflowState
     let context: ImportPreparationContext?
+    var selectedFileName: String? = nil
+    var backToPreparation: (() -> Void)? = nil
     let usesHostedModel: Bool
     let hostedModelDisplayName: String
     let requiresImportReview: Bool
@@ -728,7 +732,7 @@ struct ProcessingScreen: View {
                     HostedModelDisclosure(selectedModelDisplayName: modelName)
                 }
 
-                if !requiresImportReview && context?.completeness.isPartial != true {
+                if !requiresImportReview, state.failure == nil, context?.completeness.isPartial != true {
                     AutomaticImportDisclosure()
                 }
 
@@ -774,7 +778,17 @@ struct ProcessingScreen: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(state.failure?.documentRecovery == nil ? "Analyzing" : "Before Analysis")
         .navigationBarTitleDisplayMode(.large)
-        .navigationBarBackButtonHidden(state.isProcessing)
+        .navigationBarBackButtonHidden(state.isProcessing || state.failure != nil)
+        .toolbar {
+            if state.failure != nil {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: backToPreparation ?? cancel) {
+                        Label(backToPreparation == nil ? "Upload" : "Before analysis", systemImage: "chevron.left")
+                    }
+                    .accessibilityIdentifier("failure-back")
+                }
+            }
+        }
         .interactiveDismissDisabled(state.isProcessing)
         .sheet(item: $presentedData) { sheet in
             ProcessingDataSheetView(
@@ -785,9 +799,10 @@ struct ProcessingScreen: View {
         }
     }
 
+    @ViewBuilder
     private var processingContext: some View {
         WorkflowStageContext(
-            title: context?.fileName ?? state.fileName ?? "Health document",
+            title: context?.fileName ?? state.fileName ?? selectedFileName ?? "Health document",
             detail: "\(modelName) · \(usesHostedModel ? "Hosted" : "On-device")",
             badge: state.failure?.documentRecovery == nil ? "Analyzing" : "Not analyzed",
             accessibilityIdentifier: "processing-model-metadata"
@@ -898,8 +913,8 @@ struct ProcessingScreen: View {
 
     private func processingStatus(for sheet: ProcessingDataSheet) -> String {
         switch sheet {
-        case .originalOCR: "Ready"
-        case .modelInput: "Sent"
+        case .originalOCR: isAvailable(sheet) ? "Ready" : "Unavailable"
+        case .modelInput: isAvailable(sheet) ? "Sent" : "Unavailable"
         case .modelResponse: processingData == nil ? "Waiting…" : "Ready"
         case .untokenized: processingData == nil ? "Waiting…" : "Local only"
         }
@@ -915,35 +930,76 @@ struct ProcessingScreen: View {
     }
 
     private func failureCard(_ failure: ImportWorkflowFailure) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            StatusMessageView(title: failure.title, message: failure.message, systemImage: "exclamationmark.triangle", color: .red)
-            if let recovery = failure.documentRecovery {
-                Button(action: chooseAnother) {
-                    Text(recovery == .smallerFile ? "Choose a Smaller File" : "Choose Another Copy")
-                        .frame(maxWidth: .infinity, minHeight: 50)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.title2)
+                    .foregroundStyle(.red)
+                    .accessibilityHidden(true)
+                Text(failure.title)
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(failure.message)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if failure.isPreImportFailure {
+                    Text("No data was imported into Apple Health.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 8)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .accessibilityIdentifier("choose-replacement-document")
-            } else if canRetry {
-                Button(action: retry) {
-                    Label("Try Again", systemImage: "arrow.clockwise").frame(maxWidth: .infinity, minHeight: 50)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+
+            VStack(spacing: 12) {
+                if let recovery = failure.documentRecovery {
+                    Button(action: chooseAnother) {
+                        Text(recovery == .smallerFile ? "Choose a Smaller File" : "Choose Another Copy")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .accessibilityIdentifier("choose-replacement-document")
+                } else if canRetry {
+                    Button(action: retry) {
+                        Text("Try Again").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .accessibilityIdentifier("retry-analysis")
                 }
-                .buttonStyle(.borderedProminent)
+                Button(role: .cancel, action: cancel) {
+                    Text("Cancel").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .tint(.primary)
+                .accessibilityIdentifier("cancel-failed-analysis")
             }
-            Button(role: .cancel, action: cancel) {
-                Text("Cancel").frame(maxWidth: .infinity, minHeight: 50)
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
             if failure.documentRecovery != nil {
                 Button("View Original Document", action: viewOriginal)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
+            if showProcessingDebugButtons, let details = failure.technicalDetails {
+                DisclosureGroup {
+                    Text(details)
+                        .font(.footnote.monospaced())
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("analysis-error-details")
+                    diagnosticActions
+                } label: {
+                    Text("Technical details")
+                        .font(.subheadline)
+                        .frame(minHeight: 44)
+                }
+            }
         }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 

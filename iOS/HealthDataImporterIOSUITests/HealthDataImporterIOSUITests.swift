@@ -331,6 +331,71 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         )
     }
 
+    func testFailedAnalysisActionsAndDebugDisclosure() throws {
+        for showDebug in [false, true] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = showDebug ? "processingFailedDebug" : "processingFailed"
+            app.launch()
+            let retry = app.buttons["retry-analysis"]
+            XCTAssertTrue(retry.waitForExistence(timeout: 10))
+            XCTAssertEqual(retry.label, "Try Again")
+            XCTAssertTrue(app.staticTexts["No data was imported into Apple Health."].exists)
+            XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "private-provider-detail")).firstMatch.exists)
+            let metadata = app.descendants(matching: .any)["processing-model-metadata"]
+            XCTAssertTrue(metadata.label.contains("Long health document filename"))
+            XCTAssertTrue((metadata.value as? String)?.contains("Gemini") == true)
+            let disclosure = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Technical details")).firstMatch
+            if showDebug {
+                XCTAssertTrue(reveal(disclosure, in: app))
+                XCTAssertGreaterThanOrEqual(disclosure.frame.height, 44)
+                disclosure.tap()
+                let details = app.staticTexts["analysis-error-details"]
+                XCTAssertTrue(reveal(details, in: app), app.debugDescription)
+                XCTAssertEqual(details.label, "Hosted service authentication failed.")
+                for sheet in ["originalOCR", "modelInput", "modelResponse", "untokenized"] {
+                    let dataButton = app.buttons["processing-live-data-\(sheet)"]
+                    for _ in 0..<4 where !dataButton.exists { app.swipeUp() }
+                    XCTAssertTrue(dataButton.exists)
+                    XCTAssertFalse(dataButton.isEnabled)
+                }
+                let disclosureLabel = app.staticTexts["Technical details"]
+                XCTAssertTrue(reveal(disclosureLabel, in: app))
+                disclosureLabel.tap()
+            } else {
+                XCTAssertFalse(disclosure.exists)
+            }
+            XCTAssertTrue(reveal(retry, in: app))
+            retry.tap()
+            XCTAssertTrue(app.buttons["cancel-analysis"].waitForExistence(timeout: 3))
+            XCTAssertFalse(retry.exists)
+            XCTAssertTrue(retry.waitForExistence(timeout: 10))
+            let cancel = app.buttons["cancel-failed-analysis"]
+            XCTAssertTrue(reveal(cancel, in: app))
+            XCTAssertEqual(cancel.label, "Cancel")
+            cancel.tap()
+            XCTAssertTrue(app.staticTexts["failure-cancelled"].waitForExistence(timeout: 3))
+            app.terminate()
+        }
+    }
+
+    func testFailedAnalysisFullWidthAcrossAppearanceAndTextSizes() throws {
+        for profile in [
+            (name: "light", environment: ["UI_TEST_COLOR_SCHEME": "light"]),
+            (name: "dark", environment: ["UI_TEST_COLOR_SCHEME": "dark"]),
+            (name: "narrow", environment: ["UI_TEST_COLOR_SCHEME": "light", "UI_TEST_NARROW_LAYOUT": "1"]),
+            (name: "accessibility", environment: ["UI_TEST_COLOR_SCHEME": "dark", "UI_TEST_DYNAMIC_TYPE_SIZE": "accessibility5"])
+        ] {
+            try assertFullWidthActions(
+                scenario: "processingFailed",
+                rootIdentifier: "processing-screen",
+                buttonIdentifiers: ["retry-analysis", "cancel-failed-analysis"],
+                horizontalInset: 16,
+                launchEnvironment: profile.environment,
+                screenshotName: "analysis-failed-\(profile.name)"
+            )
+        }
+    }
+
     func testFullWidthActionsSurviveDarkModeAndAccessibilityText() throws {
         for profile in [
             (
@@ -899,6 +964,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
         for identifier in buttonIdentifiers {
             let button = app.buttons[identifier]
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
             XCTAssertTrue(reveal(button, in: app), "\(identifier) is not visible or hittable.")
             XCTAssertEqual(
                 button.frame.width,
@@ -913,6 +979,9 @@ final class HealthDataImporterIOSUITests: XCTestCase {
                 "\(identifier) must align with the content column on both edges."
             )
             XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            if scenario == "processingFailed", launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] == nil {
+                XCTAssertEqual(button.frame.height, 50, accuracy: 2)
+            }
         }
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())

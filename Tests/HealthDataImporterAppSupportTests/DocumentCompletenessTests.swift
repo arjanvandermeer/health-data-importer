@@ -5,6 +5,20 @@ import Testing
 @testable import HealthDataImporterCore
 @testable import HealthDataImporterAppSupport
 
+@Test(arguments: [ImportWorkflowFailure.Recovery.smallerFile, .readableCopy])
+func documentRecoverySurvivesSafeAnalysisFailureIntegration(_ recovery: ImportWorkflowFailure.Recovery) {
+    let failure = ImportWorkflowFailure(title: "Document cannot be analyzed", message: "Choose another document.", documentRecovery: recovery)
+    #expect(failure.documentRecovery == recovery)
+    #expect(failure.message == "Choose another document.")
+    #expect(failure.technicalDetails == nil)
+    #expect(!failure.isPreImportFailure)
+
+    let analysis = ImportWorkflowFailure(analysisError: LLMClientError.proxyAuthenticationFailed)
+    #expect(analysis.documentRecovery == nil)
+    #expect(analysis.isPreImportFailure)
+    #expect(analysis.technicalDetails == "Hosted service authentication failed.")
+}
+
 @Test func mixedPDFRequiresConsentAndPersistsExactMissingPages() async throws {
     let url = try coveragePDF(pages: ["Report date 2026-07-01\nWeight 78 kg", nil, "Report date 2026-07-02\nHeight 178 cm"])
     defer { try? FileManager.default.removeItem(at: url) }

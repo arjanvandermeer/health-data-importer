@@ -98,12 +98,32 @@ public struct ImportWorkflowFailure: Hashable, Sendable {
     public enum Recovery: String, Hashable, Sendable { case smallerFile, readableCopy }
     public let title: String
     public let message: String
+    public let technicalDetails: String?
+    public let isPreImportFailure: Bool
     public let documentRecovery: Recovery?
 
     public init(title: String, message: String, documentRecovery: Recovery? = nil) {
         self.title = title
         self.message = message
         self.documentRecovery = documentRecovery
+        technicalDetails = nil
+        isPreImportFailure = false
+    }
+
+    public init(analysisError: any Error) {
+        documentRecovery = nil
+        if let deadline = analysisError as? ImportDeadlineExceeded {
+            title = "Import timed out"
+            message = deadline.localizedDescription
+            technicalDetails = "Analysis deadline exceeded."
+            isPreImportFailure = true
+            return
+        }
+        let description = AnalysisFailureDescription(error: analysisError)
+        title = "Analysis couldn’t be completed"
+        message = description.message
+        technicalDetails = description.technicalDetails
+        isPreImportFailure = true
     }
 }
 
@@ -270,7 +290,7 @@ public struct ImportViewModelDependencies: Sendable {
         startSecurityScopedAccess: @escaping SecurityScopeStarter,
         stopSecurityScopedAccess: @escaping SecurityScopeStopper,
         importTimeout: Duration = .seconds(300),
-        sleep: @escaping TimeoutSleeper = { try await Task.sleep(for: $0) },
+        sleep: TimeoutSleeper? = nil,
         uptime: @escaping UptimeProvider = { ProcessInfo.processInfo.systemUptime },
         recordTelemetry: @escaping TelemetryRecorder = { _ in }
     ) {
@@ -297,9 +317,15 @@ public struct ImportViewModelDependencies: Sendable {
         self.startSecurityScopedAccess = startSecurityScopedAccess
         self.stopSecurityScopedAccess = stopSecurityScopedAccess
         self.importTimeout = importTimeout
-        self.sleep = sleep
+        self.sleep = sleep ?? Self.defaultSleeper
         self.uptime = uptime
         self.recordTelemetry = recordTelemetry
+    }
+
+    // Keep the async closure in this module, not in cross-module default-argument code.
+    private static let defaultSleeper: TimeoutSleeper = { duration in
+        let clock = ContinuousClock()
+        try await clock.sleep(until: clock.now.advanced(by: duration))
     }
 
     public func recordingTelemetry(with recorder: @escaping TelemetryRecorder) -> Self {
@@ -412,6 +438,8 @@ public final class ImportViewModel {
         state.failure != nil && lastSelectedURL != nil
     }
 
+    public var selectedFileName: String? { lastSelectedURL?.lastPathComponent }
+
     public var activePreparationContext: ImportPreparationContext? {
         pendingPreparation?.context ?? state.preparationContext
     }
@@ -433,7 +461,8 @@ public final class ImportViewModel {
         configuration: LLMConfiguration,
         workflowOptions: ImportWorkflowOptions
     ) {
-        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else {
+        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil,
+              state.failure == nil else {
             return
         }
         self.configuration = configuration
@@ -606,6 +635,7 @@ public final class ImportViewModel {
             return
         }
         lastSelectedURL = nil
+        clearPreparation()
         state = .idle
     }
 
@@ -799,7 +829,7 @@ public final class ImportViewModel {
             recordTerminalOutcome(.failed)
         case let deadline as ImportDeadlineExceeded:
             state = .failed(
-                ImportWorkflowFailure(title: "Import timed out", message: deadline.localizedDescription)
+                ImportWorkflowFailure(analysisError: deadline)
             )
             recordTerminalOutcome(.timedOut)
         case is CancellationError:
@@ -813,7 +843,7 @@ public final class ImportViewModel {
             lastSelectedURL = nil
         default:
             state = .failed(
-                ImportWorkflowFailure(title: "Import could not be completed", message: error.localizedDescription)
+                ImportWorkflowFailure(analysisError: error)
             )
             recordTerminalOutcome(.failed)
         }
