@@ -345,6 +345,68 @@ import Testing
 
 private let validDocumentReference = String(repeating: "a", count: 64)
 
+@Test func healthKitPercentageRequestsUseFractionsWithoutChangingEvidence() throws {
+    let planner = HealthKitImportPlanner()
+    for (metric, values) in [
+        ("bodyFatPercentage", [13.1, 0.5, 0, 1, 75]),
+        ("oxygenSaturation", [98.0, 50, 100])
+    ] {
+        for value in values {
+            for originalUnit in ["%", "percent", "percentage"] {
+                let text = String(value)
+                let evidence = "\(metric) \(text) \(originalUnit)"
+                let observation = makeHealthKitObservation(
+                    index: 0, name: metric, value: text, unit: originalUnit,
+                    appleHealthKey: "HKQuantityTypeIdentifier.\(metric)",
+                    canonicalValue: text, canonicalUnit: "%", sourceText: evidence
+                )
+                let pending = PendingHealthImport(
+                    documentDate: "2026-07-05", observations: [observation],
+                    sourceDocumentReference: validDocumentReference
+                )
+                let request = try #require(planner.makeRequests(for: pending).first)
+                guard case .quantity(_, let actual, let unit) = request.payload else {
+                    Issue.record("Expected a percentage quantity")
+                    continue
+                }
+                #expect(abs(actual - value / 100) < 0.000000001)
+                #expect(unit == "%")
+                #expect(request.originalValue == text)
+                #expect(request.originalUnit == originalUnit)
+                #expect(observation.canonicalValue == text)
+                #expect(observation.sourceText == evidence)
+                #expect(try planner.makeRequests(for: pending) == [request])
+            }
+        }
+    }
+}
+
+@Test func healthKitPercentageRetryKeepsScalingAndReceiptStable() async throws {
+    let identifier = "HKQuantityTypeIdentifier.bodyFatPercentage"
+    let store = MockHealthKitImportStore(
+        statuses: [identifier: .authorized], saveFailuresRemaining: [0: 1]
+    )
+    let importer = HealthKitReadyMetricImporter(store: store)
+    let pending = PendingHealthImport(
+        documentDate: "2026-07-05",
+        observations: [makeHealthKitObservation(
+            index: 0, name: "Body Fat Percentage", value: "13.1", unit: "%",
+            appleHealthKey: identifier, canonicalValue: "13.1", canonicalUnit: "%",
+            sourceText: "Body fat 13.1%"
+        )], sourceDocumentReference: validDocumentReference
+    )
+    await #expect(throws: HealthKitMetricImportError.self) {
+        try await importer.importMetrics(pending)
+    }
+    let receipt = try await importer.importMetrics(pending)
+    let repeated = try await importer.importMetrics(pending)
+    #expect(receipt == repeated)
+    let snapshot = await store.snapshot()
+    #expect(snapshot.saved.count == 1)
+    #expect(snapshot.saveAttempts == [0, 0])
+    #expect(snapshot.saved.first?.payload == .quantity(typeIdentifier: identifier, value: 0.131, unit: "%"))
+}
+
 private func makePendingHealthImport() -> PendingHealthImport {
     PendingHealthImport(
         documentDate: "2026-07-05",
