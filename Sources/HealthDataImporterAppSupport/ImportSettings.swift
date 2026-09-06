@@ -5,6 +5,13 @@ import Observation
 public enum ImportModelSelection: String, CaseIterable, Hashable, Sendable {
     case appleFoundation
     case hosted
+
+    public var processingDetail: String {
+        switch self {
+        case .appleFoundation: "On-device · Private"
+        case .hosted: "Remote · OpenRouter · Tokenized"
+        }
+    }
 }
 
 public struct HostedModelPrivacyCopy: Equatable, Sendable {
@@ -15,12 +22,11 @@ public struct HostedModelPrivacyCopy: Equatable, Sendable {
     }
 
     public var confirmationMessage: String {
-        "A remote language model will process the tokenized document data. "
-            + "Names and numeric values are tokenized, but tokenization does not guarantee anonymity."
+        disclosureMessage
     }
 
     public var disclosureMessage: String {
-        "Tokenized document data is sent to a remote language model. "
+        "Tokenized document data is sent to \(selectedModelDisplayName) through OpenRouter. "
             + "Tokenization is limited and does not guarantee anonymity."
     }
 }

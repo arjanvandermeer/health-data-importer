@@ -436,7 +436,7 @@ import Testing
     #expect(!project.contains("IPHONEOS_DEPLOYMENT_TARGET = 17.0"))
 }
 
-@Test func iosHostedPrivacyCopyRemainsProviderNeutral() throws {
+@Test func iosHostedPrivacyCopyUsesImportProvenanceWithoutHardcodedProviderNames() throws {
     let repositoryRoot = workflowRepositoryRoot()
     let settingsScreen = try String(
         contentsOf: repositoryRoot
@@ -452,7 +452,11 @@ import Testing
     #expect(settingsScreen.contains("HostedModelPrivacyCopy("))
     #expect(settingsScreen.contains(".confirmationMessage"))
     #expect(settingsScreen.contains(".disclosureMessage"))
-    #expect(home.components(separatedBy: "settings.hostedModel.displayName").count == 3)
+    #expect(home.contains("providerCapability: viewModel.providerCapability"))
+    #expect(home.contains("hostedModelDisplayName: viewModel.providerCapability.modelName"))
+    #expect(home.contains("usesHostedModel: viewModel.providerCapability.isHosted"))
+    #expect(!home.contains("private var reviewModelDetail"))
+    #expect(!home.contains("settings.hostedModel.displayName"))
     #expect(!settingsScreen.contains("sent to Gemini"))
     #expect(!home.contains("sent to Gemini"))
 }

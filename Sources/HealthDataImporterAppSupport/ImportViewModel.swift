@@ -5,14 +5,24 @@ import Observation
 public struct ImportProviderCapability: Hashable, Sendable {
     public let name: String
     public let detail: String
+    public let modelName: String
+    public let isHosted: Bool
+
+    public var processingDetail: String {
+        (isHosted ? ImportModelSelection.hosted : .appleFoundation).processingDetail
+    }
 
     public init(configuration: LLMConfiguration) {
         switch configuration.provider {
         case .appleFoundation:
             name = "Apple Foundation Models"
+            modelName = name
+            isHosted = false
             detail = "On-device extraction"
         case .openRouter:
             name = "OpenRouter"
+            modelName = HostedImportModel.find(modelID: configuration.model)?.displayName ?? configuration.model
+            isHosted = true
             if configuration.endpoint.host?.lowercased() == "openrouter.ai" {
                 detail = "Remote extraction through OpenRouter"
             } else {

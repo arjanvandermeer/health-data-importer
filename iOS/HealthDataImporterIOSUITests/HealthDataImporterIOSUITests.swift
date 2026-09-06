@@ -275,7 +275,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     func testBeforeAnalysisProviderDisclosureAndDebugControls() throws {
         try assertVisualState("beforeAnalysisHosted", rootIdentifier: "before-analysis-screen") { app in
             XCTAssertTrue(app.staticTexts["Gemini 2.5 Flash-Lite"].exists)
-            XCTAssertTrue(app.staticTexts["Hosted · Tokenized"].exists)
+            XCTAssertTrue(app.staticTexts["Remote · OpenRouter · Tokenized"].exists)
         }
         try assertVisualState("beforeAnalysisDebug", rootIdentifier: "before-analysis-screen") { app in
             XCTAssertTrue(app.buttons["before-analysis-data-originalOCR"].exists)
@@ -569,7 +569,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
         let alert = app.alerts["Use Hosted Model?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 3))
-        let confirmationMessage = "A remote language model will process the tokenized document data. Names and numeric values are tokenized, but tokenization does not guarantee anonymity."
+        let confirmationMessage = "Tokenized document data is sent to Gemini 2.5 Flash-Lite through OpenRouter. Tokenization is limited and does not guarantee anonymity."
         XCTAssertTrue(
             alert.staticTexts
                 .matching(NSPredicate(format: "label == %@", confirmationMessage))
@@ -579,9 +579,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         alert.buttons["Use Hosted Model"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["hosted-model-disclosure"].waitForExistence(timeout: 3))
         XCTAssertTrue(
-            app.staticTexts[
-                "Tokenized document data is sent to a remote language model. Tokenization is limited and does not guarantee anonymity."
-            ].exists
+            app.staticTexts.matching(NSPredicate(format: "label == %@", confirmationMessage)).firstMatch.exists
         )
     }
 
@@ -602,19 +600,33 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
     func testHostedModelShowsProcessingDisclosure() throws {
         for (scenario, modelName) in [
-            ("processingHosted", "Gemini"),
+            ("processingHosted", "Gemini 2.5 Flash-Lite"),
             ("processingHostedAlternative", "GPT-4o mini")
         ] {
             try assertVisualState(scenario, rootIdentifier: "processing-screen") { app in
                 let modelMetadata = app.descendants(matching: .any)["processing-model-metadata"]
                 XCTAssertTrue(modelMetadata.exists)
-                XCTAssertTrue(modelMetadata.label.contains(modelName))
+                XCTAssertTrue((modelMetadata.value as? String)?.contains(modelName) == true)
                 XCTAssertTrue(app.descendants(matching: .any)["hosted-model-disclosure"].exists)
                 XCTAssertTrue(
-                    app.staticTexts[
-                        "Tokenized document data is sent to a remote language model. Tokenization is limited and does not guarantee anonymity."
-                    ].exists
+                    app.staticTexts.matching(NSPredicate(format: "label == %@",
+                        "Tokenized document data is sent to \(modelName) through OpenRouter. Tokenization is limited and does not guarantee anonymity."
+                    )).firstMatch.exists
                 )
+            }
+        }
+    }
+
+    func testHostedReviewAndPreparationUseTheSameRemoteDisclosure() throws {
+        let message = "Tokenized document data is sent to Gemini 2.5 Flash-Lite through OpenRouter. Tokenization is limited and does not guarantee anonymity."
+        for (scenario, root) in [("beforeAnalysisHosted", "before-analysis-screen"), ("reviewHosted", "import-review-screen")] {
+            try assertVisualState(scenario, rootIdentifier: root) { app in
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch.exists)
+                XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "On-device")).firstMatch.exists)
+                if scenario == "reviewHosted" {
+                    let context = app.descendants(matching: .any)["review-document-context"]
+                    XCTAssertEqual(context.value as? String, "Gemini 2.5 Flash-Lite · Remote · OpenRouter · Tokenized")
+                }
             }
         }
     }
