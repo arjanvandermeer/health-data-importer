@@ -84,7 +84,7 @@ export function feedbackBody(feedback, crashLog = "") {
   const crashSection = crashLog
     ? `\n\n## Crash log\n\n\`\`\`text\n${crashLog.slice(0, MAX_CRASH_LOG_CHARACTERS)}\n\`\`\`${crashLog.length > MAX_CRASH_LOG_CHARACTERS ? "\n\nCrash log truncated to fit GitHub's issue body limit." : ""}`
     : "";
-  return `${feedbackMarker(feedback.kind, feedback.id)}\n## Tester feedback\n\n${comment}\n\n## TestFlight metadata\n\n${metadata}${crashSection}\n\n_Source: App Store Connect TestFlight feedback. Copied automatically before the source submission was deleted._`;
+  return `${feedbackMarker(feedback.kind, feedback.id)}\n## Tester feedback\n\n${comment}\n\n## TestFlight metadata\n\n${metadata}${crashSection}\n\n_Source: App Store Connect TestFlight feedback. Copied automatically; the source submission remains in TestFlight._`;
 }
 
 export function parseDuplicateDecision(content, candidates, minimumConfidence = 0.85) {
@@ -127,8 +127,7 @@ async function processFeedback(feedback, context) {
     "--search", `\"${marker}\" in:body,comments`, "--json", "number,title,url",
   ]));
   if (exact.length > 0) {
-    await deleteFeedback(feedback, appStoreToken, fetchImpl);
-    logger.log(`Removed already-copied TestFlight ${feedback.kind} ${feedback.id}.`);
+    logger.log(`Skipped already-copied TestFlight ${feedback.kind} ${feedback.id}.`);
     return;
   }
 
@@ -162,7 +161,6 @@ async function processFeedback(feedback, context) {
       }
       logger.log(`Created ${issueURL} from TestFlight ${feedback.kind} ${feedback.id}.`);
     }
-    await deleteFeedback(feedback, appStoreToken, fetchImpl);
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
@@ -271,12 +269,6 @@ async function findSemanticDuplicate(feedback, candidates, config, fetchImpl) {
   if (!response.ok) throw new Error(`Duplicate classification failed (${response.status}).`);
   const result = await response.json();
   return parseDuplicateDecision(result.choices?.[0]?.message?.content || "", keyedCandidates, config.duplicateConfidence);
-}
-
-async function deleteFeedback(feedback, token, fetchImpl) {
-  const url = `${APP_STORE_API}/v1/${resourceFor(feedback.kind)}/${encodeURIComponent(feedback.id)}`;
-  const response = await fetchImpl(url, { method: "DELETE", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
-  if (response.status !== 204 && response.status !== 404) throw new Error(`App Store Connect feedback deletion failed (${response.status}).`);
 }
 
 async function appStoreRequest(url, token, fetchImpl, allowNotFound = false) {
