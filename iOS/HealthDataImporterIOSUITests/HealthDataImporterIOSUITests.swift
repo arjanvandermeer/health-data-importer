@@ -657,32 +657,56 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     }
 
     func testPushedReviewKeepsDocumentContextBelowNavigationBar() throws {
+        try assertCompactPushedReview(colorScheme: "light")
+        try assertCompactPushedReview(colorScheme: "dark")
+        try assertCompactPushedReview(colorScheme: "dark", dynamicType: "accessibility5")
+    }
+
+    private func assertCompactPushedReview(colorScheme: String, dynamicType: String? = nil) throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewPushed"
+        app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = colorScheme
+        app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = dynamicType
         app.launch()
+        defer { app.terminate() }
 
         let root = app.descendants(matching: .any)["import-review-screen"]
         XCTAssertTrue(root.waitForExistence(timeout: 10))
 
         let navigationBar = app.navigationBars.element(boundBy: 0)
-        let navigationTitle = navigationBar.staticTexts["Review Import"]
+        let navigationTitle = navigationBar.staticTexts["Import Review"]
         let documentContext = app.descendants(matching: .any)["review-document-context"]
         XCTAssertTrue(navigationBar.exists)
         XCTAssertTrue(navigationBar.buttons.element(boundBy: 0).exists)
         XCTAssertTrue(navigationTitle.exists)
         XCTAssertTrue(documentContext.exists)
-        XCTAssertLessThanOrEqual(
-            navigationTitle.frame.height,
-            30,
-            "The pushed review must use a compact title beside its back button."
-        )
+        if dynamicType == nil {
+            XCTAssertLessThanOrEqual(
+                navigationTitle.frame.height,
+                30,
+                "The pushed review must use a compact title beside its back button."
+            )
+        }
         XCTAssertFalse(
             navigationBar.frame.intersects(documentContext.frame),
             "The document card must start below the navigation bar."
         )
+        XCTAssertLessThanOrEqual(
+            documentContext.frame.minY - navigationBar.frame.maxY,
+            40,
+            "Review content must not retain a large empty header after being pushed."
+        )
+        if dynamicType != nil {
+            let ready = app.buttons["review-filter-ready"]
+            let rejected = app.buttons["review-filter-rejected"]
+            XCTAssertTrue(ready.exists)
+            XCTAssertTrue(rejected.exists)
+            XCTAssertGreaterThan(rejected.frame.minY, ready.frame.minY,
+                                 "The pushed scenario must apply accessibility text sizing.")
+        }
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "review-pushed-navigation"
+        screenshot.name = "review-pushed-navigation-\(colorScheme)-\(dynamicType ?? "default")"
         screenshot.lifetime = .keepAlways
         add(screenshot)
     }
