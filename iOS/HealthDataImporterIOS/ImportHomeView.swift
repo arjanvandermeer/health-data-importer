@@ -236,6 +236,9 @@ struct ImportHomeView: View {
                     reject: {
                         SentryImportTelemetry.recordAction("reject_import_review")
                         viewModel.rejectReview()
+                    },
+                    acceptSelection: { indices in
+                        viewModel.acceptReview(selectedIndices: indices)
                     }
                 )
             } else {
@@ -278,6 +281,15 @@ struct ImportHomeView: View {
                             path.removeLast()
                         }
                         Task { await viewModel.refreshStoredFiles() }
+                    },
+                    reanalyse: { file in
+                        viewModel.dismissResult()
+                        viewModel.applyPendingPreparationSettings(
+                            configuration: Self.configuration(for: settings.snapshot),
+                            workflowOptions: Self.workflowOptions(for: settings.snapshot)
+                        )
+                        path = []
+                        viewModel.reanalyse(file)
                     }
                 )
             } else {
@@ -1041,6 +1053,7 @@ private struct ProcessingStepRow: View {
 }
 
 struct ImportReviewScreen: View {
+    @State private var deselectedIndices: Set<Int> = []
     @State private var presentedData: ProcessingDataSheet?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedFilter: ImportReviewFilter = .ready
@@ -1053,6 +1066,11 @@ struct ImportReviewScreen: View {
     var viewOriginal: () -> Void = {}
     let accept: () -> Void
     let reject: () -> Void
+    var acceptSelection: ((Set<Int>) -> Void)? = nil
+
+    private var selectedIndices: Set<Int> {
+        Set(result.readyObservations.map(\.index)).subtracting(deselectedIndices)
+    }
 
     private var ready: [ImportObservationPresentation] {
         result.observations(for: .accepted)
@@ -1140,7 +1158,7 @@ struct ImportReviewScreen: View {
         return layout {
             ImportOutcomeCount(
                 count: ready.count,
-                title: "Ready",
+                title: result.isReanalysis ? "Validated" : "Ready",
                 color: .green,
                 isSelected: selectedFilter == .ready,
                 accessibilityIdentifier: "review-filter-ready"
@@ -1172,12 +1190,29 @@ struct ImportReviewScreen: View {
     private var validationResults: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(filteredObservations) { observation in
-                ImportObservationRow(
-                    observation: observation,
-                    outcomeTitle: selectedFilter.title,
-                    color: selectedFilter.color,
-                    systemImage: selectedFilter.systemImage
-                )
+                HStack {
+                    if result.isReanalysis, observation.decision == .accepted,
+                       !result.alreadySavedIndices.contains(observation.index) {
+                        Button {
+                            if deselectedIndices.contains(observation.index) { deselectedIndices.remove(observation.index) }
+                            else { deselectedIndices.insert(observation.index) }
+                        } label: {
+                            Image(systemName: selectedIndices.contains(observation.index) ? "checkmark.square.fill" : "square")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(isSubmitting)
+                        .accessibilityLabel("Select \(observation.name)")
+                        .accessibilityValue(selectedIndices.contains(observation.index) ? "Selected" : "Not selected")
+                        .accessibilityIdentifier("select-measurement-\(observation.index)")
+                    }
+                    ImportObservationRow(
+                        observation: observation,
+                        outcomeTitle: result.alreadySavedIndices.contains(observation.index) ? "Already saved" : selectedFilter.title,
+                        color: selectedFilter.color,
+                        systemImage: selectedFilter.systemImage,
+                        alreadySaved: result.alreadySavedIndices.contains(observation.index)
+                    )
+                }
             }
 
             if filteredObservations.isEmpty {
@@ -1197,18 +1232,21 @@ struct ImportReviewScreen: View {
 
     private var decisionActions: some View {
         VStack(spacing: 10) {
-            Button(action: accept) {
+            Button {
+                if result.isReanalysis, let acceptSelection { acceptSelection(selectedIndices) }
+                else { accept() }
+            } label: {
                 if isSubmitting {
                     ProgressView()
                         .frame(maxWidth: .infinity, minHeight: 50)
                 } else {
-                    Text(acceptButtonTitle)
+                    Text(result.isReanalysis ? reanalysisAcceptButtonTitle : acceptButtonTitle)
                         .frame(maxWidth: .infinity, minHeight: 50)
                 }
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
-            .disabled(ready.isEmpty || isSubmitting)
+            .disabled((ready.isEmpty && !result.isReanalysis) || isSubmitting)
             .accessibilityIdentifier("accept-ready-metrics")
 
             Button(role: .destructive, action: reject) {
@@ -1246,6 +1284,11 @@ struct ImportReviewScreen: View {
         }
         if result.completeness.isPartial { return "Accept \(ready.count) Available Results" }
         return "Accept \(ready.count) Ready \(ready.count == 1 ? "Metric" : "Metrics")"
+    }
+
+    private var reanalysisAcceptButtonTitle: String {
+        if selectedIndices.isEmpty { return "Save Analysis" }
+        return "Save \(selectedIndices.count) New \(selectedIndices.count == 1 ? "Measurement" : "Measurements")"
     }
 }
 
@@ -1315,6 +1358,7 @@ private struct ImportObservationRow: View {
     let outcomeTitle: String
     let color: Color
     let systemImage: String
+    var alreadySaved = false
 
     private var reason: String? {
         observation.decision == .accepted ? nil : observation.reasons.first
@@ -1330,6 +1374,11 @@ private struct ImportObservationRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(metricDescription)
                     .font(observation.decision == .accepted ? .subheadline : .subheadline.weight(.semibold))
+                if alreadySaved {
+                    Text("Already saved")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
                 Text(observation.measurementDateDescription)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1895,15 +1944,18 @@ struct SummaryScreen: View {
 
     let recordChanged: () -> Void
     let recordDeleted: () -> Void
+    let reanalyse: ((StoredImportedFile) -> Void)?
 
     init(
         file: StoredImportedFile,
         recordChanged: @escaping () -> Void,
-        recordDeleted: @escaping () -> Void
+        recordDeleted: @escaping () -> Void,
+        reanalyse: ((StoredImportedFile) -> Void)? = nil
     ) {
         _file = State(initialValue: file)
         self.recordChanged = recordChanged
         self.recordDeleted = recordDeleted
+        self.reanalyse = reanalyse
     }
 
     private var presentation: ImportResultPresentation? {
@@ -1914,6 +1966,15 @@ struct SummaryScreen: View {
         ScrollView {
             VStack(spacing: 16) {
                 documentOverview
+                if let reanalyse {
+                    Button { reanalyse(file) } label: {
+                        Label("Re-analyse document", systemImage: "arrow.clockwise")
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!file.hasOriginal)
+                    .accessibilityIdentifier("reanalyse-document")
+                }
                 if let coverage = presentation?.completeness, coverage.isPartial {
                     DocumentCoverageCard(completeness: coverage, title: "Partial document")
                 }

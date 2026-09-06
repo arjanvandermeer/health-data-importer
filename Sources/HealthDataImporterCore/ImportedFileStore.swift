@@ -14,10 +14,14 @@ public struct HealthKitImportedObjectReference: Codable, Hashable, Sendable {
 public struct HealthKitImportReceipt: Codable, Hashable, Sendable {
     public let version: Int
     public let objects: [HealthKitImportedObjectReference]
+    public let measurementKeys: [String]?
+    public let measurementHistory: Data?
 
-    public init(version: Int = 1, objects: [HealthKitImportedObjectReference]) {
+    public init(version: Int = 1, objects: [HealthKitImportedObjectReference], measurementKeys: [String]? = nil, measurementHistory: Data? = nil) {
         self.version = version
         self.objects = objects
+        self.measurementKeys = measurementKeys
+        self.measurementHistory = measurementHistory
     }
 }
 

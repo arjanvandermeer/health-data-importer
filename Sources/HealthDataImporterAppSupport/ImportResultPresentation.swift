@@ -37,7 +37,7 @@ public struct ImportValidationSummary: Hashable, Sendable {
     }
 }
 
-public enum ImportObservationDecision: String, CaseIterable, Hashable, Sendable {
+public enum ImportObservationDecision: String, Codable, CaseIterable, Hashable, Sendable {
     case accepted = "accept"
     case rejected = "reject"
     case unsupported
@@ -94,7 +94,7 @@ public enum ImportReviewFilter: String, CaseIterable, Hashable, Identifiable, Se
     }
 }
 
-public struct ImportObservationPresentation: Hashable, Identifiable, Sendable {
+public struct ImportObservationPresentation: Codable, Hashable, Identifiable, Sendable {
     public var id: Int { index }
     public let index: Int
     public let name: String
@@ -157,12 +157,14 @@ public struct ImportObservationPresentation: Hashable, Identifiable, Sendable {
 }
 
 public struct ImportResultPresentation: Hashable, Sendable {
+    public var alreadySavedIndices: Set<Int> = []
+    public var isReanalysis: Bool = false
     public let completeness: DocumentCompleteness
     public let documentDate: String?
     public let metadataSections: [ImportMetadataSection]
     public let identityDecision: String
     public let summary: ImportValidationSummary
-    public let observations: [ImportObservationPresentation]
+    public internal(set) var observations: [ImportObservationPresentation]
     public let warnings: [String]
     public let rawJSON: String
     public let processingData: ProcessingDataRepresentations?
@@ -195,7 +197,7 @@ public struct ImportResultPresentation: Hashable, Sendable {
     }
 
     public var readyObservations: [ImportObservationPresentation] {
-        observations.filter { $0.decision == .accepted }
+        observations.filter { $0.decision == .accepted && !alreadySavedIndices.contains($0.index) }
     }
 
     public init(

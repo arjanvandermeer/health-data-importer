@@ -117,7 +117,8 @@ func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
     #expect(submittedImports.values[0].observations.map(\.sourceText) == ["Height 178 cm Self-reported"])
     #expect(viewModel.storedFiles == [storedFile])
     #expect(archiveCalls.value == 1)
-    #expect(archivedReceipts.values == [expectedReceipt])
+    #expect(archivedReceipts.values.map(\.objects) == [expectedReceipt.objects])
+    #expect(archivedReceipts.values.first?.measurementKeys == [try! ReanalysisPolicy.key(for: result.readyObservations[0])])
     #expect(scanCalls.value == 1)
 
     viewModel.dismissResult()
@@ -1422,7 +1423,7 @@ func staleStoredFileRefreshCannotOverwriteNewerListing(oldFailure: Int) async {
     #expect(viewModel.state.reviewResult == nil)
     #expect(viewModel.reviewFailure == nil)
     #expect(viewModel.storedFiles == [storedFile])
-    #expect(archivedReceipts.values == [HealthKitImportReceipt(objects: [])])
+    #expect(archivedReceipts.values == [HealthKitImportReceipt(objects: [], measurementKeys: [])])
     #expect(viewModel.completionNotice?.title == "Apple Health access not granted")
     #expect(viewModel.completionNotice?.message ==
         "Your document was saved, but no metrics were added to Apple Health. You can allow access in Settings for future imports.")
