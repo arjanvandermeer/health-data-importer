@@ -5,6 +5,7 @@ import SwiftUI
 
 enum ImportUITestScenario: String {
     case upload
+    case uploadHosted
     case beforeAnalysis
     case partialBefore, partialProcessing, partialReview, tooLong, noReadableText
     case beforeAnalysisHosted
@@ -42,6 +43,7 @@ enum ImportUITestScenario: String {
 
 struct ImportUITestScenarioView: View {
     let scenario: ImportUITestScenario
+    @State private var uploadRequested = false
 
     private let providerCapability = ImportProviderCapability(
         configuration: LLMConfiguration(
@@ -77,15 +79,18 @@ struct ImportUITestScenarioView: View {
         } else {
             NavigationStack {
             switch scenario {
-            case .upload:
+            case .upload, .uploadHosted:
                 UploadScreen(
-                    providerCapability: providerCapability,
+                    providerCapability: scenario == .uploadHosted ? Self.hostedPreparation.providerCapability : providerCapability,
                     portraitAssetName: "DoctorFemaleSoutheastAsian",
                     storageWarning: nil,
                     openSettings: {},
-                    selectDocument: {},
+                    selectDocument: { uploadRequested = true },
                     viewDocuments: {}
                 )
+                .alert("Document selection requested", isPresented: $uploadRequested) {
+                    Button("OK", role: .cancel) {}
+                }
             case .beforeAnalysis, .partialBefore:
                 BeforeAnalysisScreen(
                     context: scenario == .partialBefore ? Self.partialPreparation : Self.applePreparation,
