@@ -338,7 +338,9 @@ and any remaining original after confirmation. It does not delete or modify
 Apple Health data, because this app does not write to Apple Health yet.
 
 After a successful save, the document list immediately shows the confirmed
-archived record before navigating there. Overlapping refreshes cannot replace a
+archived record before navigating there. The Imported label shows the local date
+without a time of day; full import timestamps remain stored and determine sort
+order. Measurement dates and times are unchanged. Overlapping refreshes cannot replace a
 newer listing with an older response. While CloudKit's query index catches up,
 the store fetches recently saved record IDs directly; it retains no additional
 document-content cache. Missing/deleted records are not resurrected, and other

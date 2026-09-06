@@ -20,6 +20,29 @@ import Testing
     #expect(ImportedDocumentsSortOrder.oldestFirst.label == "Oldest first")
 }
 
+@Test func importedDateOmitsTimeButPreservesLocalDayAndTimestampSorting() {
+    let timestamp = Date(timeIntervalSince1970: 1_704_069_000) // 1 Jan 2024, 00:30 UTC.
+    let first = makeStoredFile(id: UUID(), uploadedAt: timestamp)
+    let later = makeStoredFile(id: UUID(), uploadedAt: timestamp.addingTimeInterval(60))
+    let utc = TimeZone(secondsFromGMT: 0)!
+    for (locale, zone, expected) in [
+        ("en_GB", utc, "1 Jan 2024"),
+        ("en_US", utc, "Jan 1, 2024"),
+        ("en_GB", TimeZone(secondsFromGMT: -3_600)!, "31 Dec 2023")
+    ] {
+        #expect(ImportedDocumentsPresentation.displayImportedDate(
+            for: first, locale: Locale(identifier: locale), timeZone: zone
+        ) == expected)
+        #expect(ImportedDocumentsPresentation.displayImportedDate(
+            for: later, locale: Locale(identifier: locale), timeZone: zone
+        ) == expected)
+    }
+    #expect(first.uploadedAt == timestamp)
+    #expect(later.uploadedAt.timeIntervalSince(first.uploadedAt) == 60)
+    #expect(ImportedDocumentsPresentation.sorted([first, later], by: .newestFirst).map(\.id) == [later.id, first.id])
+    #expect(ImportedDocumentsPresentation.sorted([later, first], by: .oldestFirst).map(\.id) == [first.id, later.id])
+}
+
 @Test func importedDocumentPresentationLabelsLocaleDatesAndMissingValues() {
     let locale = Locale(identifier: "en_GB")
     let zone = TimeZone(secondsFromGMT: 0)!
