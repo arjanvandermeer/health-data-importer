@@ -322,6 +322,7 @@ public struct ImportViewModelDependencies: Sendable {
         self.recordTelemetry = recordTelemetry
     }
 
+    // Keep the async closure in this module, not in cross-module default-argument code.
     private static let defaultSleeper: TimeoutSleeper = { duration in
         let clock = ContinuousClock()
         try await clock.sleep(until: clock.now.advanced(by: duration))

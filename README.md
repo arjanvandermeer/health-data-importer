@@ -176,7 +176,10 @@ Extensions to launch their containing app.
 Before Analysis and Processing provide Cancel while work is active, and failures
 provide Try Again. Cancellation clears the in-memory OCR, tokenized input, model
 response, and untokenized output; it prevents a late model result from being
-displayed or archived. Each active preparation or analysis phase has a five-minute deadline. PDF and HTML
+displayed or archived. Each active preparation or analysis phase has a five-minute
+deadline measured by a cancellation-aware continuous clock. The default timer is
+owned by the app-support module; tests can still inject a controlled timer.
+PDF and HTML
 reading runs away from the main UI thread and checks for cancellation while
 extracting. A timeout produces a recoverable error and a late model response can
 never be archived.
