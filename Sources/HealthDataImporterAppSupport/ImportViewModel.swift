@@ -52,6 +52,13 @@ public struct ImportPreparationContext: Hashable, Sendable {
     public let originalOCRData: String
     public let modelInput: String
 
+    public var prefersAnalysisAction: Bool {
+        guard completeness.isPartial else { return true }
+        guard completeness.omissions.isEmpty, !completeness.pages.isEmpty else { return false }
+        let readableCount = completeness.pages.filter { $0.status == .readable }.count
+        return Double(readableCount) / Double(completeness.pages.count) > 0.25
+    }
+
     public init(
         fileName: String,
         documentType: String,

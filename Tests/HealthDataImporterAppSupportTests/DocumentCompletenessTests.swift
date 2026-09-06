@@ -5,6 +5,30 @@ import Testing
 @testable import HealthDataImporterCore
 @testable import HealthDataImporterAppSupport
 
+@Test func partialDocumentActionPriorityUsesReadablePagesAndConservativeBoundary() {
+    for (readable, total, expected) in [
+        (0, 4, false), (1, 5, false), (1, 4, false), (2, 8, false),
+        (3, 10, true), (1, 2, true), (3, 4, true), (4, 4, true)
+    ] {
+        let coverage = DocumentCompleteness(pages: (1...total).map {
+            .init(number: $0, status: $0 <= readable ? .readable : .noExtractableText)
+        })
+        #expect(preparationWithCoverage(coverage).prefersAnalysisAction == expected)
+    }
+    #expect(preparationWithCoverage(.init()).prefersAnalysisAction)
+    let omission = DocumentCompleteness.Omission(sectionID: "section", pageNumber: nil,
+        characterOffset: 0, characterLength: 1, reason: "documentCharacterLimit")
+    #expect(!preparationWithCoverage(.init(omissions: [omission])).prefersAnalysisAction)
+    #expect(!preparationWithCoverage(.init(pages: [.init(number: 1, status: .readable)],
+        omissions: [omission])).prefersAnalysisAction)
+}
+
+private func preparationWithCoverage(_ coverage: DocumentCompleteness) -> ImportPreparationContext {
+    ImportPreparationContext(fileName: "synthetic.pdf", documentType: "pdf",
+        providerCapability: ImportProviderCapability(configuration: appSupportTestConfiguration),
+        originalOCRData: "Synthetic text", modelInput: "Synthetic text", completeness: coverage)
+}
+
 @Test(arguments: [ImportWorkflowFailure.Recovery.smallerFile, .readableCopy])
 func documentRecoverySurvivesSafeAnalysisFailureIntegration(_ recovery: ImportWorkflowFailure.Recovery) {
     let failure = ImportWorkflowFailure(title: "Document cannot be analyzed", message: "Choose another document.", documentRecovery: recovery)
