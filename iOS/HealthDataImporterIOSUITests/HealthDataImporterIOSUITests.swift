@@ -758,6 +758,75 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         try assertCompactPushedReview(colorScheme: "dark", dynamicType: "accessibility5")
     }
 
+    func testRepeatedPushedReviewFiltersKeepTitleAboveDocument() throws {
+        for readyOnly in [false, true] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewPushed"
+            app.launchEnvironment["UI_TEST_REVIEW_READY_ONLY"] = readyOnly ? "1" : "0"
+            app.launch()
+            let context = app.descendants(matching: .any)["review-document-context"]
+            XCTAssertTrue(context.waitForExistence(timeout: 10))
+
+            for cycle in 0..<5 {
+                for filter in ["rejected", "unsupported", "ready"] {
+                    let button = app.buttons["review-filter-\(filter)"]
+                    XCTAssertTrue(button.isHittable)
+                    button.tap()
+                    XCTAssertTrue(button.isSelected)
+                    if readyOnly && filter != "ready" {
+                        XCTAssertTrue(app.descendants(matching: .any)["empty-review-filter"].exists)
+                    } else {
+                        let index = filter == "ready" ? 0 : (filter == "rejected" ? 1 : 2)
+                        XCTAssertTrue(app.descendants(matching: .any)["review-observation-\(index)"].exists)
+                    }
+                    let bar = app.navigationBars.element(boundBy: 0)
+                    let titles = bar.staticTexts.matching(identifier: "Import Review")
+                    XCTAssertEqual(titles.count, 1)
+                    XCTAssertLessThanOrEqual(titles.firstMatch.frame.height, 30)
+                    XCTAssertGreaterThanOrEqual(context.frame.minY, bar.frame.maxY,
+                                               "Header overlaps after cycle \(cycle), filter \(filter)")
+                }
+            }
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "review-repeated-filters-\(readyOnly ? "empty" : "populated")"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
+    func testScrolledReviewSwitchingToEmptyFilterRestoresHeader() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewPushed"
+        app.launchEnvironment["UI_TEST_REVIEW_LONG"] = "1"
+        app.launch()
+        defer { app.terminate() }
+        let context = app.descendants(matching: .any)["review-document-context"]
+        XCTAssertTrue(context.waitForExistence(timeout: 10))
+        let root = app.scrollViews["import-review-screen"]
+        for _ in 0..<3 {
+            // Leave the category controls visible, but scroll the document header under the bar.
+            root.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1,
+                       thenDragTo: root.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+            let rejected = app.buttons["review-filter-rejected"]
+            XCTAssertTrue(rejected.isHittable)
+            rejected.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["empty-review-filter"].exists)
+            let bar = app.navigationBars.element(boundBy: 0)
+            XCTAssertGreaterThanOrEqual(context.frame.minY, bar.frame.maxY,
+                                       "Changing to an empty filter must restore the header below navigation.")
+            app.buttons["review-filter-unsupported"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["review-observation-8"].exists)
+            app.buttons["review-filter-ready"].tap()
+        }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "review-scrolled-empty-transition"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     private func assertCompactPushedReview(colorScheme: String, dynamicType: String? = nil) throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewPushed"

@@ -62,7 +62,12 @@ struct ImportUITestScenarioView: View {
                 dependencies: Self.startupStorageFailureDependencies
             )
         } else if scenario == .reviewPushed {
-            PushedReviewUITestScenarioView(result: Self.sampleReview)
+            PushedReviewUITestScenarioView(
+                result: ProcessInfo.processInfo.environment["UI_TEST_REVIEW_LONG"] == "1"
+                    ? Self.sampleLongReview
+                    : (ProcessInfo.processInfo.environment["UI_TEST_REVIEW_READY_ONLY"] == "1"
+                        ? Self.sampleReadyOnlyReview : Self.sampleReview)
+            )
                 .preferredColorScheme(forcedColorScheme)
                 .transformEnvironment(\.dynamicTypeSize) { size in
                     if let forcedDynamicTypeSize {
@@ -395,6 +400,31 @@ struct ImportUITestScenarioView: View {
         sourceFileName: "Health Check - June 2025.pdf"
     )
 
+    // Match the reported long-to-empty transition: 8 ready, 0 rejected, 11 unsupported.
+    private static let sampleLongReview: ImportResultPresentation = {
+        var output = try! JSONSerialization.jsonObject(with: Data(sampleOutput.utf8)) as! [String: Any]
+        var extraction = output["extraction"] as! [String: Any]
+        var validation = output["validation"] as! [String: Any]
+        let extracted = extraction["observations"] as! [[String: Any]]
+        let validated = validation["observations"] as! [[String: Any]]
+        extraction["observations"] = (0..<19).map { extracted[$0 < 8 ? 0 : 2] }
+        validation["observations"] = (0..<19).map { index in
+            var observation = validated[index < 8 ? 0 : 2]
+            observation["index"] = index
+            return observation
+        }
+        validation["summary"] = ["totalObservations": 19, "accepted": 8, "rejected": 0, "unsupported": 11]
+        output["extraction"] = extraction
+        output["validation"] = validation
+        return try! ImportResultPresentation(
+            processedImport: ProcessedImport(
+                output: String(decoding: try! JSONSerialization.data(withJSONObject: output), as: UTF8.self),
+                documentDate: "2025-06-16"
+            ),
+            sourceFileName: "Dummy Health Report.pdf"
+        )
+    }()
+
     private static let sampleOutput = #"""
     {
       "extraction": {
@@ -613,7 +643,7 @@ private struct PushedReviewUITestScenarioView: View {
                         providerCapability: ImportProviderCapability(configuration: LLMConfiguration(
                             provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "test"
                         )),
-                        showProcessingDebugButtons: false,
+                        showProcessingDebugButtons: ProcessInfo.processInfo.environment["UI_TEST_REVIEW_LONG"] == "1",
                         accept: {},
                         reject: {}
                     )

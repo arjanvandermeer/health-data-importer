@@ -1048,48 +1048,57 @@ struct ImportReviewScreen: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                documentContext
-                if providerCapability.isHosted {
-                    HostedModelDisclosure(selectedModelDisplayName: providerCapability.modelName)
-                }
-                if result.completeness.isPartial {
-                    DocumentCoverageCard(completeness: result.completeness, title: "Partial document", viewOriginal: viewOriginal)
-                }
-                outcomeCounts
-                validationResults
+        ScrollViewReader { scrollProxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    documentContext
+                        .id("review-document-context")
+                    if providerCapability.isHosted {
+                        HostedModelDisclosure(selectedModelDisplayName: providerCapability.modelName)
+                    }
+                    if result.completeness.isPartial {
+                        DocumentCoverageCard(completeness: result.completeness, title: "Partial document", viewOriginal: viewOriginal)
+                    }
+                    outcomeCounts
+                    validationResults
 
-                if showProcessingDebugButtons {
-                    processingDataActions
-                }
+                    if showProcessingDebugButtons {
+                        processingDataActions
+                    }
 
-                if let failure {
-                    StatusMessageView(
-                        title: failure.title,
-                        message: failure.message,
-                        systemImage: "exclamationmark.triangle",
-                        color: .red
-                    )
-                    .padding()
-                    .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
+                    if let failure {
+                        StatusMessageView(
+                            title: failure.title,
+                            message: failure.message,
+                            systemImage: "exclamationmark.triangle",
+                            color: .red
+                        )
+                        .padding()
+                        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
 
-                decisionActions
+                    decisionActions
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-        }
-        .accessibilityIdentifier("import-review-screen")
-        .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("Import Review")
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $presentedData) { sheet in
-            ProcessingDataSheetView(
-                sheet: sheet,
-                content: sheet.content(from: result.processingData),
-                isCopyAvailable: result.processingData != nil
-            )
+            .accessibilityIdentifier("import-review-screen")
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle("Import Review")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .onChange(of: selectedFilter) {
+                // A shorter result list can retain an offset beneath the navigation bar.
+                scrollProxy.scrollTo("review-document-context", anchor: .top)
+            }
+            .sheet(item: $presentedData) { sheet in
+                ProcessingDataSheetView(
+                    sheet: sheet,
+                    content: sheet.content(from: result.processingData),
+                    isCopyAvailable: result.processingData != nil
+                )
+            }
         }
     }
 
