@@ -329,6 +329,13 @@ source document. Remove All Health Data deletes both the local extracted record
 and any remaining original after confirmation. It does not delete or modify
 Apple Health data, because this app does not write to Apple Health yet.
 
+After a successful save, the document list immediately shows the confirmed
+archived record before navigating there. Overlapping refreshes cannot replace a
+newer listing with an older response. While CloudKit's query index catches up,
+the store fetches recently saved record IDs directly; it retains no additional
+document-content cache. Missing/deleted records are not resurrected, and other
+storage failures remain visible as warnings.
+
 On iOS, successful imports are stored in the signed-in user's private CloudKit
 database, not in the app developer's account and not as visible files in iCloud
 Drive. The original document is a CloudKit asset. Its safe original filename is

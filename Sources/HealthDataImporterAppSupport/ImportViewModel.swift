@@ -433,6 +433,7 @@ public final class ImportViewModel {
     @ObservationIgnored private var workflowOptions: ImportWorkflowOptions
     @ObservationIgnored private let dependencies: ImportViewModelDependencies
     @ObservationIgnored private var activeOperationID: UUID?
+    @ObservationIgnored private var storedFileRefreshID = UUID()
     @ObservationIgnored private var importTask: Task<Void, Never>?
     @ObservationIgnored private var importStartedAt: TimeInterval?
     @ObservationIgnored private var currentStageStartedAt: TimeInterval?
@@ -725,16 +726,21 @@ public final class ImportViewModel {
     }
 
     public func refreshStoredFiles() async {
+        let refreshID = UUID()
+        storedFileRefreshID = refreshID
         do {
             let listing = try await dependencies.scanStoredFiles()
+            guard storedFileRefreshID == refreshID else { return }
             storedFiles = listing.files
             storageWarning = listing.issues.isEmpty
                 ? nil
                 : listing.issues.map(\.message).joined(separator: "\n")
         } catch ImportedFileStoreError.iCloudUnavailable {
+            guard storedFileRefreshID == refreshID else { return }
             storedFiles = []
             storageWarning = nil
         } catch {
+            guard storedFileRefreshID == refreshID else { return }
             storageWarning = error.localizedDescription
         }
     }
@@ -902,6 +908,19 @@ public final class ImportViewModel {
             )
             try Task.checkCancellation()
 
+            // Publish the confirmed save before completion navigates to the document list.
+            // Invalidate scans begun before this save so they cannot erase the new row.
+            storedFileRefreshID = UUID()
+            if let savedFile = archived.storedFile {
+                storedFiles.removeAll { $0.id == savedFile.id }
+                storedFiles.append(savedFile)
+                storedFiles.sort {
+                    if $0.uploadedAt == $1.uploadedAt {
+                        return $0.id.uuidString > $1.id.uuidString
+                    }
+                    return $0.uploadedAt > $1.uploadedAt
+                }
+            }
             state = .completed(completedPresentation)
             completionNotice = notice
             recordTerminalOutcome(.succeeded)

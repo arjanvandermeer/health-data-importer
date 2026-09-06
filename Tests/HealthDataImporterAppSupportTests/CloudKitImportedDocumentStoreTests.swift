@@ -7,6 +7,65 @@ import Testing
 #if canImport(CloudKit)
 import CloudKit
 
+@Test func cloudKitRecentSaveRemainsVisibleUntilIndexedWithoutRevivingDeletedRecords() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = root.appendingPathComponent("synthetic.pdf")
+    try Data("synthetic document".utf8).write(to: source)
+    let database = DelayedIndexDatabase()
+    let store = CloudKitImportedDocumentStore(
+        database: database, stagingRootURL: root.appendingPathComponent("staging"),
+        startSecurityScopedAccess: { _ in false }, stopSecurityScopedAccess: { _ in },
+        fileCopier: { try FileManager.default.copyItem(at: $0, to: $1) },
+        applyCompleteFileProtection: { _ in }
+    )
+    let saved = try await store.store(fileAt: source, processedImport: makeValidatedImport())
+    #expect(try await store.scan().files == [saved])
+    #expect(await database.fetchCount == 1)
+    await database.setFetchFailure(true)
+    await #expect(throws: CKError.self) { try await store.scan() }
+    await database.setFetchFailure(false)
+    #expect(try await store.scan().files == [saved])
+    await database.setIndexed(true)
+    #expect(try await store.scan().files == [saved])
+    let countAfterIndex = await database.fetchCount
+    #expect(try await store.scan().files == [saved])
+    #expect(await database.fetchCount == countAfterIndex)
+    try await store.delete(id: saved.id)
+    #expect(try await store.scan().files.isEmpty)
+
+    await database.setIndexed(false)
+    let second = try await store.store(fileAt: source, processedImport: makeValidatedImport())
+    // Simulate a deletion outside this store while the query still omits the record.
+    try await database.deleteRecord(withID: CKRecord.ID(recordName: second.id.uuidString))
+    #expect(try await store.scan().files.isEmpty)
+    let countAfterDeletion = await database.fetchCount
+    #expect(try await store.scan().files.isEmpty)
+    #expect(await database.fetchCount == countAfterDeletion)
+}
+
+private actor DelayedIndexDatabase: CloudKitDocumentDatabase {
+    private var saved: CKRecord?
+    private var indexed = false
+    private var failFetch = false
+    private(set) var fetchCount = 0
+
+    func setIndexed(_ value: Bool) { indexed = value }
+    func setFetchFailure(_ value: Bool) { failFetch = value }
+    func save(_ record: CKRecord) async throws -> CKRecord { saved = record; return record }
+    func records(matching query: CKQuery, desiredKeys: [CKRecord.FieldKey]) async throws -> [CKRecord] {
+        indexed ? saved.map { [$0] } ?? [] : []
+    }
+    func record(for id: CKRecord.ID) async throws -> CKRecord {
+        fetchCount += 1
+        if failFetch { throw CKError(.networkFailure) }
+        guard let saved, saved.recordID == id else { throw CKError(.unknownItem) }
+        return saved
+    }
+    func deleteRecord(withID id: CKRecord.ID) async throws { saved = nil }
+}
+
 @MainActor
 @Test(arguments: [true, false])
 func archiveReacquiresSourceAccessAfterPreparationEnds(requireReview: Bool) async throws {
@@ -54,6 +113,11 @@ func archiveReacquiresSourceAccessAfterPreparationEnds(requireReview: Bool) asyn
         await model.waitForCurrentImport()
     }
     #expect(model.state.completedResult != nil)
+    // Query indexing is deliberately empty in this database even after a successful save.
+    #expect(model.storedFiles.count == 1)
+    #expect(model.storedFiles.first?.fileName == "synthetic.pdf")
+    await model.refreshStoredFiles()
+    #expect(model.storedFiles.count == 1)
     #expect(probe.starts == 4)
     #expect(probe.stops == 4)
     let snapshot = try #require(await database.snapshot())

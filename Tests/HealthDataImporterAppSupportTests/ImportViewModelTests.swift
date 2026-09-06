@@ -1182,6 +1182,79 @@ func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
 }
 
 @MainActor
+@Test(arguments: [0, 1, 2])
+func staleStoredFileRefreshCannotOverwriteNewerListing(oldFailure: Int) async {
+    let started = AsyncSignal()
+    let release = AsyncSignal()
+    let calls = LockedCounter()
+    let saved = StoredImportedFile(id: UUID(), fileName: "new.pdf", documentDate: nil,
+        uploadedAt: .distantPast, storedFileName: "new.pdf")
+    let model = ImportViewModel(configuration: appSupportTestConfiguration,
+        dependencies: makeDependencies(scanner: {
+            calls.increment()
+            if calls.value == 1 {
+                await started.signal()
+                await release.wait()
+                if oldFailure == 1 { throw ImportedFileStoreError.iCloudUnavailable }
+                if oldFailure == 2 { throw AppSupportTestError.processingFailed }
+                return ImportedFileListing(files: [], issues: [])
+            }
+            return ImportedFileListing(files: [saved], issues: [])
+        }))
+    let oldRefresh = Task { await model.refreshStoredFiles() }
+    await started.wait()
+    await model.refreshStoredFiles()
+    #expect(model.storedFiles == [saved])
+    await release.signal()
+    await oldRefresh.value
+    #expect(model.storedFiles == [saved])
+    #expect(model.storageWarning == nil)
+}
+
+@MainActor
+@Test func completedImportPublishesSavedDocumentBeforeSlowRefresh() async {
+    let started = AsyncSignal()
+    let release = AsyncSignal()
+    let saved = StoredImportedFile(id: UUID(uuidString: "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF")!,
+        fileName: "new.pdf", documentDate: nil,
+        uploadedAt: Date(timeIntervalSince1970: 1), storedFileName: "new.pdf")
+    let tied = StoredImportedFile(id: UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")!,
+        fileName: "tied.pdf", documentDate: nil,
+        uploadedAt: saved.uploadedAt, storedFileName: "tied.pdf")
+    let older = StoredImportedFile(id: UUID(), fileName: "old.pdf", documentDate: nil,
+        uploadedAt: .distantPast, storedFileName: "old.pdf")
+    let scans = LockedCounter()
+    let dependencies = ImportViewModelDependencies(
+        process: { _, _, _ in makeValidatedImport() },
+        archive: { processed, _, _ in
+            ArchivedImportResult(processedImport: processed, storedFile: saved, archiveWarning: nil)
+        },
+        importReadyMetrics: { _ in HealthKitImportReceipt(objects: []) },
+        scanStoredFiles: {
+            scans.increment()
+            if scans.value == 1 {
+                return ImportedFileListing(files: [older, tied], issues: [])
+            }
+            await started.signal()
+            await release.wait()
+            return ImportedFileListing(files: [saved, tied, older], issues: [])
+        }, startSecurityScopedAccess: { _ in false }, stopSecurityScopedAccess: { _ in }
+    )
+    let model = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
+    await model.refreshStoredFiles()
+    model.startImport(at: URL(fileURLWithPath: "/tmp/new.pdf"))
+    await model.waitForCurrentImport()
+    model.acceptReview()
+    await started.wait()
+    #expect(model.state.completedResult != nil)
+    #expect(model.storedFiles == [saved, tied, older])
+    await release.signal()
+    // The refresh lives in the acceptance task even after the navigation state changes.
+    await model.refreshStoredFiles()
+    #expect(model.storedFiles == [saved, tied, older])
+}
+
+@MainActor
 @Test func unsupportedFileWithoutExtensionIsDescribedWithoutStartingWork() {
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies())
 
