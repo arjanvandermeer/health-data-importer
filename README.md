@@ -206,7 +206,9 @@ It does not contain filenames, names, raw OCR, prompts, model responses, or the
 source line itself. The encrypted archived extraction retains the source text
 that can be verified against the evidence hash.
 
-Import Review also exposes selectable, scrollable views of the original OCR
+Import Review uses a compact navigation title so the document and results begin
+directly below the back navigation, without a reserved large-title gap.
+It also exposes selectable, scrollable views of the original OCR
 text, exact tokenized model input, unmodified model response, and locally
 untokenized response. These sensitive representations remain in memory for the
 pending review only. They are never placed on the clipboard automatically,
