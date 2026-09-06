@@ -470,8 +470,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         try assertVisualState("settings", rootIdentifier: "settings-screen") { app in
             XCTAssertTrue(app.descendants(matching: .any)["model-appleFoundation"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["model-hosted"].exists)
-            XCTAssertTrue(reveal(app.switches["require-face-id"], in: app))
             XCTAssertTrue(reveal(app.switches["require-import-review"], in: app))
+            XCTAssertTrue(reveal(app.switches["require-face-id"], in: app))
             XCTAssertTrue(reveal(app.switches["show-processing-debug-buttons"], in: app))
         }
     }
@@ -912,12 +912,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launch()
 
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
+        let debug = app.switches["show-processing-debug-buttons"]
+        XCTAssertTrue(reveal(debug, in: app))
+        app.swipeUp()
+        tapSwitchControl(debug)
+        XCTAssertTrue(waitForSwitch(debug, value: "1"))
         let install = app.buttons["install-sample-files"]
         XCTAssertTrue(reveal(install, in: app))
+        app.swipeUp()
         XCTAssertTrue(app.staticTexts["Copies bundled fictional reports to this device for testing."].exists)
         install.tap()
         XCTAssertTrue(app.descendants(matching: .any)["sample-files-installed"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["3 sample files installed on this device."].exists)
+        tapSwitchControl(debug)
+        XCTAssertTrue(waitForSwitch(debug, value: "0"))
+        XCTAssertFalse(install.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["sample-files-installed"].exists)
     }
 
     func testSettingsSampleInstallationFailureUsesExplicitErrorText() throws {
@@ -926,11 +936,52 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launch()
 
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
+        let debug = app.switches["show-processing-debug-buttons"]
+        XCTAssertTrue(reveal(debug, in: app))
+        app.swipeUp()
+        tapSwitchControl(debug)
+        XCTAssertTrue(waitForSwitch(debug, value: "1"))
         let install = app.buttons["install-sample-files"]
         XCTAssertTrue(reveal(install, in: app))
+        app.swipeUp()
         install.tap()
         XCTAssertTrue(app.descendants(matching: .any)["sample-files-install-error"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Try again."].exists)
+    }
+
+    func testSettingsGroupsWorkflowAndHidesSamplesWithoutDebug() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
+        let before = app.switches["enable-intermediate-screen"]
+        let after = app.switches["require-import-review"]
+        XCTAssertTrue(reveal(before, in: app))
+        XCTAssertTrue(app.staticTexts["IMPORT WORKFLOW"].exists)
+        XCTAssertTrue(app.staticTexts["Before analysis"].exists)
+        XCTAssertTrue(app.staticTexts["After analysis"].exists)
+        XCTAssertTrue(after.isHittable)
+        XCTAssertGreaterThan(after.frame.minY, before.frame.minY)
+        let workflowScreenshot = XCTAttachment(screenshot: app.screenshot())
+        workflowScreenshot.name = "settings-grouped-workflow"
+        workflowScreenshot.lifetime = .keepAlways
+        add(workflowScreenshot)
+        let debug = app.switches["show-processing-debug-buttons"]
+        XCTAssertTrue(reveal(debug, in: app))
+        app.swipeUp()
+        XCTAssertEqual(debug.value as? String, "0")
+        XCTAssertFalse(app.buttons["install-sample-files"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Originals are stored automatically")).firstMatch.exists)
+        tapSwitchControl(debug)
+        XCTAssertTrue(waitForSwitch(debug, value: "1"))
+        XCTAssertTrue(reveal(app.buttons["install-sample-files"], in: app))
+        let debugScreenshot = XCTAttachment(screenshot: app.screenshot())
+        debugScreenshot.name = "settings-debug-samples"
+        debugScreenshot.lifetime = .keepAlways
+        add(debugScreenshot)
+        tapSwitchControl(debug)
+        XCTAssertTrue(waitForSwitch(debug, value: "0"))
+        XCTAssertFalse(app.buttons["install-sample-files"].exists)
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
