@@ -2,6 +2,10 @@
 
 A standalone Swift command-line app for importing a local PDF, HTML, or Office document and asking an LLM to extract Apple Health-ready JSON. The current target is macOS, with the identity validation code kept portable for a later iOS app.
 
+For the complete map of the Swift targets, iOS and Apple services, Cloudflare
+Worker, GitHub workflows, secrets, deployments, and recovery procedures, see
+[`Docs/REPOSITORY_OPERATIONS.md`](Docs/REPOSITORY_OPERATIONS.md).
+
 ## Run
 
 ```bash

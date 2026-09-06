@@ -23,6 +23,20 @@ openssl rand -base64 48
 npx wrangler secret put OPENROUTER_PROXY_AUTH_TOKEN
 ```
 
+The same Worker also provides the HMAC-authenticated App Store Connect webhook
+relay used by the TestFlight feedback workflow. Its additional secrets are:
+
+```bash
+npx wrangler secret put APP_STORE_CONNECT_WEBHOOK_SECRET
+npx wrangler secret put GITHUB_DISPATCH_TOKEN
+```
+
+`GITHUB_DISPATCH_TOKEN` must be a fine-grained token restricted to this
+repository and able to create `repository_dispatch` events. The webhook URL is
+`https://<worker-host>/webhooks/app-store-connect`. Complete registration,
+permissions, GitHub secrets, failure semantics, and recovery instructions are in
+[`Docs/REPOSITORY_OPERATIONS.md`](../../Docs/REPOSITORY_OPERATIONS.md).
+
 Clients must send this token as:
 
 ```text

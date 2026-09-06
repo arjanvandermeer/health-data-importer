@@ -8,19 +8,27 @@ cd "$project_root"
 
 temporary_paths=()
 cleanup() {
-  for path in "${temporary_paths[@]}"; do
-    rm -rf -- "$path"
-  done
+  if (( ${#temporary_paths[@]} > 0 )); then
+    for path in "${temporary_paths[@]}"; do
+      rm -rf -- "$path"
+    done
+  fi
 }
 trap cleanup EXIT
 
 run_apple_checks() {
+  swift_scratch="$(mktemp -d "${TMPDIR:-/tmp}/health-data-importer-swift-scratch.XXXXXX")"
+  temporary_paths+=("$swift_scratch")
+  export CLANG_MODULE_CACHE_PATH="$swift_scratch/clang-module-cache"
+  export SWIFTPM_MODULECACHE_OVERRIDE="$swift_scratch/swiftpm-module-cache"
+  mkdir -p "$CLANG_MODULE_CACHE_PATH" "$SWIFTPM_MODULECACHE_OVERRIDE"
+
   echo "==> Swift warnings"
-  swift build -Xswiftc -warnings-as-errors
+  swift build --scratch-path "$swift_scratch" -Xswiftc -warnings-as-errors
 
   echo "==> Swift tests and coverage"
-  swift test --enable-code-coverage
-  coverage_path="$(swift test --show-codecov-path)"
+  swift test --scratch-path "$swift_scratch" --enable-code-coverage
+  coverage_path="$(swift test --scratch-path "$swift_scratch" --show-codecov-path)"
   node "$gate_root/scripts/check-coverage.mjs" "$coverage_path"
 
   if [[ "${QUALITY_SKIP_IOS:-0}" != "1" ]]; then
