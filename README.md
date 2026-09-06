@@ -162,6 +162,8 @@ validation happen locally first. When **Enable intermediate screen** is on,
 Before Analysis then shows the file metadata, selected model and privacy mode,
 and (when developer diagnostics are enabled) the exact OCR text and tokenized
 model input. No model request is made until the user chooses **Analyze Document**.
+The screen omits the optional-pause Settings reminder; model disclosures and
+required missing-page warnings remain visible.
 Turning the setting off starts model analysis immediately after local preparation.
 
 Processing preserves the filename and selected-model context, and reports the

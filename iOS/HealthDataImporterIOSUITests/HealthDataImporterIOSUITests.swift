@@ -274,7 +274,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
     func testBeforeAnalysisProviderDisclosureAndDebugControls() throws {
         try assertVisualState("beforeAnalysisHosted", rootIdentifier: "before-analysis-screen") { app in
-            XCTAssertTrue(app.staticTexts["Gemini"].exists)
+            XCTAssertTrue(app.staticTexts["Gemini 2.5 Flash-Lite"].exists)
             XCTAssertTrue(app.staticTexts["Hosted · Tokenized"].exists)
         }
         try assertVisualState("beforeAnalysisDebug", rootIdentifier: "before-analysis-screen") { app in
@@ -285,6 +285,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
                 app.descendants(matching: .any)["processing-data-sheet-modelInput"]
                     .waitForExistence(timeout: 5)
             )
+        }
+    }
+
+    func testBeforeAnalysisOmitsPauseSettingsReminder() throws {
+        for scenario in ["beforeAnalysis", "beforeAnalysisHosted", "beforeAnalysisDebug"] {
+            try assertVisualState(scenario, rootIdentifier: "before-analysis-screen") { app in
+                let reminder = app.staticTexts.matching(NSPredicate(
+                    format: "label CONTAINS %@", "This pause can be turned off in Settings."
+                ))
+                XCTAssertFalse(reminder.firstMatch.exists)
+                XCTAssertFalse(app.staticTexts.matching(NSPredicate(
+                    format: "label CONTAINS %@", "If disabled, complete documents proceed after preparation."
+                )).firstMatch.exists)
+                XCTAssertTrue(app.buttons["analyze-document"].exists)
+                XCTAssertTrue(app.buttons["cancel-before-analysis"].exists)
+            }
         }
     }
 
