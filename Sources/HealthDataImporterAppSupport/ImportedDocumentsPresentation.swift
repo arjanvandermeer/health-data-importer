@@ -42,11 +42,14 @@ public enum ImportedDocumentsPresentation {
         locale: Locale = .current,
         timeZone: TimeZone = .current
     ) -> String {
-        guard let value = file.documentDate,
-              let date = parseDocumentDate(value, timeZone: timeZone) else {
-            return "Not available"
+        if let value = file.documentDate,
+           let date = parseDocumentDate(value, timeZone: timeZone) {
+            return displayDate(date, locale: locale, timeZone: timeZone)
         }
-        return displayDate(date, locale: locale, timeZone: timeZone)
+        let dates = verifiedMeasurementDates(in: file.processedOutput, timeZone: timeZone).sorted()
+        guard let first = dates.first, let last = dates.last else { return "Not available" }
+        let start = displayDate(first, locale: locale, timeZone: timeZone)
+        return first == last ? start : "\(start) - \(displayDate(last, locale: locale, timeZone: timeZone))"
     }
 
     public static func displayImportedDate(
@@ -70,6 +73,39 @@ public enum ImportedDocumentsPresentation {
             }
         }
         return nil
+    }
+
+    // Only source-verified dates from validation may supply missing archive metadata.
+    private static func verifiedMeasurementDates(in output: String?, timeZone: TimeZone) -> [Date] {
+        struct Output: Decodable {
+            struct Validation: Decodable {
+                struct Observation: Decodable {
+                    struct Evidence: Decodable {
+                        struct DateEvidence: Decodable { let date: String }
+                        let dateEvidence: DateEvidence?
+                    }
+                    let date: String?
+                    let sourceEvidence: Evidence?
+                }
+                let observations: [Observation]
+            }
+            let validation: Validation
+        }
+        guard let data = output?.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(Output.self, from: data) else { return [] }
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.isLenient = false
+        return decoded.validation.observations.compactMap { observation in
+            guard let value = observation.date,
+                  observation.sourceEvidence?.dateEvidence?.date == value,
+                  let date = formatter.date(from: value),
+                  formatter.string(from: date) == value else { return nil }
+            return date
+        }
     }
 
     private static func displayDate(
