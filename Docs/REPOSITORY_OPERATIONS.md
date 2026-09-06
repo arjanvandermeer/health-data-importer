@@ -129,8 +129,8 @@ Add the following repository Actions secrets:
 | `APP_STORE_CONNECT_KEY_ID` | App Store Connect API key ID |
 | `APP_STORE_CONNECT_PRIVATE_KEY` | Complete `.p8` private-key contents |
 | `TESTFLIGHT_ATTACHMENT_TOKEN` | GitHub OAuth or classic token used by CLI 2.99+ to create issues/comments and upload native media |
-| `OPENROUTER_GITHUBPR_APIKEY` | Filtered key shared by the live-model canary and TestFlight duplicate classifier |
-| `OPENROUTER_GITHUBPR_APIKEY_NOFILTERING` | Dedicated trusted PR-review key |
+| `OPENROUTER_GITHUBPR_APIKEY` | Filtered key used by the live-model canary |
+| `OPENROUTER_GITHUBPR_APIKEY_NOFILTERING` | Trusted automation key used by PR review and TestFlight duplicate classification |
 
 The App Store Connect key must be a Team or Individual key with one of Apple's
 supported feedback-management roles: Developer, App Manager, or Admin. Use the

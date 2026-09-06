@@ -76,7 +76,12 @@ test("workflows pin actions, fail missing live configuration, and disable the un
 
   const noFilteringReferences = workflows
     .flatMap(workflow => workflow.match(/secrets\.OPENROUTER_GITHUBPR_APIKEY_NOFILTERING/g) ?? []);
-  assert.equal(noFilteringReferences.length, 1);
+  assert.equal(noFilteringReferences.length, 2);
+  const testFlight = fs.readFileSync(new URL("testflight-feedback.yml", workflowDirectory), "utf8");
+  assert.match(
+    testFlight,
+    /OPENROUTER_TESTFLIGHT_API_KEY: \$\{\{ secrets\.OPENROUTER_GITHUBPR_APIKEY_NOFILTERING \}\}/
+  );
 
   const mutation = fs.readFileSync(new URL("mutation.yml", workflowDirectory), "utf8");
   assert.doesNotMatch(mutation, /^\s*brew\s+(?:tap|trust|install)/m);
