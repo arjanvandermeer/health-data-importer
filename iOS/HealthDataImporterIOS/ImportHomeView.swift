@@ -427,11 +427,19 @@ struct UploadScreen: View {
                 }
 
                 Button(action: selectDocument) {
-                    Label("Upload Health Document", systemImage: "doc.badge.plus")
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                    VStack(spacing: 6) {
+                        Label("Upload Health Document", systemImage: "doc.badge.plus")
+                        Text(uploadModelDescription)
+                            .font(.caption)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 66)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
+                .accessibilityLabel("Upload Health Document")
+                .accessibilityValue(uploadModelDescription)
                 .accessibilityIdentifier("upload-health-document")
 
                 Button(action: viewDocuments) {
@@ -441,17 +449,6 @@ struct UploadScreen: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 .accessibilityIdentifier("view-uploaded-documents")
-
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: providerCapability.name == "OpenRouter" ? "network" : "apple.logo")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(providerCapability.name).font(.headline)
-                        Text(providerCapability.detail)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .accessibilityElement(children: .combine)
 
                 if let storageWarning {
                     StatusMessageView(
@@ -483,6 +480,10 @@ struct UploadScreen: View {
                 .accessibilityIdentifier("home-settings")
             }
         }
+    }
+
+    private var uploadModelDescription: String {
+        "\(providerCapability.modelName) · \(providerCapability.detail)"
     }
 }
 

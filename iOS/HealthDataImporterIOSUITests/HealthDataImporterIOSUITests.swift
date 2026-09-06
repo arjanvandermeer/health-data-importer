@@ -347,6 +347,32 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         )
     }
 
+    func testUploadButtonIncludesSelectedModelAndProcessingLocation() throws {
+        for (scenario, expected) in [
+            ("upload", "Apple Foundation Models · On-device extraction"),
+            ("uploadHosted", "Gemini 2.5 Flash-Lite · Remote extraction through OpenRouter")
+        ] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["upload-screen"].waitForExistence(timeout: 10))
+            let upload = app.buttons["upload-health-document"]
+            XCTAssertTrue(reveal(upload, in: app))
+            XCTAssertEqual(upload.label, "Upload Health Document")
+            XCTAssertEqual(upload.value as? String, expected)
+            XCTAssertGreaterThanOrEqual(upload.frame.height, 66)
+            XCTAssertFalse(app.staticTexts["On-device extraction"].exists)
+            XCTAssertFalse(app.staticTexts["Remote extraction through OpenRouter"].exists)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "\(scenario)-model-in-upload-action"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            upload.tap()
+            XCTAssertTrue(app.alerts["Document selection requested"].waitForExistence(timeout: 3))
+            app.terminate()
+        }
+    }
+
     func testFailedAnalysisActionsAndDebugDisclosure() throws {
         for showDebug in [false, true] {
             let app = XCUIApplication()
@@ -940,12 +966,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         for profile in profiles {
             let app = XCUIApplication()
             app.launchEnvironment["UI_TEST_SCENARIO"] = "upload"
+            app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = profile.name == "dark" ? "dark" : "light"
+            if profile.name == "accessibility-text" {
+                app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = "accessibility5"
+            }
             app.launchArguments += profile.arguments
             app.launch()
 
             XCTAssertTrue(app.descendants(matching: .any)["upload-screen"].waitForExistence(timeout: 10))
             XCTAssertFalse(app.buttons["cancel-upload"].exists)
             XCTAssertTrue(app.buttons["upload-health-document"].exists)
+            XCTAssertTrue(reveal(app.buttons["upload-health-document"], in: app))
+            app.swipeUp()
+            if profile.name == "accessibility-text" {
+                XCTAssertGreaterThan(app.buttons["upload-health-document"].frame.height, 110,
+                                     "The profile must apply accessibility text sizing to the upload action.")
+            }
 
             let screenshot = XCTAttachment(screenshot: app.screenshot())
             screenshot.name = "upload-\(profile.name)"
