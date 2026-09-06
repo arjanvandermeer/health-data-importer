@@ -6,6 +6,29 @@ import worker from "../src/index.js";
 const AUTH_TOKEN = "test-proxy-auth-token-at-least-32-characters";
 const CHAT_URL = "https://worker.test/v1/chat/completions";
 const CLIENT_IP = "203.0.113.7";
+const WEBHOOK_SECRET = "test-apple-webhook-secret-at-least-32-characters";
+const DISPATCH_TOKEN = "test-github-dispatch-token-at-least-32-characters";
+
+test("production catalog allows exactly the three versioned models without substituting", async () => {
+  const configuration = await readJSON("../wrangler.jsonc");
+  const models = ["google/gemini-2.5-flash-lite", "anthropic/claude-sonnet-5", "openai/gpt-5.4"];
+  assert.deepEqual(configuration.vars.ALLOWED_MODELS.split(","), models);
+  const env = { ...baseEnv(), ...configuration.vars };
+  for (const model of models) {
+    let forwardedModel;
+    const response = await withFetch(async (_url, options) => {
+      forwardedModel = JSON.parse(options.body).model;
+      return upstreamJSON({ choices: [] });
+    }, () => worker.fetch(chatRequest({ ...validBody(), model }), env));
+    assert.equal(response.status, 200);
+    assert.equal(forwardedModel, model);
+  }
+  for (const model of ["openai/auto", "anthropic/claude-sonnet-5:free", "google/gemini-latest", "retired-model"]) {
+    const response = await withFetch(() => assert.fail("unlisted model reached upstream"),
+      () => worker.fetch(chatRequest({ ...validBody(), model }), env));
+    assert.equal(response.status, 400);
+  }
+});
 
 test("Worker lockfile keeps sharp at a patched stable release", async () => {
   const [manifest, lockfile] = await Promise.all([
@@ -63,6 +86,117 @@ test("unsupported routes and methods return narrow responses", async (context) =
       assert.equal(response.status, status);
       assert.deepEqual(await response.json(), { error: expectedError });
       assert.equal(response.headers.get("allow"), allow);
+    });
+  }
+});
+
+test("authenticated Apple feedback webhooks dispatch only opaque identifiers", async (context) => {
+  for (const [type, expectedKind] of [
+    ["betaFeedbackScreenshotSubmissionCreated", "screenshot"],
+    ["betaFeedbackCrashSubmissionCreated", "crash"],
+  ]) {
+    await context.test(expectedKind, async () => {
+      const payload = webhookPayload(type, "feedback_ID-123");
+      let dispatch;
+      const response = await withFetch(async (url, options) => {
+        dispatch = { url, options, body: JSON.parse(options.body) };
+        return new Response(null, { status: 204 });
+      }, async () => worker.fetch(await webhookRequest(payload), webhookEnv()));
+
+      assert.equal(response.status, 204);
+      assert.equal(dispatch.url, "https://api.github.com/repos/arjanvandermeer/health-data-importer/dispatches");
+      assert.equal(dispatch.options.headers.Authorization, `Bearer ${DISPATCH_TOKEN}`);
+      assert.deepEqual(dispatch.body, {
+        event_type: "testflight_feedback",
+        client_payload: {
+          feedback_type: expectedKind,
+          feedback_id: "feedback_ID-123",
+          webhook_event_id: "event-123",
+        },
+      });
+      assert.equal(dispatch.options.body.includes("patient"), false);
+    });
+  }
+});
+
+test("Apple webhook pings and unrelated events are acknowledged without dispatch", async () => {
+  let calls = 0;
+  for (const payload of [
+    webhookPayload("webhookPing", ""),
+    webhookPayload("buildUploaded", "build-1"),
+    {},
+    { data: { type: 42, id: 42, relationships: { instance: { data: { id: 42 } } } } },
+  ]) {
+    const response = await withFetch(async () => {
+      calls += 1;
+      return new Response(null, { status: 204 });
+    }, async () => worker.fetch(await webhookRequest(payload), webhookEnv()));
+    assert.equal(response.status, 204);
+  }
+  assert.equal(calls, 0);
+});
+
+test("Apple webhook authentication, input, and configuration fail closed", async (context) => {
+  const payload = webhookPayload("betaFeedbackScreenshotSubmissionCreated", "feedback-1");
+  const cases = [
+    ["wrong method", new Request("https://worker.test/webhooks/app-store-connect"), webhookEnv(), 405, "Method not allowed."],
+    ["wrong media type", await webhookRequest(payload, { "Content-Type": "text/plain" }), webhookEnv(), 415, "Content-Type must be application/json."],
+    ["missing media type", await webhookRequest(payload, { "Content-Type": "" }), webhookEnv(), 415, "Content-Type must be application/json."],
+    ["missing signature", await webhookRequest(payload, { "x-apple-signature": "" }), webhookEnv(), 401, "Invalid webhook signature."],
+    ["malformed signature", await webhookRequest(payload, { "x-apple-signature": "hmacsha256=nope" }), webhookEnv(), 401, "Invalid webhook signature."],
+    ["malformed JSON", await webhookRequest("{", {}, true), webhookEnv(), 400, "Webhook body contains malformed JSON."],
+    ["missing feedback id", await webhookRequest(webhookPayload("betaFeedbackScreenshotSubmissionCreated", "")), webhookEnv(), 400, "Webhook feedback identifier is invalid."],
+    ["unsafe feedback id", await webhookRequest(webhookPayload("betaFeedbackScreenshotSubmissionCreated", "../patient")), webhookEnv(), 400, "Webhook feedback identifier is invalid."],
+    ["weak webhook secret", await webhookRequest(payload), webhookEnv({ APP_STORE_CONNECT_WEBHOOK_SECRET: "short" }), 500, "APP_STORE_CONNECT_WEBHOOK_SECRET is not configured securely."],
+    ["weak dispatch token", await webhookRequest(payload), webhookEnv({ GITHUB_DISPATCH_TOKEN: "short" }), 500, "GITHUB_DISPATCH_TOKEN is not configured securely."],
+    ["invalid repository", await webhookRequest(payload), webhookEnv({ GITHUB_REPOSITORY: "wrong" }), 500, "GITHUB_REPOSITORY is not configured securely."],
+    ["missing repository", await webhookRequest(payload), webhookEnv({ GITHUB_REPOSITORY: undefined }), 500, "GITHUB_REPOSITORY is not configured securely."],
+    ["non-decimal length", await webhookRequest(payload, { "Content-Length": "1e5" }), webhookEnv(), 413, "Webhook body is too large."],
+    ["declared oversized", await webhookRequest(payload, { "Content-Length": "64001" }), webhookEnv(), 413, "Webhook body is too large."],
+  ];
+
+  for (const [name, request, env, status, message] of cases) {
+    await context.test(name, async () => {
+      const response = await worker.fetch(request, env);
+      assert.equal(response.status, status);
+      assert.deepEqual(await response.json(), { error: message });
+      assert.equal(response.headers.get("cache-control"), "no-store");
+    });
+  }
+});
+
+test("Apple webhook accepts case-insensitive signatures and bounds event IDs", async () => {
+  const payload = webhookPayload("betaFeedbackScreenshotSubmissionCreated", "feedback-1");
+  payload.data.id = "e".repeat(300);
+  const request = await webhookRequest(payload);
+  request.headers.set("x-apple-signature", request.headers.get("x-apple-signature").toUpperCase());
+  let dispatched;
+  const response = await withFetch(async (_url, options) => {
+    dispatched = JSON.parse(options.body);
+    return new Response(null, { status: 204 });
+  }, () => worker.fetch(request, webhookEnv()));
+  assert.equal(response.status, 204);
+  assert.equal(dispatched.client_payload.webhook_event_id.length, 200);
+});
+
+test("Apple webhook bounds streamed bodies and normalizes GitHub failures", async (context) => {
+  await context.test("streamed oversized body", async () => {
+    const body = "x".repeat(64_001);
+    const response = await worker.fetch(await webhookRequest(body, {}, true), webhookEnv());
+    assert.equal(response.status, 413);
+  });
+
+  for (const [name, replacement] of [
+    ["HTTP rejection", async () => new Response(null, { status: 403 })],
+    ["transport rejection", async () => { throw new Error("private upstream detail"); }],
+  ]) {
+    await context.test(name, async () => {
+      const response = await withFetch(
+        replacement,
+        async () => worker.fetch(await webhookRequest(webhookPayload("betaFeedbackCrashSubmissionCreated", "feedback-1")), webhookEnv()),
+      );
+      assert.equal(response.status, 502);
+      assert.deepEqual(await response.json(), { error: "GitHub dispatch failed." });
     });
   }
 });
@@ -591,6 +725,51 @@ function baseEnv(overrides = {}) {
     IP_RATE_LIMITER: limiter(true),
     ...overrides,
   };
+}
+
+function webhookEnv(overrides = {}) {
+  return baseEnv({
+    APP_STORE_CONNECT_WEBHOOK_SECRET: WEBHOOK_SECRET,
+    GITHUB_DISPATCH_TOKEN: DISPATCH_TOKEN,
+    GITHUB_REPOSITORY: "arjanvandermeer/health-data-importer",
+    ...overrides,
+  });
+}
+
+function webhookPayload(type, feedbackID) {
+  return {
+    data: {
+      type,
+      id: "event-123",
+      relationships: { instance: { data: { id: feedbackID } } },
+    },
+  };
+}
+
+async function webhookRequest(payload, headers = {}, rawBody = false) {
+  const body = rawBody ? payload : JSON.stringify(payload);
+  const signature = await webhookSignature(body);
+  return new Request("https://worker.test/webhooks/app-store-connect", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-apple-signature": signature,
+      ...headers,
+    },
+    body,
+  });
+}
+
+async function webhookSignature(body) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(WEBHOOK_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
+  return `hmacsha256=${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
 function limiter(success, seenKeys = []) {

@@ -3,6 +3,24 @@ import Testing
 @testable import HealthDataImporterCore
 
 struct DocumentReaderTests {
+    @Test(arguments: ["xlsx", "XLSX", "XlSx"])
+    func rejectsXLSXBeforeOpeningTheFile(fileExtension: String) throws {
+        let url = URL(fileURLWithPath: "/missing-spreadsheet.\(fileExtension)")
+        for platform in [DocumentPlatform.macOS, .iOS] {
+            do {
+                _ = try DocumentReader.importDocument(from: url, platform: platform)
+                Issue.record("XLSX must remain unsupported until multi-date extraction is available.")
+            } catch let error as ImportError {
+                guard case .unsupportedDocumentType = error else {
+                    Issue.record("XLSX reached a parser or platform adapter: \(error)")
+                    continue
+                }
+                #expect(error.localizedDescription.contains("Spreadsheet import is not supported yet"))
+            }
+            #expect(!DocumentExtractionRegistry.standard.supportedExtensions(on: platform).contains("xlsx"))
+        }
+    }
+
     @Test func extractsSamplePDFWithPageBoundaries() throws {
         let document = try DocumentReader.importDocument(
             from: TestFixtures.sampleURL("dummy_health_report.pdf")
@@ -239,6 +257,7 @@ struct DocumentReaderTests {
                 Issue.record("Unexpected import error: \(error.localizedDescription)")
                 return
             }
+            #expect(error.localizedDescription == "report.csv is not a supported PDF, HTML, or Office document.")
         }
     }
 

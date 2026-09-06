@@ -25,10 +25,9 @@ func liveModelNormalSampleRegression() async throws {
     )
 
     for run in 1...runs {
-        let extraction = try await LLMClient().extractAppleHealthData(
-            from: document,
-            configuration: configuration
-        )
+        let extraction = try await runLiveModelRequest {
+            try await LLMClient().extractAppleHealthData(from: document, configuration: configuration)
+        }
         try assertLiveExtraction(
             extraction,
             matches: expectation,
@@ -49,10 +48,9 @@ func liveModelOutOfRangeSampleRegression() async throws {
 
     let expectation = try TestFixtures.sampleExpectation("dummy_health_report_out_of_range.expected.json")
     let document = try DocumentReader.importDocument(from: TestFixtures.sampleURL(expectation.document))
-    let rawExtraction = try await LLMClient().extractAppleHealthData(
-        from: document,
-        configuration: configuration
-    )
+    let rawExtraction = try await runLiveModelRequest {
+        try await LLMClient().extractAppleHealthData(from: document, configuration: configuration)
+    }
     try assertLiveExtraction(
         rawExtraction,
         matches: expectation,

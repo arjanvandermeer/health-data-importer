@@ -1,6 +1,6 @@
 import Foundation
 
-public struct LLMConfiguration: Sendable {
+public struct LLMConfiguration: Sendable, Equatable {
     public let provider: LLMProvider
     public let apiKey: String
     public let proxyAuthToken: String
@@ -8,6 +8,7 @@ public struct LLMConfiguration: Sendable {
     public let apiKeySource: String
     public let endpoint: URL
     public let promptOverridePath: String?
+    public let requiresProxy: Bool
 
     public init(
         provider: LLMProvider = .openRouter,
@@ -16,7 +17,8 @@ public struct LLMConfiguration: Sendable {
         model: String,
         apiKeySource: String,
         endpoint: URL = URL(string: "https://openrouter.ai/api/v1/chat/completions")!,
-        promptOverridePath: String? = nil
+        promptOverridePath: String? = nil,
+        requiresProxy: Bool = false
     ) {
         self.provider = provider
         self.apiKey = apiKey
@@ -25,6 +27,7 @@ public struct LLMConfiguration: Sendable {
         self.apiKeySource = apiKeySource
         self.endpoint = endpoint
         self.promptOverridePath = promptOverridePath
+        self.requiresProxy = requiresProxy
     }
 }
 

@@ -1,19 +1,10 @@
 import Foundation
+import HealthDataImporterCore
 import Observation
 
 public enum ImportModelSelection: String, CaseIterable, Hashable, Sendable {
     case appleFoundation
     case hosted
-}
-
-public enum HostedImportModel: String, CaseIterable, Hashable, Sendable {
-    case gemini
-
-    public var displayName: String {
-        switch self {
-        case .gemini: "Gemini"
-        }
-    }
 }
 
 public struct HostedModelPrivacyCopy: Equatable, Sendable {
@@ -56,6 +47,24 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
         self.requireImportReview = requireImportReview
         self.showProcessingDebugButtons = showProcessingDebugButtons
         self.requireFaceID = requireFaceID
+    }
+
+    public func configuration(environment: LLMConfiguration) -> LLMConfiguration {
+        guard modelSelection == .hosted else {
+            return LLMConfiguration(
+                provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "on-device"
+            )
+        }
+        return LLMConfiguration(
+            provider: .openRouter,
+            apiKey: "",
+            proxyAuthToken: environment.proxyAuthToken,
+            model: hostedModel.modelID ?? "",
+            apiKeySource: "configured proxy",
+            endpoint: environment.endpoint,
+            promptOverridePath: environment.promptOverridePath,
+            requiresProxy: true
+        )
     }
 }
 

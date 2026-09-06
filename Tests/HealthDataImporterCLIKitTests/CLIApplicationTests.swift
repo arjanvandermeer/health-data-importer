@@ -4,6 +4,31 @@ import Testing
 @testable import HealthDataImporterCLIKit
 
 struct CLIApplicationTests {
+    @Test func xlsxRejectionThroughLiveEngineProducesNoOutputOrArchive() async throws {
+        let input = try makeInputFile()
+        let directory = input.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let spreadsheet = directory.appendingPathComponent("measurements.XLSX")
+        try FileManager.default.moveItem(at: input, to: spreadsheet)
+        var output = ""
+        var errors = ""
+        var archives = 0
+        let application = makeApplication(
+            processImport: { try await HealthDataImporterEngine.processImport(at: $0, configuration: $1) },
+            archiveImport: { processed, _, _ in
+                archives += 1
+                return ArchivedImportResult(processedImport: processed, storedFile: nil, archiveWarning: nil)
+            },
+            standardOutput: { output += $0 },
+            standardError: { errors += $0 }
+        )
+        let status = await application.run(arguments: ["health-data-importer", spreadsheet.path])
+        #expect(status == 1)
+        #expect(output.isEmpty)
+        #expect(archives == 0)
+        #expect(errors.contains("Spreadsheet import is not supported yet"))
+    }
+
     @Test func successfulImportWritesOnlyValidJSONToStandardOutput() async throws {
         let input = try makeInputFile()
         defer { try? FileManager.default.removeItem(at: input.deletingLastPathComponent()) }
@@ -298,7 +323,7 @@ struct CLIApplicationTests {
         #expect(standardOutput.contains("Model: apple-foundation"))
         #expect(standardOutput.contains("API key source: environment:OPENROUTER_API_KEY"))
         #expect(standardOutput.contains("Proxy auth token configured: true"))
-        #expect(standardOutput.contains("Prompt source: bundled resource: Prompts/apple-foundation.txt"))
+        #expect(standardOutput.contains("Prompt source: built-in default"))
         #expect(!standardOutput.contains("sk-private-api-key"))
         #expect(!standardOutput.contains("private-proxy-token"))
     }

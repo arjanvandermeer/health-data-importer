@@ -258,6 +258,58 @@ test("acceptance criteria require explicit implementation and regression-test ev
   assert.match(noTestEvidence.blockers.acceptanceCriteria[0], /regression-test evidence/);
 });
 
+test("explicit scope reservations can be non-applicable without blocking approval", () => {
+  const criterion = {
+    id: "issue-161-criterion-6",
+    text: "Retry/failure layout remains covered separately by #157.",
+    allowsNotApplicable: true,
+  };
+  const result = determineDecision({
+    modelReview: normalizeModelReview(validReview({
+      criterionAssessments: [{
+        id: criterion.id,
+        status: "NOT_APPLICABLE",
+        rationale: "This checklist item reserves work for another issue.",
+        implementationEvidence: [],
+        testEvidence: [],
+      }],
+    })),
+    requiredChecks: successfulChecks(),
+    issueNumbers: [161],
+    diffTruncated: false,
+    acceptanceCriteria: [criterion],
+  });
+
+  assert.equal(result.decision, "APPROVE");
+  assert.deepEqual(result.blockers.acceptanceCriteria, []);
+});
+
+test("ordinary requirements cannot be dismissed as non-applicable", () => {
+  const criterion = {
+    id: "issue-161-criterion-1",
+    text: "All three screens match their linked Figma frames.",
+    allowsNotApplicable: false,
+  };
+  const result = determineDecision({
+    modelReview: normalizeModelReview(validReview({
+      criterionAssessments: [{
+        id: criterion.id,
+        status: "NOT_APPLICABLE",
+        rationale: "No implementation was supplied.",
+        implementationEvidence: [],
+        testEvidence: [],
+      }],
+    })),
+    requiredChecks: successfulChecks(),
+    issueNumbers: [161],
+    diffTruncated: false,
+    acceptanceCriteria: [criterion],
+  });
+
+  assert.equal(result.decision, "REQUEST_CHANGES");
+  assert.match(result.blockers.acceptanceCriteria[0], /is not_applicable/);
+});
+
 test("unresolved prior findings cannot be silently dropped", () => {
   const priorFinding = { id: "review-10-finding-1", description: "Retry loop is unbounded." };
   const result = determineDecision({
@@ -380,11 +432,27 @@ test("human-action-required labels are excluded from automated issue pickup", ()
 test("issue criteria and prior review findings are parsed into stable ids", () => {
   const criteria = acceptanceCriteriaForIssues([{
     number: 43,
-    body: "## Acceptance Criteria\n- [ ] First requirement\n- Second requirement\n\n## Notes\n- ignored",
+    body: "## Acceptance Criteria\n- [ ] First requirement\n- Second requirement\n- Retry behavior remains covered separately by #157\n\n## Notes\n- ignored",
   }]);
   assert.deepEqual(criteria, [
-    { id: "issue-43-criterion-1", issueNumber: 43, text: "First requirement" },
-    { id: "issue-43-criterion-2", issueNumber: 43, text: "Second requirement" },
+    {
+      id: "issue-43-criterion-1",
+      issueNumber: 43,
+      text: "First requirement",
+      allowsNotApplicable: false,
+    },
+    {
+      id: "issue-43-criterion-2",
+      issueNumber: 43,
+      text: "Second requirement",
+      allowsNotApplicable: false,
+    },
+    {
+      id: "issue-43-criterion-3",
+      issueNumber: 43,
+      text: "Retry behavior remains covered separately by #157",
+      allowsNotApplicable: true,
+    },
   ]);
 
   const findings = priorFindingsForReview({
@@ -515,7 +583,17 @@ test("OpenRouter request uses strict structured output and authoritative changed
 
   const changedLineRanges = [{ path: "src/file.js", ranges: ["4-7", "10"] }];
   const citationCorrection = { errors: ["src/file.js:3 is unchanged"] };
-  const result = await client.review({ diff: "untrusted", changedLineRanges, citationCorrection });
+  const acceptanceCriteria = [{
+    id: "issue-161-criterion-6",
+    text: "Retry behavior remains covered separately.",
+    allowsNotApplicable: true,
+  }];
+  const result = await client.review({
+    diff: "untrusted",
+    changedLineRanges,
+    citationCorrection,
+    acceptanceCriteria,
+  });
 
   assert.equal(requestBody.model, "openrouter/auto");
   assert.equal(requestBody.max_tokens, 20_000);
@@ -531,8 +609,11 @@ test("OpenRouter request uses strict structured output and authoritative changed
   const modelInput = JSON.parse(requestBody.messages[1].content);
   assert.deepEqual(modelInput.changedLineRanges, changedLineRanges);
   assert.deepEqual(modelInput.citationCorrection, citationCorrection);
+  assert.deepEqual(modelInput.acceptanceCriteria, acceptanceCriteria);
   assert.match(requestBody.messages[0].content, /authoritative new-file line numbers/);
   assert.match(requestBody.messages[0].content, /complete fresh review/);
+  assert.match(requestBody.messages[0].content, /allowsNotApplicable=true/);
+  assert.match(requestBody.messages[0].content, /Never use NOT_APPLICABLE for an ordinary requirement/);
   assert.match(requestBody.messages[0].content, /Be concise/);
   assert.equal(result.model, "provider/review-model");
   assert.equal(result.review.decision, "APPROVE");

@@ -1,3 +1,9 @@
+import {
+  AppStoreWebhookError,
+  handleAppStoreWebhook,
+  isAppStoreWebhookRequest,
+} from "./app-store-webhook.js";
+
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL = "google/gemini-2.5-flash-lite";
 const MAX_REQUEST_BYTES = 1_500_000;
@@ -35,6 +41,11 @@ export default {
         return jsonResponse({ ok: true }, 200, request, env);
       }
 
+      if (isAppStoreWebhookRequest(request)) {
+        const webhookResponse = await handleAppStoreWebhook(request, env);
+        return response(webhookResponse.body, webhookResponse.status, request, env);
+      }
+
       if (url.pathname !== "/v1/chat/completions") {
         return jsonResponse({ error: "Not found." }, 404, request, env);
       }
@@ -58,7 +69,7 @@ export default {
       const openRouterBody = validateChatRequest(body, env);
       return await forwardToOpenRouter(openRouterBody, request, env);
     } catch (error) {
-      if (error instanceof HTTPError) {
+      if (error instanceof HTTPError || error instanceof AppStoreWebhookError) {
         return jsonResponse({ error: error.publicMessage }, error.status, request, env, error.headers);
       }
 

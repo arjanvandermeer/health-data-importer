@@ -58,58 +58,71 @@ struct ImportDeadlineExceeded: LocalizedError, Sendable {
     }
 }
 
-enum ImportDeadlineOutcome: @unchecked Sendable {
-    case processed(ProcessedImport)
+private enum ImportDeadlineOutcome<Value: Sendable>: @unchecked Sendable {
+    case completed(Value)
     case failed(any Error)
     case cancelled
     case timedOut
 }
 
-actor ImportDeadlineRace {
-    private var outcome: ImportDeadlineOutcome?
-    private var continuation: CheckedContinuation<ImportDeadlineOutcome, Never>?
+private actor ImportDeadlineRace<Value: Sendable> {
+    private var outcome: ImportDeadlineOutcome<Value>?
+    private var continuation: CheckedContinuation<ImportDeadlineOutcome<Value>, Never>?
 
-    func wait() async -> ImportDeadlineOutcome {
-        if let outcome {
-            return outcome
-        }
-        return await withCheckedContinuation { continuation in
-            self.continuation = continuation
-        }
-    }
-
-    func resolve(_ outcome: ImportDeadlineOutcome) {
-        guard self.outcome == nil else {
-            return
-        }
-        self.outcome = outcome
-        continuation?.resume(returning: outcome)
-        continuation = nil
-    }
-}
-
-enum ImportPreparationDeadlineOutcome: @unchecked Sendable {
-    case prepared(PreparedImportWorkflow)
-    case failed(any Error)
-    case cancelled
-    case timedOut
-}
-
-actor ImportPreparationDeadlineRace {
-    private var outcome: ImportPreparationDeadlineOutcome?
-    private var continuation: CheckedContinuation<ImportPreparationDeadlineOutcome, Never>?
-
-    func wait() async -> ImportPreparationDeadlineOutcome {
+    func wait() async -> ImportDeadlineOutcome<Value> {
         if let outcome { return outcome }
         return await withCheckedContinuation { continuation in
             self.continuation = continuation
         }
     }
 
-    func resolve(_ outcome: ImportPreparationDeadlineOutcome) {
+    func resolve(_ outcome: ImportDeadlineOutcome<Value>) {
         guard self.outcome == nil else { return }
         self.outcome = outcome
         continuation?.resume(returning: outcome)
         continuation = nil
+    }
+}
+
+enum ImportDeadline {
+    /// Detached work allows a prompt timeout even when a framework ignores cancellation.
+    /// Callers still guard UI updates using the active operation identity.
+    static func run<Value: Sendable>(
+        timeout: Duration,
+        sleep: @escaping @Sendable (Duration) async throws -> Void,
+        operation: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
+        let race = ImportDeadlineRace<Value>()
+        let work = Task.detached(priority: .userInitiated) {
+            do {
+                try Task.checkCancellation()
+                await race.resolve(.completed(try await operation()))
+            } catch is CancellationError {
+                await race.resolve(.cancelled)
+            } catch {
+                await race.resolve(.failed(error))
+            }
+        }
+        let timer = Task.detached {
+            do {
+                try await sleep(timeout)
+                await race.resolve(.timedOut)
+            } catch {}
+        }
+        let outcome = await withTaskCancellationHandler {
+            await race.wait()
+        } onCancel: {
+            work.cancel()
+            timer.cancel()
+            Task { await race.resolve(.cancelled) }
+        }
+        work.cancel()
+        timer.cancel()
+        switch outcome {
+        case .completed(let value): return value
+        case .failed(let error): throw error
+        case .cancelled: throw CancellationError()
+        case .timedOut: throw ImportDeadlineExceeded(timeoutSeconds: Int(timeout.components.seconds))
+        }
     }
 }

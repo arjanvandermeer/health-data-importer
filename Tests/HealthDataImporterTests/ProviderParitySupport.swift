@@ -377,7 +377,7 @@ enum ProviderParityHarness {
             guard !observation.sourceText.isEmpty,
                   documentText.contains(observation.sourceText),
                   observation.sourceText.contains(observation.value),
-                  observation.sourceText.contains(observation.unit),
+                  (observation.unit.isEmpty || observation.sourceText.contains(observation.unit)),
                   sourceSupportsName(observation.name, sourceText: observation.sourceText)
             else {
                 return "untraceable \(observationSignature(observation))"

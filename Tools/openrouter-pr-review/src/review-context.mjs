@@ -1,5 +1,6 @@
 const acceptanceHeading = /^#{1,6}\s+acceptance criteria\s*$/i;
 const reviewFindingsHeading = /^#{1,6}\s+(?:reopened\s+)?review findings\b/i;
+const explicitScopeReservation = /\b(?:covered|tracked|handled|owned)\s+separately\b|\bremains?\s+separate\s+from\b|\boutside\s+(?:the\s+)?scope\b|\bout\s+of\s+scope\b/i;
 
 export function acceptanceCriteriaForIssues(issues) {
   const criteria = [];
@@ -10,6 +11,7 @@ export function acceptanceCriteriaForIssues(issues) {
         id: `issue-${issue.number}-criterion-${index + 1}`,
         issueNumber: issue.number,
         text,
+        allowsNotApplicable: explicitScopeReservation.test(text),
       });
     });
   }
