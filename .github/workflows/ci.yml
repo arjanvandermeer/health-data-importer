@@ -72,8 +72,7 @@ jobs:
       fail-fast: false
       matrix:
         test:
-          - failedRetryRetainsModelAndStartsOnlyOneAttempt
-          - cancellingFailedPreparedAnalysisReleasesDataAndKeepsStoredDocuments
+          - .
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -87,3 +86,6 @@ jobs:
           SWIFT_BACKTRACE: enable=yes,interactive=no
           TEST_FILTER: ${{ matrix.test }}
         run: swift test --enable-code-coverage --filter "$TEST_FILTER"
+      - name: Read Swift crash diagnostics
+        if: failure()
+        run: find "$HOME/Library/Logs/DiagnosticReports" -name '*PackageTests*.ips' -exec cat {} +
