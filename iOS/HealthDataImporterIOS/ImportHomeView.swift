@@ -1857,10 +1857,6 @@ private struct DocumentRow: View {
                 Text("Document date: \(ImportedDocumentsPresentation.displayDocumentDate(for: file))")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                if ImportResultPresentation(storedFile: file)?.completeness.isPartial == true {
-                    Label("Partial document", systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.orange)
-                }
                 Text("Imported: \(ImportedDocumentsPresentation.displayImportedDate(for: file))")
                     .font(.caption)
                     .foregroundStyle(.secondary)

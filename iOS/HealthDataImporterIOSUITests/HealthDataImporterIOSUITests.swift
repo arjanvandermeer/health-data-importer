@@ -1066,6 +1066,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testDocumentListShowsMeasurementDateRangeWithoutPartialBadge() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "documentsPartialDates"
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["documents-screen"].waitForExistence(timeout: 10))
+        let row = app.descendants(matching: .any).matching(identifier: "Multi-date report.pdf").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue((row.value as? String ?? "").contains("16 Jun 2025 - 18 Jun 2025"))
+        XCTAssertFalse(app.staticTexts["Partial document"].exists)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "documents-measurement-date-range"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testDocumentsEmptyAndSingleRowStates() throws {
         let states = [
             (scenario: "documentsEmpty", screenshot: "documents-empty"),

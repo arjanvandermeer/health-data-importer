@@ -27,6 +27,7 @@ enum ImportUITestScenario: String {
     case documents
     case documentsEmpty
     case documentsSingle
+    case documentsPartialDates
     case settings
     case settingsError
     case settingsFaceIDEnabled
@@ -250,6 +251,11 @@ struct ImportUITestScenarioView: View {
                     refresh: {},
                     selectDocument: { _ in }
                 )
+            case .documentsPartialDates:
+                DocumentsScreen(
+                    files: [Self.partialDatedFile], storageWarning: nil,
+                    refresh: {}, selectDocument: { _ in }
+                )
             case .settings:
                 SettingsTestScenarioView(
                     installSamples: {
@@ -385,6 +391,24 @@ struct ImportUITestScenarioView: View {
         storedFileName: "8F7367B4-8B8F-4C2C-A2D3-1CC0B71A3210-document.pdf",
         processedOutput: sampleOutput
     )
+
+    private static let partialDatedFile: StoredImportedFile = {
+        var root = try! JSONSerialization.jsonObject(with: Data(partialReview.rawJSON.utf8)) as! [String: Any]
+        var validation = root["validation"] as! [String: Any]
+        var observations = validation["observations"] as! [[String: Any]]
+        for index in observations.indices {
+            let date = index == 0 ? "2025-06-16" : "2025-06-18"
+            observations[index]["date"] = date
+            observations[index]["sourceEvidence"] = ["dateEvidence": ["date": date]]
+        }
+        validation["observations"] = observations
+        root["validation"] = validation
+        return StoredImportedFile(
+            id: UUID(), fileName: "Multi-date report.pdf", documentDate: nil,
+            uploadedAt: sampleFile.uploadedAt, storedFileName: "fixture",
+            processedOutput: String(decoding: try! JSONSerialization.data(withJSONObject: root), as: UTF8.self)
+        )
+    }()
 
     private static let sampleFileWithoutOriginal = StoredImportedFile(
         id: UUID(uuidString: "95B57FF1-78A8-4A53-AEF0-2570718C563D")!,

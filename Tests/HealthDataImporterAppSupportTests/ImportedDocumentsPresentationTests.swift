@@ -91,3 +91,42 @@ private func makeStoredFile(
         storedFileName: id.uuidString
     )
 }
+
+@Test func missingDocumentDateUsesOnlyVerifiedMeasurementDates() throws {
+    func observation(_ date: String, evidence: String? = nil) -> [String: Any] {
+        var value: [String: Any] = ["date": date]
+        if let evidence { value["sourceEvidence"] = ["dateEvidence": ["date": evidence]] }
+        return value
+    }
+    let early = observation("2024-12-31", evidence: "2024-12-31")
+    let late = observation("2025-01-02", evidence: "2025-01-02")
+    func file(_ observations: [[String: Any]], documentDate: String? = nil) throws -> StoredImportedFile {
+        let data = try JSONSerialization.data(withJSONObject: ["validation": ["observations": observations]])
+        return StoredImportedFile(id: UUID(), fileName: "report.pdf", documentDate: documentDate,
+                                  uploadedAt: Date(), storedFileName: "stored", processedOutput: String(decoding: data, as: UTF8.self))
+    }
+    let locale = Locale(identifier: "en_GB")
+    let zone = TimeZone(secondsFromGMT: -3_600)!
+    func label(_ file: StoredImportedFile) -> String {
+        ImportedDocumentsPresentation.displayDocumentDate(for: file, locale: locale, timeZone: zone)
+    }
+    #expect(try label(file([late, early, late])) == "31 Dec 2024 - 2 Jan 2025")
+    #expect(try label(file([early, early])) == "31 Dec 2024")
+    #expect(try label(file([late, early], documentDate: "2025-01-05")) == "5 Jan 2025")
+    #expect(try label(file([early], documentDate: "not a date")) == "31 Dec 2024")
+    let invalid = [
+        observation("1985-01-01"), // Unverified dates (including DOB) never become report dates.
+        observation("2024-12-30", evidence: "2024-12-31"),
+        observation("2025-02-30", evidence: "2025-02-30"),
+        observation("TOKEN_DATE", evidence: "TOKEN_DATE"),
+        observation("2025-1-2", evidence: "2025-1-2")
+    ]
+    #expect(try label(file(invalid)) == "Not available")
+    #expect(try label(file(invalid + [early])) == "31 Dec 2024")
+    #expect(try label(file([])) == "Not available")
+    for output in ["not JSON", "{}", "{\"validation\":{\"observations\":null}}"] {
+        let stored = StoredImportedFile(id: UUID(), fileName: "report.pdf", documentDate: nil,
+                                        uploadedAt: Date(), storedFileName: "stored", processedOutput: output)
+        #expect(label(stored) == "Not available")
+    }
+}

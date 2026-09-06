@@ -340,7 +340,12 @@ Apple Health data, because this app does not write to Apple Health yet.
 After a successful save, the document list immediately shows the confirmed
 archived record before navigating there. The Imported label shows the local date
 without a time of day; full import timestamps remain stored and determine sort
-order. Measurement dates and times are unchanged. Overlapping refreshes cannot replace a
+order. Measurement dates and times are unchanged. If no usable report date is
+stored, the list uses source-verified measurement dates from saved validation:
+one date, or the earliest-to-latest range. Unverified dates are never used. This
+also works for existing archives without rewriting them. The list omits the
+partial-document badge; review and summary retain completeness warnings.
+Overlapping refreshes cannot replace a
 newer listing with an older response. While CloudKit's query index catches up,
 the store fetches recently saved record IDs directly; it retains no additional
 document-content cache. Missing/deleted records are not resurrected, and other
