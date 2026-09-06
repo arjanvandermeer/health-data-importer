@@ -149,6 +149,7 @@ public actor CloudKitImportedDocumentStore {
     private let fileCopier: @Sendable (URL, URL) throws -> Void
     private let applyCompleteFileProtection: @Sendable (URL) throws -> Void
     private var fingerprintsBeingStored: Set<DocumentFingerprint> = []
+    private var unindexedRecordIDs: Set<CKRecord.ID> = []
 
     public init(
         containerIdentifier: String = CloudKitImportedDocumentStore.containerIdentifier,
@@ -242,6 +243,7 @@ public actor CloudKitImportedDocumentStore {
             }
             throw error
         }
+        unindexedRecordIDs.insert(record.recordID)
         return StoredImportedFile(
             id: id,
             fileName: fileName,
@@ -267,10 +269,23 @@ public actor CloudKitImportedDocumentStore {
     }
 
     public func scan() async throws -> ImportedFileListing {
-        let records = try await database.records(
+        // CloudKit queries may lag successful saves. Keep IDs only and fetch missing
+        // records directly until the query index catches up; never cache document data.
+        let pendingAtStart = unindexedRecordIDs
+        var records = try await database.records(
             matching: CKQuery(recordType: Self.recordType, predicate: NSPredicate(value: true)),
             desiredKeys: Field.listingKeys
         )
+        let indexedIDs = Set(records.map(\.recordID))
+        for id in pendingAtStart.union(unindexedRecordIDs).subtracting(indexedIDs) {
+            do {
+                records.append(try await database.record(for: id))
+            } catch let error as CKError where error.code == .unknownItem {
+                // A deletion from this or another device must not leave a phantom row.
+                unindexedRecordIDs.remove(id)
+            }
+        }
+        unindexedRecordIDs.subtract(indexedIDs)
         var files: [StoredImportedFile] = []
         var issues: [ImportedFileStoreIssue] = []
 
@@ -364,7 +379,9 @@ public actor CloudKitImportedDocumentStore {
     }
 
     public func delete(id: UUID) async throws {
-        try await database.deleteRecord(withID: CKRecord.ID(recordName: id.uuidString))
+        let recordID = CKRecord.ID(recordName: id.uuidString)
+        try await database.deleteRecord(withID: recordID)
+        unindexedRecordIDs.remove(recordID)
     }
 
     public func removeOriginal(id: UUID, removedAt: Date = Date()) async throws -> StoredImportedFile {
