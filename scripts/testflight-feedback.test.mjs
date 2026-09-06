@@ -82,8 +82,9 @@ test("workflow has webhook, daily recovery, manual triggers, and least privilege
   assert.doesNotMatch(workflow, /runs-on: macos/);
   assert.doesNotMatch(workflow, /xcodebuild|quality-gate/);
   assert.match(workflow, /APP_STORE_CONNECT_PRIVATE_KEY: \$\{\{ secrets\./);
-  assert.match(workflow, /GH_TOKEN: \$\{\{ secrets\.GITHUB_TESTFLIGHT_ATTACHMENT_TOKEN \}\}/);
-  assert.match(workflow, /OPENROUTER_TESTFLIGHT_API_KEY: \$\{\{ secrets\.OPENROUTER_GITHUBPR_APIKEY \}\}/);
+  assert.match(workflow, /GH_TOKEN: \$\{\{ secrets\.TESTFLIGHT_ATTACHMENT_TOKEN \}\}/);
+  assert.doesNotMatch(workflow, /secrets\.GITHUB_/);
+  assert.match(workflow, /OPENROUTER_TESTFLIGHT_API_KEY: \$\{\{ secrets\.OPENROUTER_GITHUBPR_APIKEY_NOFILTERING \}\}/);
   assert.match(workflow, /gh_2\.99\.0_linux_amd64\.tar\.gz/);
   assert.match(workflow, /ed4960225d2833e04a61590d9fa2b5773d147f3aa375459e5466a40c102f3832/);
   assert.match(workflow, /node scripts\/import-testflight-feedback\.mjs/);

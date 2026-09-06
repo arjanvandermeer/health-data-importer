@@ -219,7 +219,9 @@ It does not contain filenames, names, raw OCR, prompts, model responses, or the
 source line itself. The encrypted archived extraction retains the source text
 that can be verified against the evidence hash.
 
-Import Review also exposes selectable, scrollable views of the original OCR
+Import Review uses a compact navigation title so the document and results begin
+directly below the back navigation, without a reserved large-title gap.
+It also exposes selectable, scrollable views of the original OCR
 text, exact tokenized model input, unmodified model response, and locally
 untokenized response. These sensitive representations remain in memory for the
 pending review only. They are never placed on the clipboard automatically,
@@ -259,6 +261,10 @@ observations, model output, screenshots, view hierarchy, or default user PII.
 Session Replay is intentionally disabled because the app displays sensitive
 health information. The DSN permits event ingestion only; do not add a Sentry
 API authentication token or other private credential to the app target.
+
+Xcode Cloud archive builds also require the build-only Sentry dSYM upload
+configuration. See [debug-symbol setup and rotation](Docs/SENTRY_SYMBOLS.md).
+Missing configuration or a failed upload fails the post-build hook visibly.
 
 The Xcode Cloud `Default` workflow watches `main`. A successful iOS archive is
 prepared for internal TestFlight distribution and assigned to the `Internal
@@ -502,8 +508,8 @@ Visual or device-only judgments and three consecutive automated change requests
 move linked issues to `human action required`, preventing coding agents and the
 stale-issue sweep from picking them up until a maintainer acts.
 GitHub's ordinary OpenRouter jobs use the filtered
-`OPENROUTER_GITHUBPR_APIKEY` Actions secret. Only the automated review model call
-uses the dedicated `OPENROUTER_GITHUBPR_APIKEY_NOFILTERING` secret; neither name
+`OPENROUTER_GITHUBPR_APIKEY` Actions secret. The automated review and TestFlight
+duplicate-classification model calls use the dedicated `OPENROUTER_GITHUBPR_APIKEY_NOFILTERING` secret; neither name
 changes the platform-local `OPENROUTER_API_KEY` used by the CLI or Cloudflare
 Worker.
 See [`Docs/OPENROUTER_PR_REVIEW.md`](Docs/OPENROUTER_PR_REVIEW.md) for repository

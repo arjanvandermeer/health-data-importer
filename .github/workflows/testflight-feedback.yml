@@ -42,8 +42,8 @@ jobs:
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-          GH_TOKEN: ${{ secrets.GITHUB_TESTFLIGHT_ATTACHMENT_TOKEN }}
-          OPENROUTER_TESTFLIGHT_API_KEY: ${{ secrets.OPENROUTER_GITHUBPR_APIKEY }}
+          GH_TOKEN: ${{ secrets.TESTFLIGHT_ATTACHMENT_TOKEN }}
+          OPENROUTER_TESTFLIGHT_API_KEY: ${{ secrets.OPENROUTER_GITHUBPR_APIKEY_NOFILTERING }}
           OPENROUTER_TESTFLIGHT_ENDPOINT: ${{ vars.OPENROUTER_TESTFLIGHT_ENDPOINT || 'https://openrouter.ai/api/v1/chat/completions' }}
           OPENROUTER_TESTFLIGHT_MODEL: ${{ vars.OPENROUTER_TESTFLIGHT_MODEL || 'google/gemini-3.6-flash' }}
           TESTFLIGHT_DISPATCH_PAYLOAD: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload) || '' }}

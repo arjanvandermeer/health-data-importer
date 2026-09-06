@@ -1121,7 +1121,7 @@ struct ImportReviewScreen: View {
         .accessibilityIdentifier("import-review-screen")
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Import Review")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $presentedData) { sheet in
             ProcessingDataSheetView(
                 sheet: sheet,

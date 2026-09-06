@@ -62,6 +62,12 @@ struct ImportUITestScenarioView: View {
             )
         } else if scenario == .reviewPushed {
             PushedReviewUITestScenarioView(result: Self.sampleReview)
+                .preferredColorScheme(forcedColorScheme)
+                .transformEnvironment(\.dynamicTypeSize) { size in
+                    if let forcedDynamicTypeSize {
+                        size = forcedDynamicTypeSize
+                    }
+                }
         } else {
             NavigationStack {
             switch scenario {
