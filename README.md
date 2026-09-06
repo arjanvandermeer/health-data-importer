@@ -244,6 +244,9 @@ instead of falling back to the report date.
 
 Import Review uses a compact navigation title so the document and results begin
 directly below the back navigation, without a reserved large-title gap.
+Changing the Ready, Rejected, or Unsupported filter returns to the document
+header. The navigation bar remains opaque while scrolling, including when debug
+details keep an empty category scrollable.
 It also exposes selectable, scrollable views of the original OCR
 text, exact tokenized model input, unmodified model response, and locally
 untokenized response. These sensitive representations remain in memory for the
