@@ -247,6 +247,10 @@ Session Replay is intentionally disabled because the app displays sensitive
 health information. The DSN permits event ingestion only; do not add a Sentry
 API authentication token or other private credential to the app target.
 
+Xcode Cloud archive builds also require the build-only Sentry dSYM upload
+configuration. See [debug-symbol setup and rotation](Docs/SENTRY_SYMBOLS.md).
+Missing configuration or a failed upload fails the post-build hook visibly.
+
 The Xcode Cloud `Default` workflow watches `main`. A successful iOS archive is
 prepared for internal TestFlight distribution and assigned to the `Internal
 Testers` group by its post-action. Manual Organizer uploads do not run that
