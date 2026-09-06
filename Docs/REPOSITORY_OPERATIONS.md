@@ -218,16 +218,14 @@ For each feedback submission, the importer:
    the same defect;
 5. creates a `bug` issue or comments on the high-confidence duplicate using
    GitHub's native `--attach` support;
-6. deletes the source feedback from App Store Connect only after GitHub reports
-   success.
+6. retains the source feedback in App Store Connect for the TestFlight record.
 
-If the job stops after GitHub succeeds but before Apple deletion, the stable
-marker makes the next run recognize the already-copied feedback and delete it
-without creating a second issue. If image download, model classification,
-GitHub attachment, issue creation, or deletion fails, the workflow fails and
-the Apple feedback remains available for the next sweep. A screenshot feedback
-record without a retrievable image is deliberately retained rather than copied
-incompletely.
+The stable marker makes every later run recognize already-copied feedback and
+skip it without creating a second issue. The recovery sweep continues through
+the remaining backlog. If image download, model classification, GitHub
+attachment, or issue creation fails, the workflow fails and the Apple feedback
+remains available for the next sweep. A screenshot feedback record without a
+retrievable image is deliberately retained rather than copied incompletely.
 
 ## Other GitHub workflows
 

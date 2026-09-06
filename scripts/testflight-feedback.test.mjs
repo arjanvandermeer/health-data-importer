@@ -51,7 +51,7 @@ test("GitHub issue content preserves TestFlight traceability and metadata", () =
   assert.match(body, /Save button is unresponsive/);
   assert.match(body, /iPhone 17/);
   assert.match(body, /tester@example\\\.com/);
-  assert.match(body, /Copied automatically before the source submission was deleted/);
+  assert.match(body, /source submission remains in TestFlight/);
 });
 
 test("long crash logs are bounded and explicitly marked as truncated", () => {
@@ -90,7 +90,7 @@ test("workflow has webhook, daily recovery, manual triggers, and least privilege
   assert.match(workflow, /node scripts\/import-testflight-feedback\.mjs/);
 });
 
-test("successful issue attachment happens before destructive TestFlight deletion", async () => {
+test("successful issue attachment never deletes TestFlight feedback", async () => {
   const calls = [];
   const runGH = (arguments_) => {
     calls.push(["gh", ...arguments_]);
@@ -104,13 +104,12 @@ test("successful issue attachment happens before destructive TestFlight deletion
     fetch: async (url, options = {}) => {
       const value = String(url);
       calls.push([options.method || "GET", value]);
-      if (value.includes("betaFeedbackScreenshotSubmissions/feedback-123") && options.method !== "DELETE") {
+      if (value.includes("betaFeedbackScreenshotSubmissions/feedback-123")) {
         return jsonResponse({ data: { ...sampleFeedback(), type: "betaFeedbackScreenshotSubmissions" } });
       }
       if (value === "https://images.apple.test/feedback.png") {
         return new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "Content-Type": "image/png" } });
       }
-      if (options.method === "DELETE") return new Response(null, { status: 204 });
       throw new Error(`unexpected fetch ${value}`);
     },
   });
@@ -118,8 +117,48 @@ test("successful issue attachment happens before destructive TestFlight deletion
   const deleteIndex = calls.findIndex((call) => call[0] === "DELETE");
   const exactSearch = calls.find((call) => call[0] === "gh" && call.includes("--search"));
   assert.ok(createIndex >= 0);
-  assert.ok(deleteIndex > createIndex);
+  assert.equal(deleteIndex, -1);
   assert.match(exactSearch[exactSearch.indexOf("--search") + 1], /in:body,comments/);
+});
+
+test("daily sweep skips an existing marker and imports the rest of the backlog without deletion", async () => {
+  const methods = [];
+  const createdTitles = [];
+  const environment = { ...testEnvironment(), TESTFLIGHT_DISPATCH_PAYLOAD: "" };
+  await runImporter(environment, {
+    logger: { log() {} },
+    runGH(arguments_) {
+      if (arguments_[1] === "list" && arguments_.includes("--search")) {
+        const search = arguments_[arguments_.indexOf("--search") + 1];
+        return search.includes("feedback-old")
+          ? '[{"number":7,"title":"Already copied","url":"https://github.test/7"}]'
+          : "[]";
+      }
+      if (arguments_[1] === "list") return "[]";
+      if (arguments_[1] === "create") {
+        createdTitles.push(arguments_[arguments_.indexOf("--title") + 1]);
+        return "https://github.com/example/project/issues/8\n";
+      }
+      throw new Error(`unexpected gh call ${arguments_.join(" ")}`);
+    },
+    fetch: async (url, options = {}) => {
+      methods.push(options.method || "GET");
+      const value = String(url);
+      if (value.includes("/apps/app-123/betaFeedbackScreenshotSubmissions")) {
+        return jsonResponse({ data: [
+          { ...sampleFeedback(), id: "feedback-old", type: "betaFeedbackScreenshotSubmissions" },
+          { ...sampleFeedback(), id: "feedback-new", type: "betaFeedbackScreenshotSubmissions" },
+        ] });
+      }
+      if (value.includes("/apps/app-123/betaFeedbackCrashSubmissions")) return jsonResponse({ data: [] });
+      if (value === "https://images.apple.test/feedback.png") {
+        return new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "Content-Type": "image/png" } });
+      }
+      throw new Error(`unexpected fetch ${value}`);
+    },
+  });
+  assert.deepEqual(createdTitles, ["[TestFlight feedback] Save button is unresponsive"]);
+  assert.doesNotMatch(methods.join(","), /DELETE/);
 });
 
 test("failed GitHub creation retains TestFlight feedback for retry", async () => {
@@ -164,7 +203,7 @@ test("duplicate classifier uses alphabetic handles and appends to its resolved i
     },
     fetch: async (url, options = {}) => {
       const value = String(url);
-      if (value.includes("betaFeedbackScreenshotSubmissions/feedback-123") && options.method !== "DELETE") {
+      if (value.includes("betaFeedbackScreenshotSubmissions/feedback-123")) {
         return jsonResponse({ data: { ...sampleFeedback(), type: "betaFeedbackScreenshotSubmissions" } });
       }
       if (value === "https://images.apple.test/feedback.png") {
@@ -174,7 +213,6 @@ test("duplicate classifier uses alphabetic handles and appends to its resolved i
         classifierBody = JSON.parse(options.body);
         return jsonResponse({ choices: [{ message: { content: '{"duplicate_key":"ISSUE_A","confidence":0.95,"reason":"same save defect"}' } }] });
       }
-      if (options.method === "DELETE") return new Response(null, { status: 204 });
       throw new Error(`unexpected fetch ${value}`);
     },
   });
