@@ -164,6 +164,11 @@ and (when developer diagnostics are enabled) the exact OCR text and tokenized
 model input. No model request is made until the user chooses **Analyze Document**.
 The screen omits the optional-pause Settings reminder; model disclosures and
 required missing-page warnings remain visible.
+Hosted-model confirmation, Before Analysis, Processing and Import Review share
+the same disclosure naming the selected model and OpenRouter, including the
+warning that tokenization does not guarantee anonymity. Review uses the import's
+provider configuration even after temporary preparation data is released; later
+settings changes cannot relabel a remote extraction as on-device.
 Turning the setting off starts model analysis immediately after local preparation.
 
 Processing preserves the filename and selected-model context, and reports the

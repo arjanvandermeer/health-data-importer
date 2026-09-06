@@ -7,8 +7,30 @@ import Testing
     #expect(HostedImportModel.allCases.map(\.displayName) == ["Gemini 2.5 Flash-Lite", "Claude Sonnet 5", "GPT-5.4"])
 }
 
-@Test func hostedModelPrivacyCopyIsProviderNeutralAcrossModelSelections() {
-    let selections = ["Gemini 2.5 Flash Lite", "GPT-4o mini"]
+@Test func providerDisclosureUsesConfiguredModelAndNeverEndpointSecrets() {
+    for model in HostedImportModel.allCases {
+        let capability = ImportProviderCapability(configuration: LLMConfiguration(
+            provider: .openRouter, apiKey: "private-key", model: model.modelID!, apiKeySource: "test"
+        ))
+        #expect(capability.isHosted)
+        #expect(capability.modelName == model.displayName)
+        #expect(capability.processingDetail == ImportModelSelection.hosted.processingDetail)
+        #expect(!capability.modelName.contains("private-key"))
+    }
+    let custom = ImportProviderCapability(configuration: LLMConfiguration(
+        provider: .openRouter, apiKey: "", model: "vendor/model-v2", apiKeySource: "test"
+    ))
+    #expect(custom.modelName == "vendor/model-v2")
+    let apple = ImportProviderCapability(configuration: LLMConfiguration(
+        provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "test"
+    ))
+    #expect(!apple.isHosted)
+    #expect(apple.modelName == "Apple Foundation Models")
+    #expect(apple.processingDetail == "On-device · Private")
+}
+
+@Test func hostedModelPrivacyCopyNamesTheSelectedDestinationConsistently() {
+    let selections = ["Gemini 2.5 Flash-Lite", "Claude Sonnet 5", "GPT-5.4", "GPT-4o mini"]
 
     for selection in selections {
         let copy = HostedModelPrivacyCopy(
@@ -18,15 +40,11 @@ import Testing
         let disclosure = copy.disclosureMessage
 
         #expect(copy.selectedModelDisplayName == selection)
-        #expect(confirmation.contains("A remote language model will process the tokenized document data."))
-        #expect(confirmation.localizedCaseInsensitiveContains("tokenization does not guarantee anonymity"))
-        #expect(disclosure.contains("Tokenized document data is sent to a remote language model."))
+        #expect(confirmation == disclosure)
+        #expect(disclosure.contains("Tokenized document data is sent to \(selection) through OpenRouter."))
         #expect(disclosure.localizedCaseInsensitiveContains("tokenization is limited"))
         #expect(disclosure.localizedCaseInsensitiveContains("does not guarantee anonymity"))
-        #expect(!confirmation.localizedCaseInsensitiveContains(selection))
-        #expect(!disclosure.localizedCaseInsensitiveContains(selection))
-        #expect(!confirmation.localizedCaseInsensitiveContains("OpenRouter"))
-        #expect(!disclosure.localizedCaseInsensitiveContains("OpenRouter"))
+        #expect(!disclosure.contains("On-device"))
     }
 }
 

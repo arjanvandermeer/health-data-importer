@@ -1641,6 +1641,42 @@ func partialPagesRequireConsentAndReviewRegardlessOfOptionalSettings(intermediat
     #expect(archives.value == 0)
 }
 
+@MainActor
+@Test(arguments: [false, true])
+func hostedReviewDisclosureSurvivesPreparationCleanupAndIgnoresChangedSettings(pause: Bool) async throws {
+    let configuration = LLMConfiguration(
+        provider: .openRouter, apiKey: "", model: "openai/gpt-5.4", apiKeySource: "test"
+    )
+    let viewModel = ImportViewModel(
+        configuration: configuration,
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: pause, requireReview: true),
+        dependencies: makeDependencies(prepare: { _, configuration, _ in
+            PreparedImportWorkflow(context: ImportPreparationContext(
+                fileName: "report.pdf", documentType: "pdf",
+                providerCapability: ImportProviderCapability(configuration: configuration),
+                originalOCRData: "temporary source text", modelInput: "temporary tokenized input"
+            )) { _ in makeValidatedImport() }
+        })
+    )
+    viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+    if pause {
+        #expect(viewModel.activePreparationContext != nil)
+        viewModel.continueAnalysis()
+        await viewModel.waitForCurrentImport()
+    }
+    #expect(viewModel.state.reviewResult != nil)
+    #expect(viewModel.activePreparationContext == nil)
+    #expect(viewModel.providerCapability.isHosted)
+    #expect(viewModel.providerCapability.modelName == "GPT-5.4")
+    #expect(viewModel.providerCapability.processingDetail == "Remote · OpenRouter · Tokenized")
+    viewModel.apply(configuration: LLMConfiguration(
+        provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "test"
+    ), workflowOptions: ImportWorkflowOptions())
+    #expect(viewModel.providerCapability.modelName == "GPT-5.4")
+    #expect(viewModel.providerCapability.isHosted)
+}
+
 private func makeDependencies(
     process: @escaping ImportViewModelDependencies.Processor = { _, _, _ in makeValidatedImport() },
     prepare: ImportViewModelDependencies.Preparer? = nil,

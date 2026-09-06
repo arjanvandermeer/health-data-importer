@@ -175,7 +175,6 @@ struct ImportHomeView: View {
             if let context = viewModel.activePreparationContext {
                 BeforeAnalysisScreen(
                     context: context,
-                    hostedModelDisplayName: settings.hostedModel.displayName,
                     showProcessingDebugButtons: settings.showProcessingDebugButtons,
                     openSettings: {
                         SentryImportTelemetry.recordAction("open_settings_from_before_analysis")
@@ -202,8 +201,8 @@ struct ImportHomeView: View {
                 context: viewModel.activePreparationContext,
                 selectedFileName: viewModel.selectedFileName,
                 backToPreparation: settings.enableIntermediateScreen ? { viewModel.retryImport() } : nil,
-                usesHostedModel: settings.modelSelection == .hosted,
-                hostedModelDisplayName: hostedModelDisplayName,
+                usesHostedModel: viewModel.providerCapability.isHosted,
+                hostedModelDisplayName: viewModel.providerCapability.modelName,
                 requiresImportReview: settings.requireImportReview,
                 showProcessingDebugButtons: settings.showProcessingDebugButtons,
                 processingData: viewModel.state.reviewResult?.processingData,
@@ -227,8 +226,7 @@ struct ImportHomeView: View {
                     result: result,
                     isSubmitting: viewModel.state.isImportingReviewedMetrics,
                     failure: viewModel.reviewFailure,
-                    modelName: reviewModelName,
-                    modelDetail: reviewModelDetail,
+                    providerCapability: viewModel.providerCapability,
                     showProcessingDebugButtons: settings.showProcessingDebugButtons,
                     viewOriginal: previewOriginalDocument,
                     accept: {
@@ -290,25 +288,6 @@ struct ImportHomeView: View {
                 )
             }
         }
-    }
-
-    private var reviewModelName: String {
-        guard let capability = viewModel.activePreparationContext?.providerCapability else {
-            return settings.modelSelection == .hosted
-                ? hostedModelDisplayName
-                : "Apple Foundation Models"
-        }
-        return capability.name == "OpenRouter" ? hostedModelDisplayName : capability.name
-    }
-
-    private var hostedModelDisplayName: String {
-        settings.hostedModel.displayName
-    }
-
-    private var reviewModelDetail: String {
-        viewModel.activePreparationContext?.providerCapability.name == "OpenRouter"
-            ? "Hosted · Tokenized"
-            : "On-device · Private"
     }
 
     private static func configuration(for settings: ImportSettingsSnapshot) -> LLMConfiguration {
@@ -511,7 +490,6 @@ struct BeforeAnalysisScreen: View {
     @State private var presentedData: ProcessingDataSheet?
 
     let context: ImportPreparationContext
-    let hostedModelDisplayName: String
     let showProcessingDebugButtons: Bool
     let openSettings: () -> Void
     let analyze: () -> Void
@@ -528,6 +506,9 @@ struct BeforeAnalysisScreen: View {
 
                 documentDisclosure
                 if !context.completeness.isPartial { modelDisclosure }
+                if context.providerCapability.isHosted {
+                    HostedModelDisclosure(selectedModelDisplayName: context.providerCapability.modelName)
+                }
                 if context.completeness.isPartial {
                     DocumentCoverageCard(completeness: context.completeness, title: "Some pages couldn’t be read", viewOriginal: viewOriginal)
                     Button(action: chooseAnother) {
@@ -641,13 +622,11 @@ struct BeforeAnalysisScreen: View {
     }
 
     private var modelName: String {
-        context.providerCapability.name == "OpenRouter"
-            ? hostedModelDisplayName
-            : context.providerCapability.name
+        context.providerCapability.modelName
     }
 
     private var modelDetail: String {
-        context.providerCapability.name == "OpenRouter" ? "Hosted · Tokenized" : "On-device · Private"
+        context.providerCapability.processingDetail
     }
 
     private var documentMetadata: String {
@@ -784,7 +763,7 @@ struct ProcessingScreen: View {
     private var processingContext: some View {
         WorkflowStageContext(
             title: context?.fileName ?? state.fileName ?? selectedFileName ?? "Health document",
-            detail: "\(modelName) · \(usesHostedModel ? "Hosted" : "On-device")",
+            detail: "\(modelName) · \((usesHostedModel ? ImportModelSelection.hosted : .appleFoundation).processingDetail)",
             badge: state.failure?.documentRecovery == nil ? "Analyzing" : "Not analyzed",
             accessibilityIdentifier: "processing-model-metadata"
         )
@@ -1046,8 +1025,7 @@ struct ImportReviewScreen: View {
     let result: ImportResultPresentation
     let isSubmitting: Bool
     let failure: ImportWorkflowFailure?
-    let modelName: String
-    let modelDetail: String
+    let providerCapability: ImportProviderCapability
     let showProcessingDebugButtons: Bool
     var viewOriginal: () -> Void = {}
     let accept: () -> Void
@@ -1073,6 +1051,9 @@ struct ImportReviewScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 documentContext
+                if providerCapability.isHosted {
+                    HostedModelDisclosure(selectedModelDisplayName: providerCapability.modelName)
+                }
                 if result.completeness.isPartial {
                     DocumentCoverageCard(completeness: result.completeness, title: "Partial document", viewOriginal: viewOriginal)
                 }
@@ -1115,7 +1096,7 @@ struct ImportReviewScreen: View {
     private var documentContext: some View {
         WorkflowStageContext(
             title: result.documentTitle,
-            detail: "\(modelName) · \(modelDetail)",
+            detail: "\(providerCapability.modelName) · \(providerCapability.processingDetail)",
             badge: result.completeness.isPartial ? "Partial" : "Processed",
             accessibilityIdentifier: "review-document-context"
         )

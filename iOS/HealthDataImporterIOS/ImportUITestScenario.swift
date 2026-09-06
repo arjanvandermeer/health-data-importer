@@ -18,6 +18,7 @@ enum ImportUITestScenario: String {
     case processingFailed
     case processingFailedDebug
     case review
+    case reviewHosted
     case reviewDebug
     case reviewPushed
     case reviewDebugOff
@@ -83,7 +84,6 @@ struct ImportUITestScenarioView: View {
             case .beforeAnalysis, .partialBefore:
                 BeforeAnalysisScreen(
                     context: scenario == .partialBefore ? Self.partialPreparation : Self.applePreparation,
-                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     showProcessingDebugButtons: false,
                     openSettings: {},
                     analyze: {},
@@ -92,7 +92,6 @@ struct ImportUITestScenarioView: View {
             case .beforeAnalysisHosted:
                 BeforeAnalysisScreen(
                     context: Self.hostedPreparation,
-                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     showProcessingDebugButtons: false,
                     openSettings: {},
                     analyze: {},
@@ -101,7 +100,6 @@ struct ImportUITestScenarioView: View {
             case .beforeAnalysisDebug:
                 BeforeAnalysisScreen(
                     context: Self.applePreparation,
-                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
                     showProcessingDebugButtons: true,
                     openSettings: {},
                     analyze: {},
@@ -194,13 +192,12 @@ struct ImportUITestScenarioView: View {
             case .processingFailed, .processingFailedDebug:
                 FailedAnalysisUITestScenarioView(showDebug: scenario == .processingFailedDebug)
                     .frame(maxWidth: ProcessInfo.processInfo.environment["UI_TEST_NARROW_LAYOUT"] == "1" ? 320 : .infinity)
-            case .review, .reviewDebug, .reviewDebugOff, .reviewReadyOnly, .partialReview:
+            case .review, .reviewHosted, .reviewDebug, .reviewDebugOff, .reviewReadyOnly, .partialReview:
                 ImportReviewScreen(
                     result: scenario == .partialReview ? Self.partialReview : (scenario == .reviewReadyOnly ? Self.sampleReadyOnlyReview : Self.sampleReview),
                     isSubmitting: false,
                     failure: nil,
-                    modelName: "Apple Foundation Models",
-                    modelDetail: "On-device · Private",
+                    providerCapability: scenario == .reviewHosted ? Self.hostedPreparation.providerCapability : Self.applePreparation.providerCapability,
                     showProcessingDebugButtons: scenario == .reviewDebug,
                     accept: {},
                     reject: {}
@@ -613,8 +610,9 @@ private struct PushedReviewUITestScenarioView: View {
                         result: result,
                         isSubmitting: false,
                         failure: nil,
-                        modelName: "Apple Foundation Models",
-                        modelDetail: "On-device · Private",
+                        providerCapability: ImportProviderCapability(configuration: LLMConfiguration(
+                            provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "test"
+                        )),
                         showProcessingDebugButtons: false,
                         accept: {},
                         reject: {}
