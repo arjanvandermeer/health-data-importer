@@ -34,23 +34,16 @@ struct SettingsScreen: View {
                     subtitle: "Tokenized data leaves this device",
                     value: .hosted
                 )
-            }
-
-            Section {
-                Picker("Hosted model", selection: $settings.hostedModel) {
-                    if settings.hostedModel.modelID == nil {
-                        Text("Unavailable model").tag(settings.hostedModel)
+                if settings.modelSelection == .hosted {
+                    Picker("Hosted model", selection: $settings.hostedModel) {
+                        if settings.hostedModel.modelID == nil {
+                            Text("Unavailable model").tag(settings.hostedModel)
+                        }
+                        ForEach(HostedImportModel.allCases, id: \.self) { model in
+                            Text(model.displayName).tag(model)
+                        }
                     }
-                    ForEach(HostedImportModel.allCases, id: \.self) { model in
-                        Text(model.displayName).tag(model)
-                    }
-                }
-                .disabled(settings.modelSelection != .hosted)
-                .accessibilityIdentifier("hosted-model-picker")
-            }
-
-            if settings.modelSelection == .hosted {
-                Section {
+                    .accessibilityIdentifier("hosted-model-picker")
                     HostedModelDisclosure(
                         selectedModelDisplayName: settings.hostedModel.displayName
                     )

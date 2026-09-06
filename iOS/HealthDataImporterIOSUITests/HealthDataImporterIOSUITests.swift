@@ -499,6 +499,54 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(picker.label.contains("GPT-5.4") || (picker.value as? String) == "GPT-5.4")
     }
 
+    func testSettingsGroupsHostedControlsAndHidesThemForApple() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
+        let picker = app.buttons["hosted-model-picker"]
+        let disclosure = app.descendants(matching: .any)["hosted-model-disclosure"]
+        XCTAssertFalse(picker.exists)
+        XCTAssertFalse(disclosure.exists)
+
+        let hosted = app.buttons["model-hosted"]
+        hosted.tap()
+        let confirmation = app.alerts["Use Hosted Model?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 3))
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertFalse(picker.exists)
+        XCTAssertFalse(disclosure.exists)
+
+        hosted.tap()
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 3))
+        confirmation.buttons["Use Hosted Model"].tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 3))
+        XCTAssertTrue(disclosure.exists)
+        XCTAssertGreaterThanOrEqual(picker.frame.minY, hosted.frame.maxY)
+        XCTAssertLessThan(picker.frame.minY - hosted.frame.maxY, 24,
+                          "The picker belongs directly beneath the hosted option in the same group.")
+        XCTAssertGreaterThanOrEqual(disclosure.frame.minY, picker.frame.maxY)
+        XCTAssertLessThan(disclosure.frame.minY - picker.frame.maxY, 24,
+                          "The warning belongs directly beneath the picker in the same group.")
+        picker.tap()
+        app.buttons["GPT-5.4"].tap()
+        XCTAssertTrue(disclosure.label.contains("GPT-5.4"))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "settings-integrated-hosted-model"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["model-appleFoundation"].tap()
+        XCTAssertFalse(picker.exists)
+        XCTAssertFalse(disclosure.exists)
+        hosted.tap()
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 3))
+        confirmation.buttons["Use Hosted Model"].tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 3))
+        XCTAssertTrue(picker.label.contains("GPT-5.4") || (picker.value as? String) == "GPT-5.4")
+        XCTAssertTrue(disclosure.label.contains("GPT-5.4"))
+    }
+
     func testFaceIDSettingMatchesApprovedEnabledAndUnavailableStates() throws {
         try assertVisualState("settingsFaceIDEnabled", rootIdentifier: "settings-screen") { app in
             let toggle = app.switches["require-face-id"]
