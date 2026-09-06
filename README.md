@@ -493,8 +493,8 @@ Visual or device-only judgments and three consecutive automated change requests
 move linked issues to `human action required`, preventing coding agents and the
 stale-issue sweep from picking them up until a maintainer acts.
 GitHub's ordinary OpenRouter jobs use the filtered
-`OPENROUTER_GITHUBPR_APIKEY` Actions secret. Only the automated review model call
-uses the dedicated `OPENROUTER_GITHUBPR_APIKEY_NOFILTERING` secret; neither name
+`OPENROUTER_GITHUBPR_APIKEY` Actions secret. The automated review and TestFlight
+duplicate-classification model calls use the dedicated `OPENROUTER_GITHUBPR_APIKEY_NOFILTERING` secret; neither name
 changes the platform-local `OPENROUTER_API_KEY` used by the CLI or Cloudflare
 Worker.
 See [`Docs/OPENROUTER_PR_REVIEW.md`](Docs/OPENROUTER_PR_REVIEW.md) for repository
