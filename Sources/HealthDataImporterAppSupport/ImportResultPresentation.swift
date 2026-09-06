@@ -118,6 +118,13 @@ public struct ImportObservationPresentation: Hashable, Identifiable, Sendable {
             .nonEmpty
     }
 
+    public var measurementDateDescription: String {
+        guard let date = date?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty else {
+            return "Measurement date unavailable"
+        }
+        return "Measured: \(date)"
+    }
+
     public init(
         index: Int,
         name: String,

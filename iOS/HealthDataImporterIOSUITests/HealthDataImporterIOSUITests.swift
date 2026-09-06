@@ -654,11 +654,13 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(unsupported.exists)
         XCTAssertTrue(ready.isSelected)
         XCTAssertTrue(app.descendants(matching: .any)["review-observation-0"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-0"].label.contains("Measured: 2025-06-16"))
         XCTAssertFalse(app.descendants(matching: .any)["review-observation-1"].exists)
 
         rejected.tap()
         XCTAssertTrue(rejected.isSelected)
         XCTAssertTrue(app.descendants(matching: .any)["review-observation-1"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-1"].label.contains("Measured: 2025-06-15"))
         XCTAssertFalse(app.descendants(matching: .any)["review-observation-0"].exists)
         XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Accept 1 Ready Metric")
         XCTAssertTrue(app.buttons["accept-ready-metrics"].isEnabled)
@@ -666,6 +668,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         unsupported.tap()
         XCTAssertTrue(unsupported.isSelected)
         XCTAssertTrue(app.descendants(matching: .any)["review-observation-2"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-2"].label.contains("Measurement date unavailable"))
         XCTAssertFalse(app.descendants(matching: .any)["review-observation-1"].exists)
 
         let accept = app.buttons["accept-ready-metrics"]

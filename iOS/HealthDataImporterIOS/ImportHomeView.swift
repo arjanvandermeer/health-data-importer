@@ -1336,6 +1336,10 @@ private struct ImportObservationRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(metricDescription)
                     .font(observation.decision == .accepted ? .subheadline : .subheadline.weight(.semibold))
+                Text(observation.measurementDateDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let reason {
                     Text(reason)
                         .font(.caption)
@@ -1357,7 +1361,7 @@ private struct ImportObservationRow: View {
     }
 
     private var accessibilityDescription: String {
-        [outcomeTitle, observation.name, observation.displayValue, reason]
+        [outcomeTitle, observation.name, observation.displayValue, observation.measurementDateDescription, reason]
             .compactMap { $0 }
             .joined(separator: ", ")
     }
