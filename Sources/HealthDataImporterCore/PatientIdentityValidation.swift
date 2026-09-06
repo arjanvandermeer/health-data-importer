@@ -67,6 +67,17 @@ struct PatientIdentityValidator: Sendable {
         activeUser: ActiveUserIdentity
     ) -> IdentityValidationReport {
         let extracted = extractedPatient(from: rawLLMResponse)
+        return validate(extracted: extracted, activeUser: activeUser)
+    }
+
+    func validate(response: ParsedHealthKitResponse) async -> IdentityValidationReport {
+        Self.validate(extracted: response.patient, activeUser: await identityProvider.activeUserIdentity())
+    }
+
+    static func validate(
+        extracted: ExtractedPatientIdentity,
+        activeUser: ActiveUserIdentity
+    ) -> IdentityValidationReport {
         var checks: [IdentityCheck] = []
         var reasons: [String] = []
 

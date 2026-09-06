@@ -25,7 +25,7 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
         fileName: document.fileName,
         text: document.text
     )
-    let candidates = try AppleFoundationObservationCandidateExtractor.extract(
+    let candidates = try ObservationCandidateExtractor.extract(
         from: tokenized.tokenizedText
     )
     let actual = candidates.map {
@@ -73,7 +73,7 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
     Target glucose TOKEN_AAAL-TOKEN_AAAM mmol/L
     """
 
-    let candidates = try AppleFoundationObservationCandidateExtractor.extract(from: text)
+    let candidates = try ObservationCandidateExtractor.extract(from: text)
     #expect(candidates.count == 8)
 
     #expect(candidates.map(\.id) == [
@@ -108,17 +108,19 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
     #expect(try #require(candidates[safe: 5]).deterministicName == "TOKEN_HEMOGLOBIN_A_ONE_C")
 }
 
-@Test func appleFoundationCandidateExtractionDeduplicatesWithoutReordering() throws {
+@Test func candidateExtractionPreservesRepeatedSourceOccurrences() throws {
     guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
         return
     }
 
-    let candidates = try AppleFoundationObservationCandidateExtractor.extract(
+    let candidates = try ObservationCandidateExtractor.extract(
         from: "Height TOKEN_AAAA cm\nHeight TOKEN_AAAA cm\nWeight TOKEN_AAAB kg"
     )
 
-    #expect(candidates.map(\.rawLabel) == ["Height", "Weight"])
-    #expect(candidates.map(\.id) == ["CANDIDATE_AAAA", "CANDIDATE_AAAB"])
+    #expect(candidates.map(\.rawLabel) == ["Height", "Height", "Weight"])
+    #expect(candidates.map(\.id) == ["CANDIDATE_AAAA", "CANDIDATE_AAAB", "CANDIDATE_AAAC"])
+    let reconciled = ObservationReconciler.reconcile(candidates: candidates + [candidates[0]], classifications: [])
+    #expect(reconciled.observations.count == 3)
 }
 
 @Test func appleFoundationCandidateExtractionClassifiesActivityAndNutritionMetrics() throws {
@@ -126,7 +128,7 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
         return
     }
 
-    let candidates = try AppleFoundationObservationCandidateExtractor.extract(from: """
+    let candidates = try ObservationCandidateExtractor.extract(from: """
     Activity
     Steps TOKEN_AAAA count
     Nutrition
@@ -149,34 +151,34 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
         candidate(id: "CANDIDATE_AAAD", label: "Height", value: "TOKEN_AAAD", category: "bodyMeasurement")
     ]
     let classifications = [
-        AppleFoundationObservationClassification(
+        ObservationClassification(
             candidateID: "CANDIDATE_AAAC",
             name: "Test C",
             appleHealthCategory: "lab"
         ),
-        AppleFoundationObservationClassification(
+        ObservationClassification(
             candidateID: "CANDIDATE_AAAB",
             name: "Test B",
             appleHealthCategory: "vital"
         ),
-        AppleFoundationObservationClassification(
+        ObservationClassification(
             candidateID: "CANDIDATE_AAAB",
             name: "Test B",
             appleHealthCategory: "lab"
         ),
-        AppleFoundationObservationClassification(
+        ObservationClassification(
             candidateID: "CANDIDATE_AAAD",
             name: "Height",
             appleHealthCategory: "not-a-category"
         ),
-        AppleFoundationObservationClassification(
+        ObservationClassification(
             candidateID: "CANDIDATE_ZZZZ",
             name: "Hallucinated",
             appleHealthCategory: "vital"
         )
     ]
 
-    let result = AppleFoundationObservationReconciler.reconcile(
+    let result = ObservationReconciler.reconcile(
         candidates: candidates,
         classifications: classifications
     )
@@ -195,14 +197,14 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
     }
 
     let counter = AppleFoundationRequestCounter()
-    let output = try await AppleFoundationObservationCandidatePipeline.run(
+    let output = try await ObservationCandidatePipeline.run(
         documentText: "Novel marker TOKEN_AAAA unit"
     ) { candidates in
         await counter.recordCall()
         return (
             metadata: "metadata",
             classifications: [
-                AppleFoundationObservationClassification(
+                ObservationClassification(
                     candidateID: try #require(candidates.first?.id),
                     name: "Novel marker",
                     appleHealthCategory: "lab"
@@ -223,10 +225,10 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
         return
     }
 
-    let candidates = try AppleFoundationObservationCandidateExtractor.extract(
+    let candidates = try ObservationCandidateExtractor.extract(
         from: "Novel marker TOKEN_AAAA unit"
     )
-    let output = try await AppleFoundationObservationCandidatePipeline.run(
+    let output = try await ObservationCandidatePipeline.run(
         candidates: candidates
     ) { receivedCandidates in
         #expect(receivedCandidates == candidates)
@@ -262,7 +264,7 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
             value: "TOKEN_AAAC"
         )
     ]
-    let result = AppleFoundationObservationReconciler.reconcile(
+    let result = ObservationReconciler.reconcile(
         candidates: candidates,
         classifications: [
             .init(
@@ -289,7 +291,7 @@ func appleFoundationCandidatesPreserveEverySampleObservation(
 }
 
 @Test func appleFoundationCandidateLimitErrorIsActionable() {
-    let error = AppleFoundationObservationCandidateError.tooManyCandidates(456_976)
+    let error = ObservationCandidateError.tooManyCandidates(456_976)
     #expect(error.errorDescription?.contains("more than 456976 observation candidates") == true)
 }
 
@@ -300,8 +302,8 @@ private func candidate(
     value: String,
     unit: String? = "unit",
     category: String = "other"
-) -> AppleFoundationObservationCandidate {
-    AppleFoundationObservationCandidate(
+) -> ObservationCandidate {
+    ObservationCandidate(
         id: id,
         rawLabel: label,
         value: value,

@@ -106,6 +106,7 @@ public struct ImportObservationPresentation: Hashable, Identifiable, Sendable {
     public let canonicalValue: String?
     public let canonicalUnit: String?
     public let sourceText: String?
+    public let sourceOccurrenceID: String?
     public let decision: ImportObservationDecision
     public let reasons: [String]
 
@@ -129,7 +130,8 @@ public struct ImportObservationPresentation: Hashable, Identifiable, Sendable {
         canonicalUnit: String?,
         sourceText: String?,
         decision: ImportObservationDecision,
-        reasons: [String]
+        reasons: [String],
+        sourceOccurrenceID: String? = nil
     ) {
         self.index = index
         self.name = name
@@ -141,12 +143,14 @@ public struct ImportObservationPresentation: Hashable, Identifiable, Sendable {
         self.canonicalValue = canonicalValue
         self.canonicalUnit = canonicalUnit
         self.sourceText = sourceText
+        self.sourceOccurrenceID = sourceOccurrenceID
         self.decision = decision
         self.reasons = reasons
     }
 }
 
 public struct ImportResultPresentation: Hashable, Sendable {
+    public let completeness: DocumentCompleteness
     public let documentDate: String?
     public let metadataSections: [ImportMetadataSection]
     public let identityDecision: String
@@ -248,13 +252,20 @@ public struct ImportResultPresentation: Hashable, Sendable {
                 canonicalUnit: Self.stringValue(observation["canonicalUnit"]),
                 sourceText: Self.stringValue(extractionObservation["sourceText"]),
                 decision: decision,
-                reasons: Self.stringArray(observation["reasons"])
+                reasons: Self.stringArray(observation["reasons"]),
+                sourceOccurrenceID: Self.stringValue((observation["sourceEvidence"] as? [String: Any])?["occurrenceID"])
             )
         }
 
         let identity = root["identityValidation"] as? [String: Any] ?? [:]
         let identityDecision = Self.stringValue(identity["decision"]) ?? "unableToVerify"
         var warnings: [String] = []
+        if let storedCoverage = root["documentCompleteness"] {
+            completeness = try JSONDecoder().decode(DocumentCompleteness.self, from: JSONSerialization.data(withJSONObject: storedCoverage))
+        } else {
+            completeness = DocumentCompleteness()
+        }
+        if let warning = completeness.warning { warnings.append(warning) }
         if identityDecision != "accept" {
             warnings.append(contentsOf: Self.stringArray(identity["reasons"]))
         }

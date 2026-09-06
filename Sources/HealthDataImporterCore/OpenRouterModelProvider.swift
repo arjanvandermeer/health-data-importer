@@ -69,7 +69,6 @@ struct OpenRouterRequestBuilder: Sendable {
 }
 
 struct OpenRouterModelProvider: HealthDataModelProvider {
-    let responseNormalization = ModelResponseNormalization.openRouter
     private let requestBuilder: OpenRouterRequestBuilder
     private let transport: any OpenRouterTransport
 
@@ -91,6 +90,18 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
             configuration: configuration,
             prompt: prompt
         )
+        return try await responseContent(for: request, configuration: configuration)
+    }
+
+    func prepareRequest(for document: ImportedDocument, configuration: LLMConfiguration, prompt: ResolvedPrompt) async throws -> PreparedProviderRequest {
+        let request = try requestBuilder.makeRequest(for: document, configuration: configuration, prompt: prompt)
+        let input = Prompt.userMessage(for: document)
+        return PreparedProviderRequest(modelInput: input) {
+            try ModelProviderExchange(modelInput: input, rawResponse: await responseContent(for: request, configuration: configuration))
+        }
+    }
+
+    private func responseContent(for request: URLRequest, configuration: LLMConfiguration) async throws -> String {
         let (data, response) = try await transport.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw LLMClientError.invalidResponse

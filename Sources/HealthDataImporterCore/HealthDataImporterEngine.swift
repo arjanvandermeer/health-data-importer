@@ -10,6 +10,7 @@ public enum ImportProcessingStage: String, CaseIterable, Sendable {
 public typealias ImportProgressHandler = @Sendable (ImportProcessingStage) async -> Void
 
 public struct PreparedImport: Sendable {
+    public var completeness: DocumentCompleteness { document.completeness }
     public let sourceFileName: String
     public let documentType: String
     public let pageCount: Int?
@@ -20,22 +21,28 @@ public struct PreparedImport: Sendable {
     fileprivate let document: ImportedDocument
     fileprivate let locallyInferredDate: String?
     fileprivate let inputValidation: PromptInjectionValidationOutcome
+    fileprivate let modelRequest: PreparedModelExtraction?
+    fileprivate let configuration: LLMConfiguration
 
     fileprivate init(
         document: ImportedDocument,
         locallyInferredDate: String?,
         inputValidation: PromptInjectionValidationOutcome,
-        modelInput: String
+        modelInput: String,
+        configuration: LLMConfiguration,
+        modelRequest: PreparedModelExtraction? = nil
     ) {
         sourceFileName = document.fileName
         documentType = document.documentType
         pageCount = document.pageCount
         fileSizeBytes = try? document.url.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(Int64.init)
-        originalOCRData = document.text
+        originalOCRData = document.securityScanText
         self.modelInput = modelInput
         self.document = document
         self.locallyInferredDate = locallyInferredDate
         self.inputValidation = inputValidation
+        self.modelRequest = modelRequest
+        self.configuration = configuration
     }
 }
 
@@ -58,12 +65,14 @@ public enum HealthDataImporterEngine {
         _ preparedImport: PreparedImport,
         configuration: LLMConfiguration,
         promptInjectionPolicy: PromptInjectionPolicy = .blockSuspiciousContent,
+        acceptingPartialInput: Bool = false,
         progress: @escaping ImportProgressHandler = { _ in }
     ) async throws -> ProcessedImport {
         try await continueImport(
             preparedImport,
             configuration: configuration,
             pipeline: .live(promptInjectionPolicy: promptInjectionPolicy),
+            acceptingPartialInput: acceptingPartialInput,
             progress: progress
         )
     }
@@ -138,11 +147,13 @@ public enum HealthDataImporterEngine {
         _ preparedImport: PreparedImport,
         configuration: LLMConfiguration,
         pipeline: HealthDataImportPipeline,
+        acceptingPartialInput: Bool = false,
         progress: @escaping ImportProgressHandler
     ) async throws -> ProcessedImport {
         try await pipeline.processPreparedImport(
             preparedImport,
             configuration: configuration,
+            acceptingPartialInput: acceptingPartialInput,
             progress: progress
         )
     }
@@ -157,8 +168,8 @@ struct HealthDataImportPipeline {
         LLMConfiguration,
         ImportProgressHandler
     ) async throws -> ModelExtractionResult
-    typealias IdentityValidator = @Sendable (String) async throws -> IdentityValidationReport
-    typealias ResultValidator = @Sendable (String, IdentityValidationReport) throws -> ValidationOutput
+    typealias IdentityValidator = @Sendable (ParsedHealthKitResponse) async throws -> IdentityValidationReport
+    typealias ResultValidator = @Sendable (ParsedHealthKitResponse, IdentityValidationReport) throws -> ValidationOutput
     typealias ResultFormatter = @Sendable (ValidationOutput) throws -> String
 
     let readDocument: DocumentLoader
@@ -168,6 +179,7 @@ struct HealthDataImportPipeline {
     let validateIdentity: IdentityValidator
     let validateResult: ResultValidator
     let formatResult: ResultFormatter
+    var prepareModelRequest: (@Sendable (ImportedDocument, LLMConfiguration) async throws -> PreparedModelExtraction)? = nil
 
     func prepareImport(
         at fileURL: URL,
@@ -177,41 +189,65 @@ struct HealthDataImportPipeline {
         await progress(.reading)
         try Task.checkCancellation()
         let document = try readDocument(fileURL)
+        guard document.completeness.omissions.isEmpty else { throw DocumentCompletenessError.tooLong }
         let locallyInferredDate = inferDocumentDate(document.text)
         await progress(.validatingInput)
         try Task.checkCancellation()
         let inputValidation = try validateInput(document)
         try Task.checkCancellation()
-        let modelInput = try await ExtractionPipeline(
-            providerFactory: ModelProviderFactory()
-        ).modelInputPreview(for: document, configuration: configuration)
+        let request = try await prepareModelRequest?(document, configuration)
+        let modelInput: String
+        if let request {
+            modelInput = request.modelInput
+        } else {
+            modelInput = try await ExtractionPipeline(providerFactory: ModelProviderFactory())
+                .modelInputPreview(for: document, configuration: configuration)
+        }
         try Task.checkCancellation()
         return PreparedImport(
             document: document,
             locallyInferredDate: locallyInferredDate,
             inputValidation: inputValidation,
-            modelInput: modelInput
+            modelInput: modelInput,
+            configuration: configuration,
+            modelRequest: request
         )
     }
 
     func processPreparedImport(
         _ preparedImport: PreparedImport,
         configuration: LLMConfiguration,
+        acceptingPartialInput: Bool = false,
         progress: @escaping ImportProgressHandler = { _ in }
     ) async throws -> ProcessedImport {
-        let extraction = try await extractModelResult(preparedImport.document, configuration, progress)
-        let result = extraction.content
+        guard configuration == preparedImport.configuration else {
+            throw ImportError.preparedConfigurationChanged
+        }
+        guard !preparedImport.completeness.isPartial || acceptingPartialInput else {
+            throw DocumentCompletenessError.partialConsentRequired
+        }
+        let extraction: ModelExtractionResult
+        if let request = preparedImport.modelRequest {
+            extraction = try await request.execute(progress: progress)
+        } else {
+            extraction = try await extractModelResult(preparedImport.document, configuration, progress)
+        }
+        let result = try SourceDatePolicy.apply(to: extraction.response, source: preparedImport.document.securityScanText)
         try Task.checkCancellation()
         await progress(.validatingResults)
         try Task.checkCancellation()
         let identityValidation = try await validateIdentity(result)
         try Task.checkCancellation()
-        let validated = try validateResult(result, identityValidation)
+        var validated = try SourceEvidenceVerifier(catalog: HealthKitMetricCatalog.load()).validate(
+            validateResult(result, identityValidation), source: preparedImport.document.securityScanText
+        )
+        validated.documentCompleteness = preparedImport.completeness
+        validated.partialInputAccepted = preparedImport.completeness.isPartial && acceptingPartialInput
         try Task.checkCancellation()
 
         return ProcessedImport(
             output: try formatResult(validated),
-            documentDate: extractedDocumentDate(from: result) ?? preparedImport.locallyInferredDate,
+            documentDate: result.fallbackDate ?? preparedImport.locallyInferredDate,
             inputValidation: preparedImport.inputValidation,
             promptSource: extraction.promptSource,
             processingData: extraction.processingData
@@ -243,34 +279,33 @@ struct HealthDataImportPipeline {
         )
     }
 
-    private func extractedDocumentDate(from modelResult: String) -> String? {
-        let cleaned = JSONResultFormatter.cleanedJSONCandidate(modelResult)
-        let repaired = JSONRepair.repairCommonModelJSONIssues(cleaned)
-        for candidate in [cleaned, repaired] {
-            guard let data = candidate.data(using: .utf8),
-                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let summary = root["sourceSummary"] as? [String: Any],
-                  let date = summary["inferredPrimaryDate"] as? String,
-                  !date.isEmpty else {
-                continue
-            }
-            return date
-        }
-        return nil
-    }
 }
 
 struct ModelExtractionResult: Sendable, Equatable {
     let content: String
+    let response: ParsedHealthKitResponse
     let promptSource: PromptSource
     let processingData: ProcessingDataRepresentations
+
+    init(
+        response: ParsedHealthKitResponse,
+        content: String,
+        promptSource: PromptSource,
+        processingData: ProcessingDataRepresentations
+    ) {
+        self.response = response
+        self.content = content
+        self.promptSource = promptSource
+        self.processingData = processingData
+    }
 
     init(
         content: String,
         promptSource: PromptSource,
         processingData: ProcessingDataRepresentations = .empty
-    ) {
+    ) throws {
         self.content = content
+        response = try HealthKitResponseParser().parse(content)
         self.promptSource = promptSource
         self.processingData = processingData
     }

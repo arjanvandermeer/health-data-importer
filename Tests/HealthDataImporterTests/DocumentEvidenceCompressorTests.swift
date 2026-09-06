@@ -108,7 +108,7 @@ struct DocumentEvidenceCompressorTests {
         let compressed = DocumentEvidenceCompressor(maxCharacters: 1_400).compress(source)
         let document = importedDocument(source: source, compressed: compressed)
 
-        let prompt = AppleFoundationPromptBuilder.userPrompt(for: document, candidates: [])
+        let prompt = ExtractionPromptBuilder.userPrompt(for: document, candidates: [])
 
         #expect(prompt.contains("COMPRESSION METADATA"))
         #expect(prompt.contains("reason: characterLimitExceeded"))
@@ -117,7 +117,7 @@ struct DocumentEvidenceCompressorTests {
     }
 #endif
 
-    @Test func appleFoundationInputBudgetRetainsClinicalEvidenceAndMarksTruncation() {
+    @Test func genericEvidenceBudgetRetainsClinicalEvidenceAndMarksTruncation() {
         let source = longClinicalDocument()
             + String(repeating: "\nAdministrative text without clinical evidence.", count: 300)
         let document = ImportedDocument(
@@ -131,9 +131,9 @@ struct DocumentEvidenceCompressorTests {
             securityScanText: source
         )
 
-        let prepared = AppleFoundationInputBudget.prepare(document)
+        let prepared = importedDocument(source: document.securityScanText, compressed: DocumentEvidenceCompressor(maxCharacters: 1_024).compress(document.text))
 
-        #expect(prepared.text.count <= AppleFoundationInputBudget.maximumDocumentCharacters)
+        #expect(prepared.text.count <= 1_024)
         #expect(prepared.wasTruncated)
         #expect(prepared.compressionMetadata.wasCompressed)
         #expect(prepared.text.contains("Patient name Alex Sample"))
@@ -142,10 +142,10 @@ struct DocumentEvidenceCompressorTests {
         #expect(prepared.securityScanText == source)
     }
 
-    @Test func appleFoundationInputBudgetLeavesBoundarySizedEvidenceUntouched() {
+    @Test func genericEvidenceBudgetLeavesBoundarySizedEvidenceUntouched() {
         let source = String(
             repeating: "x",
-            count: AppleFoundationInputBudget.maximumDocumentCharacters
+            count: 1_024
         )
         let document = ImportedDocument(
             url: URL(fileURLWithPath: "/tmp/report.pdf"),
@@ -157,34 +157,10 @@ struct DocumentEvidenceCompressorTests {
             wasTruncated: false
         )
 
-        let prepared = AppleFoundationInputBudget.prepare(document)
+        let prepared = importedDocument(source: document.securityScanText, compressed: DocumentEvidenceCompressor(maxCharacters: 1_024).compress(document.text))
 
         #expect(prepared.text == source)
         #expect(!prepared.wasTruncated)
-    }
-
-    @Test func appleFoundationFallbackBudgetIncludesTheWholeModelRequest() {
-        let source = String(
-            repeating: "x",
-            count: AppleFoundationInputBudget.maximumDocumentCharacters
-        )
-        let document = ImportedDocument(
-            url: URL(fileURLWithPath: "/tmp/report.pdf"),
-            fileName: "TOKEN_FILENAME",
-            documentType: "pdf",
-            text: source,
-            originalCharacterCount: source.count,
-            visibleCharacterCount: source.count,
-            wasTruncated: false
-        )
-
-        let prepared = AppleFoundationInputBudget.prepare(document)
-        let completeRequestUpperBound = prepared.text.count
-            + AppleFoundationInputBudget.fallbackFixedRequestTokenAllowance
-            + AppleFoundationInputBudget.reservedResponseTokens
-            + AppleFoundationInputBudget.safetyMarginTokens
-
-        #expect(completeRequestUpperBound <= AppleFoundationInputBudget.contextSize)
     }
 
     private func longClinicalDocument() -> String {

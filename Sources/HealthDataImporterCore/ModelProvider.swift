@@ -1,16 +1,24 @@
-enum ModelResponseNormalization: Sendable {
-    case standard
-    case openRouter
+struct PreparedProviderRequest: Sendable {
+    let modelInput: String
+    let send: @Sendable () async throws -> ModelProviderExchange
 }
 
 struct ModelProviderExchange: Sendable, Equatable {
     let modelInput: String
     let rawResponse: String
+    let response: ParsedHealthKitResponse
+    let modelDocumentText: String?
+
+    init(modelInput: String, rawResponse: String, modelDocumentText: String? = nil) throws {
+        self.modelInput = modelInput
+        self.rawResponse = rawResponse
+        self.modelDocumentText = modelDocumentText
+        response = try HealthKitResponseParser.parseProviderResponse(rawResponse)
+    }
 }
 
 protocol HealthDataModelProvider: Sendable {
-    var responseNormalization: ModelResponseNormalization { get }
-
+    func prepareRequest(for document: ImportedDocument, configuration: LLMConfiguration, prompt: ResolvedPrompt) async throws -> PreparedProviderRequest
     func modelInputPreview(
         for document: ImportedDocument,
         configuration: LLMConfiguration,
@@ -31,8 +39,12 @@ protocol HealthDataModelProvider: Sendable {
 }
 
 extension HealthDataModelProvider {
-    var responseNormalization: ModelResponseNormalization { .standard }
-
+    func prepareRequest(for document: ImportedDocument, configuration: LLMConfiguration, prompt: ResolvedPrompt) async throws -> PreparedProviderRequest {
+        let input = try await modelInputPreview(for: document, configuration: configuration, prompt: prompt)
+        return PreparedProviderRequest(modelInput: input) {
+            try await extractAppleHealthDataExchange(from: document, configuration: configuration, prompt: prompt)
+        }
+    }
     func modelInputPreview(
         for document: ImportedDocument,
         configuration _: LLMConfiguration,
@@ -46,7 +58,7 @@ extension HealthDataModelProvider {
         configuration: LLMConfiguration,
         prompt: ResolvedPrompt
     ) async throws -> ModelProviderExchange {
-        ModelProviderExchange(
+        try ModelProviderExchange(
             modelInput: Prompt.userMessage(for: document),
             rawResponse: try await extractAppleHealthData(
                 from: document,

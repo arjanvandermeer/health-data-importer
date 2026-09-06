@@ -119,23 +119,15 @@ import Testing
     #expect(await store.snapshot().saved.isEmpty)
 }
 
-@Test func healthKitPlannerUsesValidatedDocumentDateWhenObservationDateIsAbsent() throws {
+@Test func healthKitPlannerRejectsMissingMeasurementDateDespiteDocumentDate() throws {
     let planner = HealthKitImportPlanner()
     let observation = makeHealthKitObservation(index: 0, date: nil)
-
-    let requests = try planner.makeRequests(
-        for: PendingHealthImport(
-            documentDate: "2026-07-05",
-            observations: [observation],
+    #expect(throws: HealthKitMetricImportError.self) {
+        try planner.makeRequests(for: PendingHealthImport(
+            documentDate: "2026-07-05", observations: [observation],
             sourceDocumentReference: validDocumentReference
-        )
-    )
-
-    #expect(requests.count == 1)
-    let components = Calendar.current.dateComponents([.year, .month, .day], from: requests[0].date)
-    #expect(components.year == 2026)
-    #expect(components.month == 7)
-    #expect(components.day == 5)
+        ))
+    }
 }
 
 @Test func healthKitPlannerRejectsForgedCatalogTypeOrCanonicalUnit() throws {

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct LLMConfiguration: Sendable {
+public struct LLMConfiguration: Sendable, Equatable {
     public let provider: LLMProvider
     public let apiKey: String
     public let proxyAuthToken: String

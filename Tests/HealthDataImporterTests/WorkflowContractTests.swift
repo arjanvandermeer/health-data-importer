@@ -221,6 +221,42 @@ import Testing
     #expect(uiTests.contains("testDiagnosticTerminologyMatchesAcrossWorkflowScreens"))
 }
 
+@Test func documentProcessingStagesShareApprovedLayoutContract() throws {
+    let repositoryRoot = workflowRepositoryRoot()
+    let appSource = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let uiTests = try String(
+        contentsOf: repositoryRoot
+            .appendingPathComponent("iOS/HealthDataImporterIOSUITests/HealthDataImporterIOSUITests.swift"),
+        encoding: .utf8
+    )
+
+    for title in ["Before Analysis", "Import Review"] {
+        #expect(appSource.contains(".navigationTitle(\"\(title)\")"))
+    }
+    #expect(appSource.contains(".navigationTitle(state.failure?.documentRecovery == nil ? \"Analyzing\" : \"Before Analysis\")"))
+    for contextIdentifier in [
+        "before-analysis-document-context",
+        "processing-model-metadata",
+        "review-document-context"
+    ] {
+        #expect(appSource.contains("accessibilityIdentifier: \"\(contextIdentifier)\""))
+    }
+    #expect(appSource.components(separatedBy: "ProcessingDataRows(").count == 4)
+    #expect(appSource.contains("ForEach(ProcessingDataSheet.allCases)"))
+    #expect(appSource.contains(".disabled(!available)"))
+    #expect(appSource.contains("if available"))
+    #expect(appSource.contains("badge: context.completeness.isPartial ? \"Partial\" : \"Ready\""))
+    #expect(appSource.contains("badge: state.failure?.documentRecovery == nil ? \"Analyzing\" : \"Not analyzed\""))
+    #expect(appSource.contains("badge: result.completeness.isPartial ? \"Partial\" : \"Processed\""))
+    #expect(uiTests.contains("testDocumentProcessingStagesUseApprovedTitlesContextsAndStatuses"))
+    #expect(uiTests.contains("testDiagnosticTerminologyMatchesAcrossWorkflowScreens"))
+    #expect(uiTests.contains("rows.map(\\.frame.minY).sorted()"))
+}
+
 @Test func auditedContentActionFramesWrapLabelsBeforeButtonStyling() throws {
     let appSource = try String(
         contentsOf: workflowRepositoryRoot()

@@ -148,6 +148,14 @@ func liveModelProviderParityRegression() async throws {
                         from: imported,
                         configuration: configuration
                     )
+                    if let outputDirectory = ProcessInfo.processInfo.environment["LIVE_MODEL_OUTPUT_DIRECTORY"] {
+                        let directory = URL(fileURLWithPath: outputDirectory, isDirectory: true)
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                        try response.write(
+                            to: directory.appendingPathComponent("\(provider.rawValue)-\(document.id)-\(run).json"),
+                            atomically: true, encoding: .utf8
+                        )
+                    }
                     recordings.append(
                         ProviderParityRecording(
                             provider: provider.rawValue,
@@ -232,6 +240,37 @@ func liveHostedCatalogRegression() async throws {
         }
     }
     #expect(failures.isEmpty, "Hosted catalog blockers:\n\(failures.joined(separator: "\n"))")
+}
+
+@Test(.enabled(if: liveProviderParityEnabled, Comment(rawValue: liveProviderParityDisabledReason)))
+func liveModelMultipleMeasurementDates() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("synthetic-multiple-dates.html")
+    try """
+    <html><body><p>Report date 2026-07-05</p>
+    <p>Measurement date 2026-07-01</p><p>Weight 78 kg</p>
+    <p>Measurement date 2026-07-02</p><p>Weight 78 kg</p>
+    <p>Measurement date unknown</p><p>Weight 79 kg</p></body></html>
+    """.write(to: file, atomically: true, encoding: .utf8)
+    let document = try DocumentReader.importDocument(from: file)
+    let base = EnvLoader.loadLLMConfiguration()
+    let runs = max(1, Int(ProcessInfo.processInfo.environment["LIVE_MODEL_RUNS"] ?? "1") ?? 1)
+    for _ in 1...runs {
+        for provider in try configuredLiveProviders() {
+            let config = configuration(base, for: provider)
+            try requireLiveConfiguration(config)
+            let response = try await LLMClient().extractAppleHealthData(from: document, configuration: config)
+            let parsed = try HealthKitResponseParser.parseProviderResponse(response)
+            let rows = try #require(parsed.root["observations"]?.foundationValue as? [[String: Any]])
+            #expect(rows.count == 3)
+            #expect(rows.compactMap { $0["date"] as? String } == ["2026-07-01", "2026-07-02"])
+            #expect(rows.compactMap { $0["value"] as? String } == ["78", "78", "79"])
+            let ids = rows.compactMap { ($0["sourceEvidence"] as? [String: Any])?["occurrenceID"] as? String }
+            #expect(Set(ids).count == 3)
+        }
+    }
 }
 
 private var liveProviderParityEnabled: Bool {

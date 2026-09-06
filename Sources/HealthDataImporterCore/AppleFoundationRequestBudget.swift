@@ -6,7 +6,7 @@ import FoundationModels
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 struct AppleFoundationPreparedRequest: Sendable {
     let document: ImportedDocument
-    let candidates: [AppleFoundationObservationCandidate]
+    let candidates: [ObservationCandidate]
     let userPrompt: String
     let measuredInputTokens: Int?
 }
@@ -34,7 +34,7 @@ enum AppleFoundationRequestBudgetError: LocalizedError, Equatable {
         case .fixedRequestExceedsContext(let contextSize, let requiredTokens):
             return "The Apple Foundation Models instructions and output schema require \(requiredTokens) tokens, exceeding the \(contextSize)-token context window. Use the bundled Apple Foundation prompt or choose OpenRouter."
         case .documentCannotFit(let contextSize, let requiredTokens):
-            return "The document cannot fit Apple Foundation Models' \(contextSize)-token context window after evidence-aware compression (\(requiredTokens) tokens required). Use a smaller document or choose OpenRouter."
+            return "The document cannot fit Apple Foundation Models' \(contextSize)-token context window (\(requiredTokens) tokens required). Use a smaller document or choose OpenRouter."
         }
     }
 }
@@ -105,34 +105,17 @@ enum AppleFoundationRequestBudget {
             )
         }
 
-        var smallestMeasuredTokenCount = fixedTokens
-        for characterLimit in measuredCharacterLimits(for: document.text.count) {
-            let preparedDocument = AppleFoundationInputBudget.prepare(
-                document,
-                maximumDocumentCharacters: characterLimit
+        let candidates = try ObservationCandidateExtractor.extract(from: document.text)
+        let userPrompt = ExtractionPromptBuilder.userPrompt(for: document, candidates: candidates)
+        let promptTokens = try await promptTokenCount(userPrompt)
+        guard promptTokens <= availablePromptTokens else {
+            throw AppleFoundationRequestBudgetError.documentCannotFit(
+                contextSize: contextSize, requiredTokens: fixedTokens + promptTokens
             )
-            let candidates = try AppleFoundationObservationCandidateExtractor.extract(
-                from: preparedDocument.text
-            )
-            let userPrompt = AppleFoundationPromptBuilder.userPrompt(
-                for: preparedDocument,
-                candidates: candidates
-            )
-            let promptTokens = try await promptTokenCount(userPrompt)
-            smallestMeasuredTokenCount = fixedTokens + promptTokens
-            if promptTokens <= availablePromptTokens {
-                return AppleFoundationPreparedRequest(
-                    document: preparedDocument,
-                    candidates: candidates,
-                    userPrompt: userPrompt,
-                    measuredInputTokens: smallestMeasuredTokenCount
-                )
-            }
         }
-
-        throw AppleFoundationRequestBudgetError.documentCannotFit(
-            contextSize: contextSize,
-            requiredTokens: smallestMeasuredTokenCount
+        return AppleFoundationPreparedRequest(
+            document: document, candidates: candidates, userPrompt: userPrompt,
+            measuredInputTokens: fixedTokens + promptTokens
         )
     }
 
@@ -175,21 +158,5 @@ enum AppleFoundationRequestBudget {
         return Int(ceil(Double(asciiCharacters) / 3.0)) + nonASCIIBytes
     }
 
-    private static func measuredCharacterLimits(for documentCharacterCount: Int) -> [Int] {
-        let candidates = [
-            min(documentCharacterCount, AppleFoundationInputBudget.maximumMeasuredDocumentCharacters),
-            4_800,
-            3_600,
-            2_700,
-            2_000,
-            1_500,
-            AppleFoundationInputBudget.maximumDocumentCharacters,
-            768,
-            512,
-            256
-        ]
-        var seen = Set<Int>()
-        return candidates.filter { $0 > 0 && $0 <= documentCharacterCount && seen.insert($0).inserted }
-    }
 }
 #endif

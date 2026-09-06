@@ -169,6 +169,9 @@ export function determineDecision({
       blockers.acceptanceCriteria.push(`${criterion.id} was not assessed: ${criterion.text}`);
       continue;
     }
+    if (assessment.status === "NOT_APPLICABLE" && criterion.allowsNotApplicable === true) {
+      continue;
+    }
     if (assessment.status !== "SATISFIED") {
       blockers.acceptanceCriteria.push(`${criterion.id} is ${assessment.status.toLowerCase()}: ${criterion.text}`);
       continue;

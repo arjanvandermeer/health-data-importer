@@ -92,9 +92,8 @@ import FoundationModels
         warnings: ["Warning"],
         observationClassifications: []
     )
-    var extraction = metadata.healthExtraction
-    extraction.observations = [
-        AppleFoundationObservation(
+    let observations = [
+        ExtractedObservation(
             appleHealthCategory: "bodyMeasurement",
             name: "Height",
             value: "TOKEN_AAAK",
@@ -108,16 +107,16 @@ import FoundationModels
         )
     ]
 
-    let json = extraction.jsonObject
+    let json = try #require(JSONSerialization.jsonObject(with: Data(metadata.generatedContent.jsonString.utf8)) as? [String: Any])
     let patient = try #require(json["patient"] as? [String: Any])
     let identifiers = try #require(patient["identifiers"] as? [[String: Any]])
-    let observations = try #require(json["observations"] as? [[String: Any]])
+    let observationFields = observations.map(\.jsonObject)
 
-    #expect(extraction.observations.count == 1)
+    #expect(observations.count == 1)
     #expect(identifiers.first?["sourceText"] as? String == "Medical record TOKEN_AAAF")
-    #expect(observations.first?["value"] as? String == "TOKEN_AAAK")
-    #expect(observations.first?["referenceRange"] as? String == "TOKEN_AAAL-TOKEN_AAAM")
-    #expect(observations.first?["endDateOrTime"] as? String == "TOKEN_AAAP")
+    #expect(observationFields.first?["value"] as? String == "TOKEN_AAAK")
+    #expect(observationFields.first?["referenceRange"] as? String == "TOKEN_AAAL-TOKEN_AAAM")
+    #expect(observationFields.first?["endDateOrTime"] as? String == "TOKEN_AAAP")
 }
 
 @Test func appleFoundationPromptBuilderFormatsOnlyUnresolvedCandidates() {
@@ -129,7 +128,7 @@ import FoundationModels
         text: "Weight TOKEN_AAAA kg\nNovel marker TOKEN_AAAB unit"
     )
     let candidates = [
-        AppleFoundationObservationCandidate(
+        ObservationCandidate(
             id: "CANDIDATE_AAAA",
             rawLabel: "Weight",
             value: "TOKEN_AAAA",
@@ -138,7 +137,7 @@ import FoundationModels
             deterministicName: "Weight",
             deterministicCategory: "bodyMeasurement"
         ),
-        AppleFoundationObservationCandidate(
+        ObservationCandidate(
             id: "CANDIDATE_AAAB",
             rawLabel: "Novel marker",
             value: "TOKEN_AAAB",
@@ -149,7 +148,7 @@ import FoundationModels
         )
     ]
 
-    let prompt = AppleFoundationPromptBuilder.userPrompt(
+    let prompt = ExtractionPromptBuilder.userPrompt(
         for: document,
         candidates: candidates
     )
@@ -165,165 +164,6 @@ import FoundationModels
     #expect(!classificationSection.orEmpty.contains("Weight"))
 }
 
-@Test func appleFoundationPostprocessorPinsMetadataAndDropsUntraceableObservations() {
-    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
-        return
-    }
-
-    let document = componentDocument(text: "Height TOKEN_AAAA cm")
-    let observations = [
-        componentObservation(
-            name: "Height",
-            value: "TOKEN_AAAA",
-            unit: "cm",
-            sourceText: "Height TOKEN_AAAA cm"
-        ),
-        componentObservation(
-            name: "Weight",
-            value: "TOKEN_AAAB",
-            unit: "kg",
-            sourceText: "Weight TOKEN_AAAB kg"
-        )
-    ]
-    let extraction = componentExtraction(observations: observations)
-
-    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(
-        extraction,
-        document: document
-    )
-
-    #expect(sanitized.sourceSummary.fileName == "TOKEN_FILENAME")
-    #expect(sanitized.sourceSummary.documentType == "pdf")
-    #expect(sanitized.observations.map(\.name) == ["Height"])
-    #expect(sanitized.warnings == [
-        "Apple Foundation generated 1 observations without source-traceable values; they were removed before validation."
-    ])
-}
-
-@Test func appleFoundationPostprocessorDropsInventedPatientPlaceholdersButKeepsSourceTokens() throws {
-    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
-        return
-    }
-
-    let document = componentDocument(
-        text: """
-        Patient name TOKEN_AAAA Report ID TOKEN_AAAB
-        Date of birth TOKEN_AAAC
-        Age TOKEN_AAAD
-        """
-    )
-    var extraction = componentExtraction(observations: [])
-    extraction.patient = AppleFoundationPatient(
-        name: "TOKEN_AAAA",
-        age: "TOKEN_AGE",
-        dateOfBirth: "TOKEN_AAAC",
-        sex: "---",
-        identifiers: [
-            AppleFoundationPatientIdentifier(
-                type: "TOKEN_IDENTIFIER_TYPE",
-                value: "TOKEN_IDENTIFIER_VALUE",
-                sourceText: "TOKEN_IDENTIFIER_TYPE TOKEN_IDENTIFIER_VALUE"
-            ),
-            AppleFoundationPatientIdentifier(
-                type: "Report ID",
-                value: "TOKEN_AAAB",
-                sourceText: "Patient name TOKEN_AAAA Report ID TOKEN_AAAB"
-            )
-        ],
-        sourceText: "Patient name TOKEN_AAAA Report ID TOKEN_AAAB"
-    )
-
-    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(
-        extraction,
-        document: document
-    )
-
-    #expect(sanitized.patient.name == "TOKEN_AAAA")
-    #expect(sanitized.patient.age == nil)
-    #expect(sanitized.patient.dateOfBirth == "TOKEN_AAAC")
-    #expect(sanitized.patient.sex == nil)
-    #expect(sanitized.patient.identifiers.count == 1)
-    #expect(sanitized.patient.identifiers.first?.type == "Report ID")
-    #expect(sanitized.patient.identifiers.first?.value == "TOKEN_AAAB")
-    #expect(
-        sanitized.warnings.contains(
-            "Apple Foundation generated patient metadata that was not present in source text; those fields were cleared before validation."
-        )
-    )
-}
-
-@Test func appleFoundationPostprocessorScrubsInventedPlaceholdersFromAllMetadataSections() {
-    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
-        return
-    }
-
-    let document = componentDocument(text: "Clinic Example Wellness Clinic\nCondition asthma")
-    var extraction = componentExtraction(observations: [])
-    extraction.sourceSummary.inferredPrimaryDate = "TOKEN_DATE"
-    extraction.sourceSummary.primaryDateBasis = "TOKEN_DATE_BASIS"
-    extraction.clinician.name = "TOKEN_CLINICIAN"
-    extraction.organization.name = "Example Wellness Clinic"
-    extraction.organization.address = "TOKEN_ADDRESS"
-    extraction.conditions = ["asthma", "TOKEN_CONDITION"]
-
-    let sanitized = AppleFoundationExtractionPostprocessor.sanitize(extraction, document: document)
-
-    #expect(sanitized.sourceSummary.inferredPrimaryDate == nil)
-    #expect(sanitized.sourceSummary.primaryDateBasis == "unknown")
-    #expect(sanitized.clinician.name == nil)
-    #expect(sanitized.organization.name == "Example Wellness Clinic")
-    #expect(sanitized.organization.address == nil)
-    #expect(sanitized.conditions == ["asthma"])
-    #expect(
-        sanitized.warnings.contains(
-            "Apple Foundation generated placeholder metadata that was not present in source text; it was removed before validation."
-        )
-    )
-}
-
-@Test func appleFoundationEvidenceResolversRepairObservationAndPatientFields() {
-    guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *) else {
-        return
-    }
-
-    let documentText = """
-    Patient name TOKEN_PATIENT Report ID TOKEN_AAAA
-    Date of birth TOKEN_AAAB
-    Sex female
-    Height TOKEN_AAAC cm
-    """
-    let observation = componentObservation(
-        name: "Height",
-        value: "TOKEN_AAAC",
-        unit: nil,
-        sourceText: nil
-    )
-    let patient = AppleFoundationPatient(
-        name: nil,
-        age: nil,
-        dateOfBirth: nil,
-        sex: nil,
-        identifiers: [],
-        sourceText: nil
-    )
-
-    let repairedObservation = AppleFoundationSourceEvidenceResolver.repair(
-        observation,
-        documentText: documentText
-    )
-    let repairedPatient = AppleFoundationPatientEvidenceResolver.repair(
-        patient,
-        documentText: documentText
-    )
-
-    #expect(repairedObservation.appleHealthCategory == "bodyMeasurement")
-    #expect(repairedObservation.unit == "cm")
-    #expect(repairedObservation.sourceText == "Height TOKEN_AAAC cm")
-    #expect(repairedPatient.name == "TOKEN_PATIENT")
-    #expect(repairedPatient.dateOfBirth == "TOKEN_AAAB")
-    #expect(repairedPatient.sex == "female")
-}
-
 @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
 private func componentDocument(text: String) -> ImportedDocument {
     ImportedDocument(
@@ -334,78 +174,6 @@ private func componentDocument(text: String) -> ImportedDocument {
         originalCharacterCount: text.count,
         visibleCharacterCount: text.count,
         wasTruncated: false
-    )
-}
-
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-private func componentObservation(
-    name: String,
-    value: String,
-    unit: String?,
-    sourceText: String?
-) -> AppleFoundationObservation {
-    AppleFoundationObservation(
-        appleHealthCategory: "other",
-        name: name,
-        value: value,
-        unit: unit,
-        referenceRange: nil,
-        status: nil,
-        date: nil,
-        time: nil,
-        endDateOrTime: nil,
-        sourceText: sourceText
-    )
-}
-
-@available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
-private func componentExtraction(
-    observations: [AppleFoundationObservation]
-) -> AppleFoundationHealthExtraction {
-    AppleFoundationHealthExtraction(
-        sourceSummary: AppleFoundationSourceSummary(
-            fileName: "wrong.pdf",
-            documentType: "wrong",
-            inferredPrimaryDate: nil,
-            primaryDateBasis: "unknown",
-            dateRangeFound: nil,
-            truncated: true
-        ),
-        patient: AppleFoundationPatient(
-            name: nil,
-            age: nil,
-            dateOfBirth: nil,
-            sex: nil,
-            identifiers: [],
-            sourceText: nil
-        ),
-        clinician: AppleFoundationClinician(
-            name: nil,
-            role: nil,
-            specialty: nil,
-            identifier: nil,
-            sourceText: nil
-        ),
-        organization: AppleFoundationOrganization(
-            name: nil,
-            address: nil,
-            phone: nil,
-            sourceText: nil
-        ),
-        encounter: AppleFoundationEncounter(
-            date: nil,
-            type: nil,
-            reason: nil,
-            sourceText: nil
-        ),
-        observations: observations,
-        medications: [],
-        conditions: [],
-        allergies: [],
-        immunizations: [],
-        procedures: [],
-        appointments: [],
-        warnings: []
     )
 }
 

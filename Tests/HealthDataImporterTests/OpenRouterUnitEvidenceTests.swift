@@ -2,12 +2,18 @@ import Foundation
 import Testing
 @testable import HealthDataImporterCore
 
-@Test func openRouterExtendsShortQuoteIntoExactAdjacentTokenizedUnit() throws {
+// The shared pipeline preserves model quotes; source candidates now own complete unit evidence.
+@Test func openRouterPreservesShortQuoteAndExtractsAdjacentTokenizedUnitLocally() throws {
     let quote = "eGFR TOKEN_AAAA"
     let result = try unitEvidenceObservation(source: "\(quote) TOKEN_AAAB > TOKEN_AAAC", quote: quote)
-    #expect(result["sourceText"] as? String == "\(quote) TOKEN_AAAB")
+    #expect(result["sourceText"] as? String == quote)
     #expect(result["value"] as? String == "TOKEN_AAAA")
     #expect(result["unit"] as? String == "TOKEN_AAAB")
+    let candidates = try ObservationCandidateExtractor.extract(from: "\(quote) TOKEN_AAAB")
+    let candidate = try #require(candidates.first)
+    #expect(candidate.value == "TOKEN_AAAA")
+    #expect(candidate.unit == "TOKEN_AAAB")
+    #expect(candidate.sourceText == "\(quote) TOKEN_AAAB")
 }
 
 @Test func openRouterUnitEvidencePreservesExactWhitespaceAndLiteralUnit() throws {
@@ -15,7 +21,13 @@ import Testing
         source: "eGFR TOKEN_AAAA\tmL/min/1.73m2 > TOKEN_AAAC",
         quote: "eGFR TOKEN_AAAA", unit: "mL/min/1.73m2"
     )
-    #expect(result["sourceText"] as? String == "eGFR TOKEN_AAAA\tmL/min/1.73m2")
+    #expect(result["sourceText"] as? String == "eGFR TOKEN_AAAA")
+    let source = "eGFR 95\tmL/min/1.73m2"
+    let evidence = try #require(SourceEvidenceVerifier(catalog: HealthKitMetricCatalog.load()).verify([
+        "name": "eGFR", "value": "95", "unit": "mL/min/1.73m2", "sourceText": source
+    ], in: source))
+    #expect(evidence.originalUnit == "mL/min/1.73m2")
+    #expect((source as NSString).substring(with: NSRange(location: evidence.sourceOffset, length: evidence.sourceLength)) == source)
 }
 
 @Test(arguments: [
@@ -52,7 +64,7 @@ private func unitEvidenceObservation(
         url: URL(fileURLWithPath: "/tmp/synthetic.txt"), fileName: "TOKEN_FILENAME", documentType: "text",
         text: source, originalCharacterCount: source.count, visibleCharacterCount: source.count, wasTruncated: false
     )
-    let response = try OpenRouterExtractionPostprocessor.sanitize(String(decoding: data, as: UTF8.self), document: document)
+    let response = try ExtractionResponsePostprocessor.sanitize(String(decoding: data, as: UTF8.self), document: document)
     let root = try #require(JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any])
     let observations = try #require(root["observations"] as? [[String: Any]])
     return try #require(observations.first)
