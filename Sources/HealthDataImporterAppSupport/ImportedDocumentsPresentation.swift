@@ -46,7 +46,7 @@ public enum ImportedDocumentsPresentation {
               let date = parseDocumentDate(value, timeZone: timeZone) else {
             return "Not available"
         }
-        return displayDate(date, locale: locale, timeZone: timeZone, includesTime: false)
+        return displayDate(date, locale: locale, timeZone: timeZone)
     }
 
     public static func displayImportedDate(
@@ -54,7 +54,7 @@ public enum ImportedDocumentsPresentation {
         locale: Locale = .current,
         timeZone: TimeZone = .current
     ) -> String {
-        displayDate(file.uploadedAt, locale: locale, timeZone: timeZone, includesTime: true)
+        displayDate(file.uploadedAt, locale: locale, timeZone: timeZone)
     }
 
     private static func parseDocumentDate(_ value: String, timeZone: TimeZone) -> Date? {
@@ -75,14 +75,13 @@ public enum ImportedDocumentsPresentation {
     private static func displayDate(
         _ date: Date,
         locale: Locale,
-        timeZone: TimeZone,
-        includesTime: Bool
+        timeZone: TimeZone
     ) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
         formatter.timeZone = timeZone
         formatter.dateStyle = .medium
-        formatter.timeStyle = includesTime ? .short : .none
+        formatter.timeStyle = .none
         return formatter.string(from: date)
     }
 }
