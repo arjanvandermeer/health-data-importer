@@ -14,6 +14,11 @@ const MAX_SCREENSHOT_BYTES = 10_000_000;
 const MAX_CRASH_LOG_CHARACTERS = 45_000;
 const EXACT_MARKER_PREFIX = "TestFlight feedback ID:";
 
+// Also handles Markdown-escaped addresses from previously imported metadata.
+export function redactEmailAddresses(text) {
+  return String(text).replace(/(?<![A-Z0-9.!#$%&'*+/=?^_`{|}~\\-])[A-Z0-9.!#$%&'*+/=?^_`{|}~\\-]+@[A-Z0-9](?:[A-Z0-9\\-]*[A-Z0-9])?(?:\\?\.[A-Z0-9](?:[A-Z0-9\\-]*[A-Z0-9])?)+/gi, "[email removed]");
+}
+
 export function createAppStoreToken({ issuerID, keyID, privateKey, now = Date.now() }) {
   requireText(issuerID, "APP_STORE_CONNECT_ISSUER_ID");
   requireText(keyID, "APP_STORE_CONNECT_KEY_ID");
@@ -56,11 +61,11 @@ export function feedbackMarker(kind, id) {
 
 export function feedbackTitle(feedback) {
   const prefix = feedback.kind === "crash" ? "TestFlight crash" : "TestFlight feedback";
-  const firstLine = String(feedback.attributes.comment || "")
+  const firstLine = redactEmailAddresses(feedback.attributes.comment || "")
     .split(/\r?\n/, 1)[0]
     .replace(/\s+/g, " ")
     .trim();
-  return firstLine ? `[${prefix}] ${firstLine.slice(0, 120)}` : `[${prefix}] ${feedback.attributes.deviceModel || "Tester report"}`;
+  return firstLine ? `[${prefix}] ${firstLine.slice(0, 120)}` : `[${prefix}] ${redactEmailAddresses(feedback.attributes.deviceModel || "Tester report")}`;
 }
 
 export function feedbackBody(feedback, crashLog = "") {
@@ -68,7 +73,6 @@ export function feedbackBody(feedback, crashLog = "") {
   const rows = [
     ["TestFlight reference", `${feedback.kind}:${feedback.id}`],
     ["Submitted", attributes.createdDate],
-    ["Tester email", attributes.email],
     ["Bundle ID", attributes.buildBundleId],
     ["Platform", attributes.appPlatform || attributes.devicePlatform],
     ["Device", attributes.deviceModel],
@@ -79,8 +83,9 @@ export function feedbackBody(feedback, crashLog = "") {
     ["Connection", attributes.connectionType],
     ["Battery", Number.isFinite(attributes.batteryPercentage) ? `${attributes.batteryPercentage}%` : ""],
   ].filter(([, value]) => value !== undefined && value !== null && String(value).length > 0);
-  const metadata = rows.map(([name, value]) => `- **${name}:** ${escapeMarkdown(String(value))}`).join("\n");
-  const comment = String(attributes.comment || "No written tester comment.").trim();
+  const metadata = rows.map(([name, value]) => `- **${name}:** ${escapeMarkdown(redactEmailAddresses(value))}`).join("\n");
+  const comment = redactEmailAddresses(attributes.comment || "No written tester comment.").trim();
+  crashLog = redactEmailAddresses(crashLog);
   const crashSection = crashLog
     ? `\n\n## Crash log\n\n\`\`\`text\n${crashLog.slice(0, MAX_CRASH_LOG_CHARACTERS)}\n\`\`\`${crashLog.length > MAX_CRASH_LOG_CHARACTERS ? "\n\nCrash log truncated to fit GitHub's issue body limit." : ""}`
     : "";
@@ -229,11 +234,11 @@ async function findSemanticDuplicate(feedback, candidates, config, fetchImpl) {
   const prompt = {
     feedback: {
       type: feedback.kind,
-      comment: String(feedback.attributes.comment || "").slice(0, 4_000),
-      device: feedback.attributes.deviceModel || null,
-      os: feedback.attributes.osVersion || null,
+      comment: redactEmailAddresses(feedback.attributes.comment || "").slice(0, 4_000),
+      device: feedback.attributes.deviceModel ? redactEmailAddresses(feedback.attributes.deviceModel) : null,
+      os: feedback.attributes.osVersion ? redactEmailAddresses(feedback.attributes.osVersion) : null,
     },
-    open_issues: keyedCandidates.map(({ duplicateKey, title }) => ({ key: duplicateKey, title })),
+    open_issues: keyedCandidates.map(({ duplicateKey, title }) => ({ key: duplicateKey, title: redactEmailAddresses(title) })),
   };
   const response = await fetchImpl(config.openRouterEndpoint, {
     method: "POST",

@@ -10,6 +10,7 @@ import {
   parseDispatchPayload,
   parseDuplicateDecision,
   runImporter,
+  redactEmailAddresses,
 } from "./import-testflight-feedback.mjs";
 
 test("App Store Connect token uses a short-lived ES256 JWT", () => {
@@ -50,8 +51,28 @@ test("GitHub issue content preserves TestFlight traceability and metadata", () =
   assert.match(body, /TestFlight feedback ID: screenshot:feedback-123/);
   assert.match(body, /Save button is unresponsive/);
   assert.match(body, /iPhone 17/);
-  assert.match(body, /tester@example\\\.com/);
+  assert.doesNotMatch(body, /Tester email|tester@/);
   assert.match(body, /source submission remains in TestFlight/);
+});
+
+test("email redaction handles plain and Markdown-escaped addresses without changing diagnostic text", () => {
+  for (const address of ["Tester+ios@example.com", "first.last@sub.example.co.uk", "tester@example\\.com", "first\\.last@sub\\.example\\.com"]) {
+    assert.equal(redactEmailAddresses(`Contact ${address}; error 401.`), "Contact [email removed]; error 401.");
+  }
+  assert.equal(redactEmailAddresses("@MainActor error 401; build 52"), "@MainActor error 401; build 52");
+});
+
+test("published titles, comments, metadata and crash logs omit email addresses before truncation", () => {
+  const feedback = sampleFeedback();
+  feedback.attributes.comment = `Failure for ${"a".repeat(130)}@example.com`;
+  feedback.attributes.deviceModel = "device@example.com";
+  const title = feedbackTitle(feedback);
+  const body = feedbackBody(feedback, "Crash for crash@example.com: error 401");
+  assert.equal(title, "[TestFlight feedback] Failure for [email removed]");
+  assert.doesNotMatch(body, /@|Tester email/);
+  assert.match(body, /error 401/);
+  assert.match(body, /TestFlight feedback ID: screenshot:feedback-123/);
+  assert.equal(feedback.attributes.email, "tester@example.com");
 });
 
 test("long crash logs are bounded and explicitly marked as truncated", () => {
@@ -196,7 +217,7 @@ test("duplicate classifier uses alphabetic handles and appends to its resolved i
     runGH(arguments_) {
       if (arguments_[1] === "list") {
         issueListCalls += 1;
-        return issueListCalls === 1 ? "[]" : '[{"number":42,"title":"Save is broken","url":"https://github.test/42"}]';
+        return issueListCalls === 1 ? "[]" : '[{"number":42,"title":"Save is broken for candidate@example.com","url":"https://github.test/42"}]';
       }
       commentArguments = arguments_;
       return "https://github.test/42#issuecomment-1";
@@ -204,7 +225,11 @@ test("duplicate classifier uses alphabetic handles and appends to its resolved i
     fetch: async (url, options = {}) => {
       const value = String(url);
       if (value.includes("betaFeedbackScreenshotSubmissions/feedback-123")) {
-        return jsonResponse({ data: { ...sampleFeedback(), type: "betaFeedbackScreenshotSubmissions" } });
+        const feedback = sampleFeedback();
+        feedback.attributes.comment = "Save is broken for feedback@example.com";
+        feedback.attributes.deviceModel = "device@example.com";
+        feedback.attributes.osVersion = "os@example.com";
+        return jsonResponse({ data: { ...feedback, type: "betaFeedbackScreenshotSubmissions" } });
       }
       if (value === "https://images.apple.test/feedback.png") {
         return new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "Content-Type": "image/png" } });
@@ -219,6 +244,8 @@ test("duplicate classifier uses alphabetic handles and appends to its resolved i
   const classifierPrompt = classifierBody.messages[1].content;
   assert.match(classifierPrompt, /ISSUE_A/);
   assert.doesNotMatch(classifierPrompt, /"number":42/);
+  assert.doesNotMatch(classifierPrompt, /@/);
+  assert.match(classifierPrompt, /\[email removed\]/);
   assert.deepEqual(commentArguments.slice(0, 3), ["issue", "comment", "42"]);
   assert.ok(commentArguments.includes("--attach"));
 });

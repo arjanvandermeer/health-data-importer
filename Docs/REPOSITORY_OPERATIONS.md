@@ -197,6 +197,12 @@ reports retries or failures.
 
 ## TestFlight feedback lifecycle
 
+Tester email metadata is not copied to GitHub. Email addresses in textual
+feedback, titles, metadata and crash logs are redacted before publication;
+duplicate-classification requests use redacted feedback and candidate titles.
+This text-only safeguard does not redact screenshot pixels or erase GitHub edit
+history, notifications, exports or previously downloaded copies.
+
 `.github/workflows/testflight-feedback.yml` runs in three ways:
 
 1. immediately after the verified Worker sends `repository_dispatch`;
