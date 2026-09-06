@@ -343,7 +343,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "private-provider-detail")).firstMatch.exists)
             let metadata = app.descendants(matching: .any)["processing-model-metadata"]
             XCTAssertTrue(metadata.label.contains("Long health document filename"))
-            XCTAssertTrue(metadata.label.contains("Gemini"))
+            XCTAssertTrue((metadata.value as? String)?.contains("Gemini") == true)
             let disclosure = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Technical details")).firstMatch
             if showDebug {
                 XCTAssertTrue(reveal(disclosure, in: app))
