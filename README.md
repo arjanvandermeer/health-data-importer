@@ -261,6 +261,14 @@ instead of falling back to the report date.
 
 Import Review uses a compact navigation title so the document and results begin
 directly below the back navigation, without a reserved large-title gap.
+Review rows and Summary cards display the measurement name, measurement date,
+then value. Date-only evidence is localized without adding a time or shifting
+the calendar day. Offset-qualified ISO timestamps are displayed in the user's
+locale and time zone. Ambiguous, incomplete, invalid, or missing dates show
+`Measurement date unavailable`; no import date is substituted. Original date
+strings and source identities are preserved. This presentation does not recover
+times absent from validated archive data; end-to-end source-time propagation and
+general Ready-metric selection remain tracked by #193.
 Changing the Ready, Rejected, or Unsupported filter returns to the document
 header. The navigation bar remains opaque while scrolling, including when debug
 details keep an empty category scrollable.

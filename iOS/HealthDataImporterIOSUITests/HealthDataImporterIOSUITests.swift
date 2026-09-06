@@ -132,6 +132,24 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testMeasurementDatesAppearInSummaryAtLargeTextSize() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+        app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = "accessibility5"
+        app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = "dark"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        defer { app.terminate() }
+        let metric = app.descendants(matching: .any)["summary-measurement-0"]
+        XCTAssertTrue(reveal(metric, in: app))
+        XCTAssertTrue(metric.label.contains("16 Jun 2025"))
+        XCTAssertFalse(metric.label.contains("Measured:"))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "summary-measurement-date-large-text"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testSummaryDestructiveActionsStateTheirScope() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
@@ -770,6 +788,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     func testReviewOutcomeFiltersKeepCountsAndReadyDecisionScope() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewDebugOff"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
         app.launch()
 
         let root = app.descendants(matching: .any)["import-review-screen"]
@@ -783,13 +802,14 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(unsupported.exists)
         XCTAssertTrue(ready.isSelected)
         XCTAssertTrue(app.descendants(matching: .any)["review-observation-0"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["review-observation-0"].label.contains("Measured: 2025-06-16"))
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-0"].label.contains("16 Jun 2025"))
+        XCTAssertFalse(app.descendants(matching: .any)["review-observation-0"].label.contains("Measured:"))
         XCTAssertFalse(app.descendants(matching: .any)["review-observation-1"].exists)
 
         rejected.tap()
         XCTAssertTrue(rejected.isSelected)
         XCTAssertTrue(app.descendants(matching: .any)["review-observation-1"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.descendants(matching: .any)["review-observation-1"].label.contains("Measured: 2025-06-15"))
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-1"].label.contains("15 Jun 2025"))
         XCTAssertFalse(app.descendants(matching: .any)["review-observation-0"].exists)
         XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Accept 1 Ready Metric")
         XCTAssertTrue(app.buttons["accept-ready-metrics"].isEnabled)

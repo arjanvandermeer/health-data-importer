@@ -1328,12 +1328,17 @@ private struct ImportObservationRow: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(metricDescription)
+                Text(observation.name)
                     .font(observation.decision == .accepted ? .subheadline : .subheadline.weight(.semibold))
                 Text(observation.measurementDateDescription)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let value = observation.displayValue {
+                    Text(value)
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let reason {
                     Text(reason)
                         .font(.caption)
@@ -1348,14 +1353,8 @@ private struct ImportObservationRow: View {
         .accessibilityIdentifier("review-observation-\(observation.index)")
     }
 
-    private var metricDescription: String {
-        [observation.name, observation.displayValue]
-            .compactMap { $0 }
-            .joined(separator: " · ")
-    }
-
     private var accessibilityDescription: String {
-        [outcomeTitle, observation.name, observation.displayValue, observation.measurementDateDescription, reason]
+        [outcomeTitle, observation.name, observation.measurementDateDescription, observation.displayValue, reason]
             .compactMap { $0 }
             .joined(separator: ", ")
     }
@@ -1884,6 +1883,7 @@ private struct DocumentRow: View {
 }
 
 struct SummaryScreen: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var file: StoredImportedFile
     @State private var previewURL: URL?
     @State private var errorMessage: String?
@@ -1920,7 +1920,9 @@ struct SummaryScreen: View {
 
                 if let presentation, !presentation.observationsForHealthSummary.isEmpty {
                     LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())],
+                        columns: dynamicTypeSize.isAccessibilitySize
+                            ? [GridItem(.flexible())]
+                            : [GridItem(.flexible(), spacing: 12), GridItem(.flexible())],
                         spacing: 12
                     ) {
                         ForEach(presentation.observationsForHealthSummary) { observation in
@@ -2119,7 +2121,11 @@ private struct HealthMetricCard: View {
             Text(observation.name)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(observation.measurementDateDescription)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Text(observation.value ?? observation.canonicalValue ?? "—")
                 .font(.title.bold())
                 .minimumScaleFactor(0.65)
@@ -2127,13 +2133,14 @@ private struct HealthMetricCard: View {
             Text(unitAndStatus)
                 .font(.caption)
                 .foregroundStyle(.green)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
         .padding(16)
         .background(.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityValue(observation.displayValue ?? "Validated")
+        .accessibilityIdentifier("summary-measurement-\(observation.index)")
     }
 
     private var unitAndStatus: String {
