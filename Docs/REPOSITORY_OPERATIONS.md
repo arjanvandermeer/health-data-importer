@@ -128,7 +128,7 @@ Add the following repository Actions secrets:
 | `APP_STORE_CONNECT_ISSUER_ID` | App Store Connect API issuer ID |
 | `APP_STORE_CONNECT_KEY_ID` | App Store Connect API key ID |
 | `APP_STORE_CONNECT_PRIVATE_KEY` | Complete `.p8` private-key contents |
-| `GITHUB_TESTFLIGHT_ATTACHMENT_TOKEN` | GitHub OAuth or classic token used by CLI 2.99+ to create issues/comments and upload native media |
+| `TESTFLIGHT_ATTACHMENT_TOKEN` | GitHub OAuth or classic token used by CLI 2.99+ to create issues/comments and upload native media |
 | `OPENROUTER_GITHUBPR_APIKEY` | Filtered key shared by the live-model canary and TestFlight duplicate classifier |
 | `OPENROUTER_GITHUBPR_APIKEY_NOFILTERING` | Dedicated trusted PR-review key |
 
@@ -140,7 +140,7 @@ and rotate the key if it is exposed.
 GitHub's initial native-attachment release documents OAuth and classic personal
 access tokens, not the workflow's installation `GITHUB_TOKEN`. Until GitHub
 documents installation-token support, use a dedicated OAuth/classic token for
-`GITHUB_TESTFLIGHT_ATTACHMENT_TOKEN`. It needs write access to this private
+`TESTFLIGHT_ATTACHMENT_TOKEN`. It needs write access to this private
 repository. Keep its account access as narrow as GitHub permits, set an expiry,
 and do not reuse the Worker dispatch token. The workflow installs GitHub CLI
 2.99.0 from GitHub's release archive and verifies the archive against its pinned
