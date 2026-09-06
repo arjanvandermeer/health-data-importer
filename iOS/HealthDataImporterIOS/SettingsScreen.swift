@@ -1,4 +1,5 @@
 import HealthDataImporterAppSupport
+import HealthDataImporterCore
 import SwiftUI
 
 struct SettingsScreen: View {
@@ -37,6 +38,9 @@ struct SettingsScreen: View {
 
             Section {
                 Picker("Hosted model", selection: $settings.hostedModel) {
+                    if settings.hostedModel.modelID == nil {
+                        Text("Unavailable model").tag(settings.hostedModel)
+                    }
                     ForEach(HostedImportModel.allCases, id: \.self) { model in
                         Text(model.displayName).tag(model)
                     }

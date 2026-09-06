@@ -83,6 +83,44 @@ import Testing
     #expect(report.providers.first?.added == ["Height | 178 cm"])
 }
 
+@Test func providerParityAllowsUnknownUnitsButStillBlocksMissingRequiredAndInventedEvidence() throws {
+    let suite = try ProviderParitySuite.load()
+    let document = try #require(suite.documents.first { $0.id == "normal-report" })
+    let imported = try DocumentReader.importDocument(from: document.sourceURL)
+    let recording = try #require(document.recordings.first { $0.provider == "openrouter" })
+    let data = Data(recording.rawResponse.utf8)
+    let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let original = try #require(root["observations"] as? [[String: Any]])
+    let quote = "Sleep 7 hours average; occasional late bedtime"
+    #expect(imported.text.contains(quote))
+    for variant in ["unknown", "missingRequired", "inventedValue", "inventedUnit"] {
+        var modified = root
+        var observations = original
+        var extra: [String: Any] = [
+            "name": "Sleep", "value": "7 hours average", "unit": NSNull(),
+            "sourceText": quote, "appleHealthCategory": "other", "date": "2026-07-05"
+        ]
+        switch variant {
+        case "missingRequired": observations[0]["unit"] = NSNull()
+        case "inventedValue": extra["value"] = "99 hours"
+        case "inventedUnit": extra["unit"] = "kg"
+        default: break
+        }
+        observations.append(extra)
+        modified["observations"] = observations
+        let report = try ProviderParityHarness.evaluate(
+            document: document, documentText: imported.text,
+            recordings: [.init(provider: recording.provider, model: recording.model,
+                rawResponse: String(decoding: try JSONSerialization.data(withJSONObject: modified), as: UTF8.self))]
+        )
+        if variant == "unknown" {
+            #expect(report.blockingFindings.isEmpty)
+        } else {
+            #expect(!report.blockingFindings.isEmpty, "Must reject \(variant)")
+        }
+    }
+}
+
 @Test(.enabled(if: liveProviderParityEnabled, Comment(rawValue: liveProviderParityDisabledReason)))
 func liveModelProviderParityRegression() async throws {
     let suite = try ProviderParitySuite.load()
@@ -149,6 +187,59 @@ func liveModelProviderParityRegression() async throws {
         providerFailures.isEmpty,
         "Live provider failures:\n\(providerFailures.joined(separator: "\n"))"
     )
+}
+
+@Test(.enabled(
+    if: ProcessInfo.processInfo.environment["LIVE_HOSTED_CATALOG_TESTS"] == "1",
+    "Paid hosted catalog regression is opt-in: LIVE_HOSTED_CATALOG_TESTS=1."
+))
+func liveHostedCatalogRegression() async throws {
+    let suite = try ProviderParitySuite.load()
+    let base = EnvLoader.loadLLMConfiguration()
+    var failures: [String] = []
+    for model in HostedImportModel.allCases {
+        let modelID = try #require(model.modelID)
+        let configuration = LLMConfiguration(
+            apiKey: base.apiKey, proxyAuthToken: base.proxyAuthToken, model: modelID,
+            apiKeySource: base.apiKeySource, endpoint: base.endpoint,
+            promptOverridePath: base.promptOverridePath
+        )
+        try requireLiveConfiguration(configuration)
+        for document in suite.documents {
+            let started = ContinuousClock.now
+            do {
+                let imported = try DocumentReader.importDocument(from: document.sourceURL)
+                _ = try PromptInjectionValidator.validate(document: imported)
+                let result = try await LLMClient().extractValidatedAppleHealthDataResult(from: imported, configuration: configuration)
+                let response = result.content
+                if ProcessInfo.processInfo.environment["LIVE_HOSTED_CATALOG_DIAGNOSTICS"] == "1" {
+                    print("SYNTHETIC INPUT \(modelID)/\(document.id)\n\(result.processingData.modelInput)")
+                    print("SYNTHETIC RESPONSE \(modelID)/\(document.id)\n\(response)")
+                }
+                let report = try ProviderParityHarness.evaluate(
+                    document: document, documentText: imported.text,
+                    recordings: [ProviderParityRecording(provider: modelID, model: modelID, rawResponse: response)]
+                )
+                print("HOSTED CATALOG \(modelID), \(document.id), latency=\(started.duration(to: .now)), cost=unavailable")
+                print(report.description)
+                failures.append(contentsOf: report.blockingFindings.map { "\(modelID)/\(document.id): \($0)" })
+            } catch {
+                // Avoid logging upstream payloads, credentials, or document text on transport errors.
+                let reason: String
+                if case LLMClientError.requestFailed(let status, _) = error {
+                    reason = "HTTP \(status)"
+                } else if case LLMClientError.outputTruncated = error {
+                    reason = "output truncated"
+                } else if case LLMClientError.emptyCompletion = error {
+                    reason = "empty completion"
+                } else {
+                    reason = String(describing: type(of: error))
+                }
+                failures.append("\(modelID)/\(document.id): extraction failed (\(reason)), latency=\(started.duration(to: .now))")
+            }
+        }
+    }
+    #expect(failures.isEmpty, "Hosted catalog blockers:\n\(failures.joined(separator: "\n"))")
 }
 
 @Test(.enabled(if: liveProviderParityEnabled, Comment(rawValue: liveProviderParityDisabledReason)))

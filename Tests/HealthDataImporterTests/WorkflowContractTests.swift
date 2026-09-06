@@ -422,11 +422,13 @@ import Testing
         encoding: .utf8
     )
 
-    #expect(appSource.contains("provider: .appleFoundation"))
-    #expect(appSource.contains("model: \"apple-foundation\""))
-    #expect(appSource.contains("apiKeySource: \"on-device\""))
-    #expect(appSource.contains("guard settings.modelSelection == .hosted else"))
-    #expect(appSource.contains("provider: .openRouter"))
+    #expect(appSource.contains("settings.configuration(environment:"))
+    #expect(settings.contains("provider: .appleFoundation"))
+    #expect(settings.contains("model: \"apple-foundation\""))
+    #expect(settings.contains("apiKeySource: \"on-device\""))
+    #expect(settings.contains("guard modelSelection == .hosted else"))
+    #expect(settings.contains("provider: .openRouter"))
+    #expect(settings.contains("requiresProxy: true"))
     #expect(appSource.contains("EnvLoader.loadLLMConfiguration"))
     #expect(settings.contains("modelSelection: ImportModelSelection = .appleFoundation"))
     #expect(!appSource.contains("cloudflare-worker"))

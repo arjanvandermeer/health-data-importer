@@ -16,6 +16,19 @@ struct OpenRouterRequestBuilder: Sendable {
         configuration: LLMConfiguration,
         prompt: ResolvedPrompt
     ) throws -> URLRequest {
+        guard !configuration.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw HostedModelConfigurationError.unavailable
+        }
+        if configuration.requiresProxy {
+            guard configuration.endpoint.scheme == "https",
+                  configuration.endpoint.host != nil,
+                  !usesDirectOpenRouter(configuration),
+                  configuration.endpoint.user == nil,
+                  configuration.endpoint.password == nil,
+                  !configuration.proxyAuthToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { throw HostedModelConfigurationError.proxyRequired }
+        }
+        let selectedModel = HostedImportModel.find(modelID: configuration.model)
         var request = URLRequest(url: configuration.endpoint)
         request.httpMethod = "POST"
         if let authToken = authorizationToken(for: configuration) {
@@ -31,9 +44,9 @@ struct OpenRouterRequestBuilder: Sendable {
                 .init(role: "system", content: prompt.content),
                 .init(role: "user", content: Prompt.userMessage(for: document))
             ],
-            temperature: 0,
-            topP: 1,
-            seed: 42,
+            temperature: selectedModel?.supportsSampling == false ? nil : 0,
+            topP: selectedModel?.supportsSampling == false ? nil : 1,
+            seed: selectedModel?.supportsSeed == false ? nil : 42,
             maxTokens: 12_000,
             responseFormat: .strictHealthExtraction,
             provider: .init(requireParameters: true)

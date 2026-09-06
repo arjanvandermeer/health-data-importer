@@ -1,9 +1,9 @@
 struct ChatCompletionRequest: Encodable {
     let model: String
     let messages: [Message]
-    let temperature: Double
-    let topP: Double
-    let seed: Int
+    let temperature: Double?
+    let topP: Double?
+    let seed: Int?
     let maxTokens: Int
     let responseFormat: ResponseFormat
     let provider: ProviderPreferences
@@ -105,33 +105,41 @@ enum OpenRouterHealthExtractionSchema {
                 "name": string,
                 "appleHealthCategory": string
             ])),
-            "medications": openArray,
-            "conditions": openArray,
-            "allergies": openArray,
-            "immunizations": openArray,
-            "procedures": openArray,
-            "appointments": openArray,
+            "medications": array(items: string),
+            "conditions": array(items: string),
+            "allergies": array(items: string),
+            "immunizations": array(items: string),
+            "procedures": array(items: string),
+            "appointments": array(items: string),
             "warnings": array(items: string)
-        ]
+        ],
+        includeDefinitions: true
     )
 
     private static let string: JSONValue = .object(["type": .string("string")])
     private static let boolean: JSONValue = .object(["type": .string("boolean")])
     private static let nullableString: JSONValue = .object([
-        "type": .array([.string("string"), .string("null")])
+        "$ref": .string("#/$defs/nullableString")
     ])
     private static let nullableBoolean: JSONValue = .object([
-        "type": .array([.string("boolean"), .string("null")])
+        "$ref": .string("#/$defs/nullableBoolean")
     ])
-    private static let openArray: JSONValue = array(items: .object([:]))
 
-    private static func object(properties: [String: JSONValue]) -> JSONValue {
-        .object([
+    private static func object(properties: [String: JSONValue], includeDefinitions: Bool = false) -> JSONValue {
+        var schema: [String: JSONValue] = [
             "type": .string("object"),
             "properties": .object(properties),
             "required": .array(properties.keys.sorted().map(JSONValue.string)),
             "additionalProperties": .bool(false)
-        ])
+        ]
+        if includeDefinitions {
+            // Shared unions avoid Claude's schema-compilation limit without changing response types.
+            schema["$defs"] = .object([
+                "nullableString": .object(["type": .array([.string("string"), .string("null")])]),
+                "nullableBoolean": .object(["type": .array([.string("boolean"), .string("null")])])
+            ])
+        }
+        return .object(schema)
     }
 
     private static func array(items: JSONValue) -> JSONValue {
