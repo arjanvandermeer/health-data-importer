@@ -1,24 +1,40 @@
 import HealthDataImporterAppSupport
 import HealthDataImporterCore
 import SwiftUI
+import UIKit
 
 struct SettingsScreen: View {
     @Bindable var settings: ImportSettingsStore
     @Bindable var faceIDLockController: FaceIDLockController
     @State private var confirmation: Confirmation?
     @State private var installFeedback: InstallFeedback?
+    @State private var exportFeedback: ExportFeedback?
+    @State private var exportedArtifact: AppleHealthBackupArtifact?
+    @State private var isExportingHealthData = false
+    @State private var isPresentingExport = false
+    @State private var exportTask: Task<Void, Never>?
     private let installSamples: () throws -> SampleFileInstallResult
+    private let exportHealthData: @MainActor () async throws -> AppleHealthBackupArtifact
+    private let removeExport: @MainActor (URL) -> Void
 
     init(
         settings: ImportSettingsStore,
         faceIDLockController: FaceIDLockController,
         installSamples: @escaping () throws -> SampleFileInstallResult = {
             try SampleFileInstaller.live().install()
+        },
+        exportHealthData: @escaping @MainActor () async throws -> AppleHealthBackupArtifact = {
+            try await AppleHealthCSVBackupExporter().export()
+        },
+        removeExport: @escaping @MainActor (URL) -> Void = { url in
+            AppleHealthCSVBackupExporter().removeTemporaryExport(at: url)
         }
     ) {
         self.settings = settings
         self.faceIDLockController = faceIDLockController
         self.installSamples = installSamples
+        self.exportHealthData = exportHealthData
+        self.removeExport = removeExport
     }
 
     var body: some View {
@@ -125,21 +141,40 @@ struct SettingsScreen: View {
                     .accessibilityIdentifier("face-id-availability")
             }
 
-            Section("DEVELOPER OPTIONS") {
-                Toggle(isOn: $settings.showProcessingDebugButtons) {
+            Section {
+                Toggle(isOn: $settings.enableDeveloperTools) {
                     settingLabel(
-                        "Show processing/debug buttons",
-                        subtitle: "Shows sensitive raw-data controls during processing"
+                        "Enable developer tools",
+                        subtitle: "Shows advanced testing and backup actions"
                     )
                 }
-                .accessibilityIdentifier("show-processing-debug-buttons")
+                .accessibilityIdentifier("enable-developer-tools")
 
-                if settings.showProcessingDebugButtons {
+                if settings.enableDeveloperTools {
+                    Toggle(isOn: $settings.showProcessingDebugButtons) {
+                        settingLabel(
+                            "Show processing/debug buttons",
+                            subtitle: "Adds diagnostic actions during import"
+                        )
+                    }
+                    .accessibilityIdentifier("show-processing-debug-buttons")
+
                     installSampleFilesButton
                     if let installFeedback {
                         feedbackView(installFeedback)
                     }
+
+                    exportAppleHealthButton
+                    if let exportFeedback {
+                        exportFeedbackView(exportFeedback)
+                    }
                 }
+            } header: {
+                Text("DEVELOPER TOOLS")
+            } footer: {
+                Text(settings.enableDeveloperTools
+                     ? "Exports only supported records Apple Health makes available to this app."
+                     : "Advanced controls stay hidden until Developer Tools is enabled.")
             }
         }
         .navigationTitle("Settings")
@@ -179,6 +214,17 @@ struct SettingsScreen: View {
                 )
             }
         }
+        .sheet(isPresented: $isPresentingExport, onDismiss: removeCurrentExport) {
+            if let exportedArtifact {
+                ActivityViewController(activityItems: [exportedArtifact.url])
+                    .ignoresSafeArea()
+            }
+        }
+        .onDisappear {
+            guard !isPresentingExport else { return }
+            exportTask?.cancel()
+            removeCurrentExport()
+        }
     }
 
     private var installSampleFilesButton: some View {
@@ -211,6 +257,45 @@ struct SettingsScreen: View {
         .accessibilityIdentifier("install-sample-files")
         .accessibilityLabel("Install Sample Files")
         .accessibilityHint("Copies bundled fictional reports to this device for testing")
+    }
+
+    private var exportAppleHealthButton: some View {
+        Button(action: exportAppleHealth) {
+            HStack(spacing: 12) {
+                Group {
+                    if isExportingHealthData {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                }
+                .font(.title3)
+                .foregroundStyle(.blue)
+                .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(isExportingHealthData ? "Preparing Apple Health CSV…" : "Export Apple Health Data")
+                        .foregroundStyle(.blue)
+                    Text("Creates one CSV with all authorized supported records.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isExportingHealthData)
+        .accessibilityIdentifier("export-apple-health-data")
+        .accessibilityLabel("Export Apple Health Data")
+        .accessibilityHint("Creates a protected temporary CSV and opens the save or share sheet")
     }
 
     private var requireImportReviewBinding: Binding<Bool> {
@@ -334,6 +419,56 @@ struct SettingsScreen: View {
         }
     }
 
+    private func exportAppleHealth() {
+        guard !isExportingHealthData else { return }
+        removeCurrentExport()
+        exportFeedback = nil
+        isExportingHealthData = true
+        exportTask = Task { @MainActor in
+            defer {
+                isExportingHealthData = false
+                exportTask = nil
+            }
+            do {
+                let artifact = try await exportHealthData()
+                exportedArtifact = artifact
+                exportFeedback = .success(artifact.recordCount)
+                isPresentingExport = true
+                SentryImportTelemetry.recordAction("apple_health_csv_export_succeeded")
+            } catch is CancellationError {
+                exportFeedback = nil
+            } catch {
+                exportFeedback = .failure(error.localizedDescription)
+                SentryImportTelemetry.recordAction("apple_health_csv_export_failed")
+            }
+        }
+    }
+
+    private func removeCurrentExport() {
+        guard let exportedArtifact else { return }
+        removeExport(exportedArtifact.url)
+        self.exportedArtifact = nil
+    }
+
+    @ViewBuilder
+    private func exportFeedbackView(_ feedback: ExportFeedback) -> some View {
+        switch feedback {
+        case .success(let count):
+            Label(
+                "Prepared \(count) Apple Health \(count == 1 ? "record" : "records").",
+                systemImage: "checkmark.circle.fill"
+            )
+            .font(.footnote)
+            .foregroundStyle(.green)
+            .accessibilityIdentifier("apple-health-export-ready")
+        case .failure(let message):
+            Label("Export failed: \(message)", systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .foregroundStyle(.red)
+                .accessibilityIdentifier("apple-health-export-error")
+        }
+    }
+
     private enum Confirmation: String, Identifiable {
         case hostedModel
         case automaticImport
@@ -346,6 +481,21 @@ struct SettingsScreen: View {
         case success(Int)
         case failure(String)
     }
+
+    private enum ExportFeedback: Equatable {
+        case success(Int)
+        case failure(String)
+    }
+}
+
+private struct ActivityViewController: UIViewControllerRepresentable {
+    let activityItems: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 struct HostedModelDisclosure: View {

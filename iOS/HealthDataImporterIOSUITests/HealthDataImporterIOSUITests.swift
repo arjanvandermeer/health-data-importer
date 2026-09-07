@@ -578,8 +578,30 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["model-hosted"].exists)
             XCTAssertTrue(reveal(app.switches["require-import-review"], in: app))
             XCTAssertTrue(reveal(app.switches["require-face-id"], in: app))
+            XCTAssertTrue(reveal(app.switches["enable-developer-tools"], in: app))
             XCTAssertTrue(reveal(app.switches["show-processing-debug-buttons"], in: app))
+            XCTAssertTrue(reveal(app.buttons["export-apple-health-data"], in: app))
         }
+    }
+
+    func testDeveloperToolsMasterSwitchHidesEveryAdvancedAction() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        defer { app.terminate() }
+
+        let masterSwitch = app.switches["enable-developer-tools"]
+        XCTAssertTrue(reveal(masterSwitch, in: app))
+        XCTAssertEqual(masterSwitch.value as? String, "1")
+        XCTAssertTrue(reveal(app.switches["show-processing-debug-buttons"], in: app))
+        XCTAssertTrue(reveal(app.buttons["install-sample-files"], in: app))
+        XCTAssertTrue(reveal(app.buttons["export-apple-health-data"], in: app))
+
+        masterSwitch.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(masterSwitch.value as? String, "0")
+        XCTAssertFalse(app.switches["show-processing-debug-buttons"].exists)
+        XCTAssertFalse(app.buttons["install-sample-files"].exists)
+        XCTAssertFalse(app.buttons["export-apple-health-data"].exists)
     }
 
     func testTokenizationRequiresConfirmationAndSurvivesProviderSwitching() throws {
