@@ -261,6 +261,10 @@ instead of falling back to the report date.
 
 Import Review uses a compact navigation title so the document and results begin
 directly below the back navigation, without a reserved large-title gap.
+Import and Reject actions stay visible below the scrolling review content, even
+for long documents. Selectable measurements use a single green checkbox;
+already-saved measurements remain non-selectable, and rejected/unsupported
+measurements retain their status icons.
 Review rows and Summary cards display the measurement name, measurement date,
 then value. Date-only evidence is localized without adding a time or shifting
 the calendar day. Offset-qualified ISO timestamps are displayed in the user's

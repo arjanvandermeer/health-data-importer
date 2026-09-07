@@ -1121,12 +1121,17 @@ struct ImportReviewScreen: View {
                         .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
 
-                    decisionActions
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
             }
             .accessibilityIdentifier("import-review-screen")
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                decisionActions
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Color(uiColor: .systemGroupedBackground))
+            }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Import Review")
             .navigationBarTitleDisplayMode(.inline)
@@ -1203,6 +1208,7 @@ struct ImportReviewScreen: View {
                                 .frame(minWidth: 44, minHeight: 44)
                         }
                         .buttonStyle(.borderless)
+                        .tint(.green)
                         .disabled(isSubmitting)
                         .accessibilityLabel("Select \(observation.name)")
                         .accessibilityValue(selectedIndices.contains(observation.index) ? "Selected" : "Not selected")
@@ -1213,7 +1219,8 @@ struct ImportReviewScreen: View {
                         outcomeTitle: result.alreadySavedIndices.contains(observation.index) ? "Already saved" : selectedFilter.title,
                         color: selectedFilter.color,
                         systemImage: selectedFilter.systemImage,
-                        alreadySaved: result.alreadySavedIndices.contains(observation.index)
+                        alreadySaved: result.alreadySavedIndices.contains(observation.index),
+                        showsStatusIcon: observation.decision != .accepted || result.alreadySavedIndices.contains(observation.index)
                     )
                 }
             }
@@ -1358,6 +1365,7 @@ private struct ImportObservationRow: View {
     let color: Color
     let systemImage: String
     var alreadySaved = false
+    var showsStatusIcon = true
 
     private var reason: String? {
         observation.decision == .accepted ? nil : observation.reasons.first
@@ -1365,12 +1373,14 @@ private struct ImportObservationRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: systemImage)
-                .resizable()
-                .scaledToFit()
-                .foregroundStyle(color)
-                .frame(width: 20, height: 20)
-                .accessibilityHidden(true)
+            if showsStatusIcon {
+                Image(systemName: systemImage)
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(color)
+                    .frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
+            }
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(observation.name)
