@@ -529,6 +529,42 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testTokenizationRequiresConfirmationAndSurvivesProviderSwitching() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        defer { app.terminate() }
+        let toggle = app.switches["tokenize-model-data"]
+        XCTAssertTrue(reveal(toggle, in: app))
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let off = app.buttons["Turn Off Tokenization"]
+        XCTAssertTrue(off.waitForExistence(timeout: 3))
+        app.buttons["Cancel"].tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(off.waitForExistence(timeout: 3))
+        off.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertTrue(app.staticTexts["tokenization-off-warning"].exists)
+        let hosted = app.buttons["model-hosted"]
+        XCTAssertTrue(reveal(hosted, in: app))
+        hosted.tap()
+        let confirmation = app.alerts["Use Hosted Model?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 3))
+        XCTAssertTrue(confirmation.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "without tokenization")).firstMatch.exists)
+        confirmation.buttons["Use Hosted Model"].tap()
+        XCTAssertTrue(reveal(toggle, in: app))
+        XCTAssertEqual(toggle.value as? String, "0")
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "model-data-privacy-off"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        XCTAssertFalse(app.staticTexts["tokenization-off-warning"].exists)
+    }
+
     func testHostedModelPickerShowsVersionedChoices() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"

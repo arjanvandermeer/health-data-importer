@@ -16,9 +16,11 @@ public enum ImportModelSelection: String, CaseIterable, Hashable, Sendable {
 
 public struct HostedModelPrivacyCopy: Equatable, Sendable {
     public let selectedModelDisplayName: String
+    public let tokenizeModelData: Bool
 
-    public init(selectedModelDisplayName: String) {
+    public init(selectedModelDisplayName: String, tokenizeModelData: Bool = true) {
         self.selectedModelDisplayName = selectedModelDisplayName
+        self.tokenizeModelData = tokenizeModelData
     }
 
     public var confirmationMessage: String {
@@ -26,7 +28,10 @@ public struct HostedModelPrivacyCopy: Equatable, Sendable {
     }
 
     public var disclosureMessage: String {
-        "Tokenized document data is sent to \(selectedModelDisplayName) through OpenRouter. "
+        guard tokenizeModelData else {
+            return "Original document text, filenames, and health values are sent to \(selectedModelDisplayName) through OpenRouter without tokenization."
+        }
+        return "Tokenized document data is sent to \(selectedModelDisplayName) through OpenRouter. "
             + "Tokenization is limited and does not guarantee anonymity."
     }
 }
@@ -38,6 +43,7 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
     public var requireImportReview: Bool
     public var showProcessingDebugButtons: Bool
     public var requireFaceID: Bool
+    public var tokenizeModelData: Bool
 
     public init(
         modelSelection: ImportModelSelection = .appleFoundation,
@@ -45,7 +51,8 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
         enableIntermediateScreen: Bool = true,
         requireImportReview: Bool = true,
         showProcessingDebugButtons: Bool = false,
-        requireFaceID: Bool = false
+        requireFaceID: Bool = false,
+        tokenizeModelData: Bool = true
     ) {
         self.modelSelection = modelSelection
         self.hostedModel = hostedModel
@@ -53,12 +60,14 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
         self.requireImportReview = requireImportReview
         self.showProcessingDebugButtons = showProcessingDebugButtons
         self.requireFaceID = requireFaceID
+        self.tokenizeModelData = tokenizeModelData
     }
 
     public func configuration(environment: LLMConfiguration) -> LLMConfiguration {
         guard modelSelection == .hosted else {
             return LLMConfiguration(
-                provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "on-device"
+                provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "on-device",
+                tokenizeModelData: tokenizeModelData
             )
         }
         return LLMConfiguration(
@@ -69,7 +78,8 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
             apiKeySource: "configured proxy",
             endpoint: environment.endpoint,
             promptOverridePath: environment.promptOverridePath,
-            requiresProxy: true
+            requiresProxy: true,
+            tokenizeModelData: tokenizeModelData
         )
     }
 }
@@ -83,6 +93,7 @@ public final class ImportSettingsStore {
     public var requireImportReview: Bool { didSet { persist() } }
     public var showProcessingDebugButtons: Bool { didSet { persist() } }
     public var requireFaceID: Bool { didSet { persist() } }
+    public var tokenizeModelData: Bool { didSet { persist() } }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let keyPrefix: String
@@ -94,7 +105,8 @@ public final class ImportSettingsStore {
             enableIntermediateScreen: enableIntermediateScreen,
             requireImportReview: requireImportReview,
             showProcessingDebugButtons: showProcessingDebugButtons,
-            requireFaceID: requireFaceID
+            requireFaceID: requireFaceID,
+            tokenizeModelData: tokenizeModelData
         )
     }
 
@@ -105,6 +117,10 @@ public final class ImportSettingsStore {
         self.defaults = defaults
         self.keyPrefix = keyPrefix
         let fallback = ImportSettingsSnapshot()
+        tokenizeModelData = Self.boolValue(
+            defaults: defaults,
+            key: "\(keyPrefix).tokenizeModelData"
+        ) ?? fallback.tokenizeModelData
         modelSelection = Self.enumValue(
             ImportModelSelection.self,
             defaults: defaults,
@@ -134,6 +150,7 @@ public final class ImportSettingsStore {
     }
 
     private func persist() {
+        defaults.set(tokenizeModelData, forKey: "\(keyPrefix).tokenizeModelData")
         defaults.set(modelSelection.rawValue, forKey: "\(keyPrefix).modelSelection")
         defaults.set(hostedModel.rawValue, forKey: "\(keyPrefix).hostedModel")
         defaults.set(enableIntermediateScreen, forKey: "\(keyPrefix).enableIntermediateScreen")

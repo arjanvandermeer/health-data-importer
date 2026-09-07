@@ -7,12 +7,15 @@ public struct ImportProviderCapability: Hashable, Sendable {
     public let detail: String
     public let modelName: String
     public let isHosted: Bool
+    public let tokenizeModelData: Bool
 
     public var processingDetail: String {
-        (isHosted ? ImportModelSelection.hosted : .appleFoundation).processingDetail
+        if isHosted, !tokenizeModelData { return "Remote · OpenRouter · Not tokenized" }
+        return (isHosted ? ImportModelSelection.hosted : .appleFoundation).processingDetail
     }
 
     public init(configuration: LLMConfiguration) {
+        tokenizeModelData = configuration.tokenizeModelData
         switch configuration.provider {
         case .appleFoundation:
             name = "Apple Foundation Models"

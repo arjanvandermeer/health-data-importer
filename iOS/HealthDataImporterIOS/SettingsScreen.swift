@@ -31,7 +31,7 @@ struct SettingsScreen: View {
                 )
                 modelChoice(
                     title: "Hosted model",
-                    subtitle: "Tokenized data leaves this device",
+                    subtitle: settings.tokenizeModelData ? "Tokenized data leaves this device" : "Untokenized data leaves this device",
                     value: .hosted
                 )
                 if settings.modelSelection == .hosted {
@@ -45,8 +45,25 @@ struct SettingsScreen: View {
                     }
                     .accessibilityIdentifier("hosted-model-picker")
                     HostedModelDisclosure(
-                        selectedModelDisplayName: settings.hostedModel.displayName
+                        selectedModelDisplayName: settings.hostedModel.displayName,
+                        tokenizeModelData: settings.tokenizeModelData
                     )
+                }
+            }
+
+            Section {
+                Toggle(isOn: tokenizationBinding) {
+                    settingLabel("Tokenize model data", subtitle: "Replaces identifiers before model processing")
+                }
+                .accessibilityIdentifier("tokenize-model-data")
+            } header: {
+                Text("MODEL DATA PRIVACY")
+            } footer: {
+                if settings.tokenizeModelData {
+                    Text("Recommended. Limits exposure in every model interaction; does not guarantee anonymity.")
+                } else {
+                    Text("Warning: models receive original health information without tokenization.")
+                        .accessibilityIdentifier("tokenization-off-warning")
                 }
             }
 
@@ -130,12 +147,20 @@ struct SettingsScreen: View {
         .accessibilityIdentifier("settings-screen")
         .alert(item: $confirmation) { confirmation in
             switch confirmation {
+            case .tokenizationOff:
+                Alert(
+                    title: Text("Turn off tokenization?"),
+                    message: Text("The selected model will receive original document text, filenames, and health values. Apple Foundation Models keep processing on-device; hosted models send this data off-device."),
+                    primaryButton: .destructive(Text("Turn Off Tokenization")) { settings.tokenizeModelData = false },
+                    secondaryButton: .cancel()
+                )
             case .hostedModel:
                 Alert(
                     title: Text("Use Hosted Model?"),
                     message: Text(
                         HostedModelPrivacyCopy(
-                            selectedModelDisplayName: settings.hostedModel.displayName
+                            selectedModelDisplayName: settings.hostedModel.displayName,
+                            tokenizeModelData: settings.tokenizeModelData
                         ).confirmationMessage
                     ),
                     primaryButton: .default(Text("Use Hosted Model")) {
@@ -195,6 +220,16 @@ struct SettingsScreen: View {
                 if newValue {
                     settings.requireImportReview = true
                 }
+            }
+        )
+    }
+
+    private var tokenizationBinding: Binding<Bool> {
+        Binding(
+            get: { settings.tokenizeModelData },
+            set: { enabled in
+                if enabled { settings.tokenizeModelData = true }
+                else { confirmation = .tokenizationOff }
             }
         )
     }
@@ -302,6 +337,7 @@ struct SettingsScreen: View {
     private enum Confirmation: String, Identifiable {
         case hostedModel
         case automaticImport
+        case tokenizationOff
 
         var id: Self { self }
     }
@@ -314,12 +350,14 @@ struct SettingsScreen: View {
 
 struct HostedModelDisclosure: View {
     let selectedModelDisplayName: String
+    var tokenizeModelData: Bool = true
 
     var body: some View {
         Label {
             Text(
                 HostedModelPrivacyCopy(
-                    selectedModelDisplayName: selectedModelDisplayName
+                    selectedModelDisplayName: selectedModelDisplayName,
+                    tokenizeModelData: tokenizeModelData
                 ).disclosureMessage
             )
         } icon: {
@@ -343,5 +381,14 @@ struct AutomaticImportDisclosure: View {
         .font(.footnote)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("automatic-import-disclosure")
+    }
+}
+
+struct TokenizationOffDisclosure: View {
+    var body: some View {
+        Label("Tokenization is off. Apple Foundation Models receive original health information; processing stays on this device.", systemImage: "exclamationmark.triangle.fill")
+            .font(.footnote)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("on-device-tokenization-off-disclosure")
     }
 }

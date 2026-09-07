@@ -3,6 +3,39 @@ import HealthDataImporterAppSupport
 import HealthDataImporterCore
 import Testing
 
+@MainActor
+@Test func tokenizationDefaultsOnAndPersistsAcrossEveryProvider() {
+    let suite = "tokenization.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let prefix = "settings"
+    defaults.set("hosted", forKey: "\(prefix).modelSelection")
+    let settings = ImportSettingsStore(defaults: defaults, keyPrefix: prefix)
+    #expect(settings.tokenizeModelData)
+    #expect(ImportSettingsSnapshot().tokenizeModelData)
+    let base = LLMConfiguration(apiKey: "secret", proxyAuthToken: "proxy", model: "test", apiKeySource: "test")
+    #expect(base.tokenizeModelData)
+    for enabled in [false, true] {
+        settings.tokenizeModelData = enabled
+        for selection in ImportModelSelection.allCases {
+            settings.modelSelection = selection
+            let reloaded = ImportSettingsStore(defaults: defaults, keyPrefix: prefix)
+            #expect(reloaded.tokenizeModelData == enabled)
+            let config = reloaded.snapshot.configuration(environment: base)
+            #expect(config.tokenizeModelData == enabled)
+            #expect(config.apiKey.isEmpty)
+            #expect(ImportProviderCapability(configuration: config).tokenizeModelData == enabled)
+            if selection == .hosted, !enabled {
+                #expect(ImportProviderCapability(configuration: config).processingDetail.contains("Not tokenized"))
+            }
+        }
+    }
+    let copy = HostedModelPrivacyCopy(selectedModelDisplayName: "GPT-5.4", tokenizeModelData: false)
+    #expect(copy.confirmationMessage == copy.disclosureMessage)
+    #expect(copy.disclosureMessage.contains("Original document text, filenames, and health values"))
+    #expect(copy.disclosureMessage.contains("without tokenization"))
+}
+
 @Test func hostedImportModelsExposeStableDisplayNames() {
     #expect(HostedImportModel.allCases.map(\.displayName) == ["Gemini 2.5 Flash-Lite", "Claude Sonnet 5", "GPT-5.4"])
 }

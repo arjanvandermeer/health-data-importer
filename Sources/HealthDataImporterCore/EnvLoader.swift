@@ -9,6 +9,7 @@ public struct LLMConfiguration: Sendable, Equatable {
     public let endpoint: URL
     public let promptOverridePath: String?
     public let requiresProxy: Bool
+    public let tokenizeModelData: Bool
 
     public init(
         provider: LLMProvider = .openRouter,
@@ -18,7 +19,8 @@ public struct LLMConfiguration: Sendable, Equatable {
         apiKeySource: String,
         endpoint: URL = URL(string: "https://openrouter.ai/api/v1/chat/completions")!,
         promptOverridePath: String? = nil,
-        requiresProxy: Bool = false
+        requiresProxy: Bool = false,
+        tokenizeModelData: Bool = true
     ) {
         self.provider = provider
         self.apiKey = apiKey
@@ -28,6 +30,7 @@ public struct LLMConfiguration: Sendable, Equatable {
         self.endpoint = endpoint
         self.promptOverridePath = promptOverridePath
         self.requiresProxy = requiresProxy
+        self.tokenizeModelData = tokenizeModelData
     }
 }
 
