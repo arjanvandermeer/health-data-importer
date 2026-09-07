@@ -53,7 +53,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock Health Importer to protect your health documents and extracted health data.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Compare the patient's date of birth with the active Apple Health profile before accepting imported data.</string>
+	<string>Read authorized health records to verify imports and create a CSV backup when you explicitly request one.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Write only the health measurements you review and approve to Apple Health.</string>
 	<key>SentryDSN</key>
