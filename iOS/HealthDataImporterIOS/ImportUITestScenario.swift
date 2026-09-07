@@ -646,6 +646,7 @@ private struct SettingsTestScenarioView: View {
             )!
         )
         settings.requireFaceID = requireFaceID
+        settings.enableDeveloperTools = true
         _settings = State(initialValue: settings)
         _faceIDLockController = State(
             initialValue: FaceIDLockController(

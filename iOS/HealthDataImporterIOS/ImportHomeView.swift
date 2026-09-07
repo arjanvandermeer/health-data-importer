@@ -175,7 +175,7 @@ struct ImportHomeView: View {
             if let context = viewModel.activePreparationContext {
                 BeforeAnalysisScreen(
                     context: context,
-                    showProcessingDebugButtons: settings.showProcessingDebugButtons,
+                    showProcessingDebugButtons: settings.snapshot.processingDebugButtonsEnabled,
                     openSettings: {
                         SentryImportTelemetry.recordAction("open_settings_from_before_analysis")
                         path.append(.settings)
@@ -205,7 +205,7 @@ struct ImportHomeView: View {
                 tokenizeModelData: viewModel.providerCapability.tokenizeModelData,
                 hostedModelDisplayName: viewModel.providerCapability.modelName,
                 requiresImportReview: settings.requireImportReview,
-                showProcessingDebugButtons: settings.showProcessingDebugButtons,
+                showProcessingDebugButtons: settings.snapshot.processingDebugButtonsEnabled,
                 processingData: viewModel.state.reviewResult?.processingData,
                 canRetry: viewModel.canRetry,
                 chooseAnother: chooseAnotherDocument,
@@ -228,7 +228,7 @@ struct ImportHomeView: View {
                     isSubmitting: viewModel.state.isImportingReviewedMetrics,
                     failure: viewModel.reviewFailure,
                     providerCapability: viewModel.providerCapability,
-                    showProcessingDebugButtons: settings.showProcessingDebugButtons,
+                    showProcessingDebugButtons: settings.snapshot.processingDebugButtonsEnabled,
                     viewOriginal: previewOriginalDocument,
                     accept: {
                         SentryImportTelemetry.recordAction("accept_import_review")
