@@ -432,7 +432,10 @@ struct SettingsScreen: View {
             do {
                 let artifact = try await exportHealthData()
                 exportedArtifact = artifact
-                exportFeedback = .success(artifact.recordCount)
+                exportFeedback = .success(
+                    recordCount: artifact.recordCount,
+                    unavailableTypeCount: artifact.unavailableTypeCount
+                )
                 isPresentingExport = true
                 SentryImportTelemetry.recordAction("apple_health_csv_export_succeeded")
             } catch is CancellationError {
@@ -453,9 +456,9 @@ struct SettingsScreen: View {
     @ViewBuilder
     private func exportFeedbackView(_ feedback: ExportFeedback) -> some View {
         switch feedback {
-        case .success(let count):
+        case .success(let count, let unavailableTypeCount):
             Label(
-                "Prepared \(count) Apple Health \(count == 1 ? "record" : "records").",
+                exportSuccessMessage(recordCount: count, unavailableTypeCount: unavailableTypeCount),
                 systemImage: "checkmark.circle.fill"
             )
             .font(.footnote)
@@ -467,6 +470,14 @@ struct SettingsScreen: View {
                 .foregroundStyle(.red)
                 .accessibilityIdentifier("apple-health-export-error")
         }
+    }
+
+    private func exportSuccessMessage(recordCount: Int, unavailableTypeCount: Int) -> String {
+        let records = "Prepared \(recordCount) Apple Health \(recordCount == 1 ? "record" : "records")."
+        guard unavailableTypeCount > 0 else {
+            return records + " Categories you did not allow may be absent."
+        }
+        return records + " \(unavailableTypeCount) unavailable \(unavailableTypeCount == 1 ? "category was" : "categories were") skipped."
     }
 
     private enum Confirmation: String, Identifiable {
@@ -483,7 +494,7 @@ struct SettingsScreen: View {
     }
 
     private enum ExportFeedback: Equatable {
-        case success(Int)
+        case success(recordCount: Int, unavailableTypeCount: Int)
         case failure(String)
     }
 }

@@ -4,11 +4,13 @@ public struct AppleHealthBackupArtifact: Equatable, Sendable {
     public let url: URL
     public let recordCount: Int
     public let queriedTypeCount: Int
+    public let unavailableTypeCount: Int
 
-    public init(url: URL, recordCount: Int, queriedTypeCount: Int) {
+    public init(url: URL, recordCount: Int, queriedTypeCount: Int, unavailableTypeCount: Int = 0) {
         self.url = url
         self.recordCount = recordCount
         self.queriedTypeCount = queriedTypeCount
+        self.unavailableTypeCount = unavailableTypeCount
     }
 }
 
@@ -255,6 +257,35 @@ public enum AppleHealthBackupCatalog {
     }
 }
 
+public enum AppleHealthBackupAuthorizationPolicy {
+    public static let prohibitedReadTypeIdentifiers: Set<String> = [
+        "HKCorrelationTypeIdentifierBloodPressure",
+        "HKCorrelationTypeIdentifierFood"
+    ]
+
+    public static func shouldRequestReadAuthorization(for typeIdentifier: String) -> Bool {
+        !prohibitedReadTypeIdentifiers.contains(typeIdentifier)
+    }
+}
+
+public enum AppleHealthBackupAccessFailure: Equatable, Sendable {
+    case authorizationDenied
+    case authorizationNotDetermined
+    case healthDataRestricted
+    case other
+}
+
+public enum AppleHealthBackupAccessPolicy {
+    public static func shouldContinueExport(after failure: AppleHealthBackupAccessFailure) -> Bool {
+        switch failure {
+        case .authorizationDenied, .authorizationNotDetermined, .healthDataRestricted:
+            true
+        case .other:
+            false
+        }
+    }
+}
+
 #if canImport(HealthKit) && os(iOS)
 import HealthKit
 
@@ -274,8 +305,16 @@ public final class AppleHealthCSVBackupExporter {
             throw AppleHealthBackupError.healthDataUnavailable
         }
         let definitions = Self.supportedTypes
-        let readTypes = Set(definitions.map(\.type))
-        try await healthStore.requestAuthorization(toShare: [], read: readTypes)
+        let readTypes = Set(definitions.lazy
+            .filter { AppleHealthBackupAuthorizationPolicy.shouldRequestReadAuthorization(for: $0.type.identifier) }
+            .map(\.type))
+        do {
+            try await healthStore.requestAuthorization(toShare: [], read: readTypes)
+        } catch {
+            guard AppleHealthBackupAccessPolicy.shouldContinueExport(after: Self.accessFailure(from: error)) else {
+                throw error
+            }
+        }
 
         let url = try makeTemporaryURL()
         guard fileManager.createFile(
@@ -296,22 +335,37 @@ public final class AppleHealthCSVBackupExporter {
             try handle.seekToEnd()
 
             var count = 0
+            var unavailableTypeCount = 0
             for definition in definitions {
-                var anchor: HKQueryAnchor?
-                while true {
-                    try Task.checkCancellation()
-                    let page = try await samples(of: definition.type, after: anchor)
-                    for sample in page.samples {
-                        let record = record(from: sample, definition: definition)
-                        try handle.write(contentsOf: Data(AppleHealthBackupCSV.row(for: record).utf8))
-                        count += 1
+                do {
+                    var anchor: HKQueryAnchor?
+                    while true {
+                        try Task.checkCancellation()
+                        let page = try await samples(of: definition.type, after: anchor)
+                        for sample in page.samples {
+                            let record = record(from: sample, definition: definition)
+                            try handle.write(contentsOf: Data(AppleHealthBackupCSV.row(for: record).utf8))
+                            count += 1
+                        }
+                        guard page.samples.count == pageSize, page.anchor != nil else { break }
+                        anchor = page.anchor
                     }
-                    guard page.samples.count == pageSize, page.anchor != nil else { break }
-                    anchor = page.anchor
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    guard AppleHealthBackupAccessPolicy.shouldContinueExport(after: Self.accessFailure(from: error)) else {
+                        throw error
+                    }
+                    unavailableTypeCount += 1
                 }
             }
             try handle.synchronize()
-            return AppleHealthBackupArtifact(url: protectedURL, recordCount: count, queriedTypeCount: definitions.count)
+            return AppleHealthBackupArtifact(
+                url: protectedURL,
+                recordCount: count,
+                queriedTypeCount: definitions.count,
+                unavailableTypeCount: unavailableTypeCount
+            )
         } catch {
             try? fileManager.removeItem(at: url)
             throw error
@@ -408,6 +462,24 @@ public final class AppleHealthCSVBackupExporter {
                 .sorted()
         }
         return metadata
+    }
+
+    private static func accessFailure(from error: Error) -> AppleHealthBackupAccessFailure {
+        let nsError = error as NSError
+        guard nsError.domain == HKErrorDomain,
+              let code = HKError.Code(rawValue: nsError.code) else {
+            return .other
+        }
+        switch code {
+        case .errorAuthorizationDenied:
+            return .authorizationDenied
+        case .errorAuthorizationNotDetermined:
+            return .authorizationNotDetermined
+        case .errorHealthDataRestricted:
+            return .healthDataRestricted
+        default:
+            return .other
+        }
     }
 
     private struct TypeDefinition {
