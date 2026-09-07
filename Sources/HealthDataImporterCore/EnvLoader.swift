@@ -1,5 +1,10 @@
 import Foundation
 
+public enum HostedAuthentication: Sendable, Equatable {
+    case endpointDefault
+    case directAPIKey
+}
+
 public struct LLMConfiguration: Sendable, Equatable {
     public let provider: LLMProvider
     public let apiKey: String
@@ -10,6 +15,7 @@ public struct LLMConfiguration: Sendable, Equatable {
     public let promptOverridePath: String?
     public let requiresProxy: Bool
     public let tokenizeModelData: Bool
+    public let hostedAuthentication: HostedAuthentication
 
     public init(
         provider: LLMProvider = .openRouter,
@@ -20,7 +26,8 @@ public struct LLMConfiguration: Sendable, Equatable {
         endpoint: URL = URL(string: "https://openrouter.ai/api/v1/chat/completions")!,
         promptOverridePath: String? = nil,
         requiresProxy: Bool = false,
-        tokenizeModelData: Bool = true
+        tokenizeModelData: Bool = true,
+        hostedAuthentication: HostedAuthentication = .endpointDefault
     ) {
         self.provider = provider
         self.apiKey = apiKey
@@ -31,6 +38,7 @@ public struct LLMConfiguration: Sendable, Equatable {
         self.promptOverridePath = promptOverridePath
         self.requiresProxy = requiresProxy
         self.tokenizeModelData = tokenizeModelData
+        self.hostedAuthentication = hostedAuthentication
     }
 }
 

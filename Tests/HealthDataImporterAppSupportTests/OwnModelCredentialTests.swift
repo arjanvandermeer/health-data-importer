@@ -2,6 +2,35 @@ import Foundation
 import Security
 import Testing
 @testable import HealthDataImporterAppSupport
+import HealthDataImporterCore
+
+@MainActor
+@Test func ownModelExtractionConfigurationCannotFallBackToManagedOrOtherEndpointKeys() throws {
+    let backend = MemoryModelKeychain()
+    let store = OwnModelCredentialStore(keychain: backend)
+    let configuration = try OwnModelConfiguration(endpoint: "https://models.example/v1/chat/completions", model: "my/model")
+    #expect(throws: OwnModelCredentialError.missingKey) { try store.extractionConfiguration(for: configuration) }
+    #expect(OwnModelCredentialError.missingKey.errorDescription == "Enter an API key for this server before continuing.")
+    try store.save("user-key", for: configuration)
+    let extraction = try store.extractionConfiguration(for: configuration)
+    #expect(extraction.provider == .openRouter)
+    #expect(extraction.endpoint == configuration.endpoint)
+    #expect(extraction.model == configuration.model)
+    #expect(extraction.apiKey == "user-key")
+    #expect(extraction.apiKeySource == "user-keychain")
+    #expect(extraction.proxyAuthToken.isEmpty)
+    #expect(!extraction.requiresProxy)
+    #expect(extraction.promptOverridePath == nil)
+    #expect(extraction.hostedAuthentication == .directAPIKey)
+    #expect(extraction.tokenizeModelData)
+    #expect(try !store.extractionConfiguration(for: configuration, tokenizeModelData: false).tokenizeModelData)
+    let changed = try OwnModelConfiguration(endpoint: "https://models.example/v2/chat/completions", model: configuration.model)
+    #expect(throws: OwnModelCredentialError.missingKey) { try store.extractionConfiguration(for: changed) }
+    backend.readFailure = errSecInteractionNotAllowed
+    #expect(throws: OwnModelCredentialError.storageFailure(errSecInteractionNotAllowed)) {
+        try store.extractionConfiguration(for: configuration)
+    }
+}
 
 @Test func ownModelConfigurationNormalizesOnlyEquivalentOrigins() throws {
     let preset = try OwnModelConfiguration.openRouter(model: " vendor/model-v2 ")

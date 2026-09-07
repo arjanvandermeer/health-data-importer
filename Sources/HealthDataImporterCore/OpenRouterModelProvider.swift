@@ -45,6 +45,17 @@ struct OpenRouterRequestBuilder: Sendable {
         guard !configuration.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw HostedModelConfigurationError.unavailable
         }
+        if configuration.hostedAuthentication == .directAPIKey {
+            guard !configuration.requiresProxy,
+                  configuration.endpoint.scheme?.lowercased() == "https",
+                  let host = configuration.endpoint.host, !host.isEmpty,
+                  configuration.endpoint.user == nil, configuration.endpoint.password == nil,
+                  configuration.endpoint.query == nil, configuration.endpoint.fragment == nil,
+                  !configuration.apiKey.isEmpty,
+                  !configuration.apiKey.unicodeScalars.contains(where: {
+                      CharacterSet.controlCharacters.union(.whitespacesAndNewlines).contains($0)
+                  }) else { throw HostedModelConfigurationError.unavailable }
+        }
         if configuration.requiresProxy {
             guard configuration.endpoint.scheme == "https",
                   configuration.endpoint.host != nil,
@@ -75,14 +86,15 @@ struct OpenRouterRequestBuilder: Sendable {
             seed: selectedModel?.supportsSeed == false ? nil : 42,
             maxTokens: 12_000,
             responseFormat: .strictHealthExtraction,
-            provider: .init(requireParameters: true)
+            provider: configuration.hostedAuthentication == .directAPIKey && !usesDirectOpenRouter(configuration)
+                ? nil : .init(requireParameters: true)
         )
         request.httpBody = try JSONEncoder().encode(body)
         return request
     }
 
     func authorizationToken(for configuration: LLMConfiguration) -> String? {
-        let token = usesDirectOpenRouter(configuration)
+        let token = configuration.hostedAuthentication == .directAPIKey || usesDirectOpenRouter(configuration)
             ? configuration.apiKey
             : configuration.proxyAuthToken
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -135,7 +147,7 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
 
         guard (200..<300).contains(httpResponse.statusCode) else {
             if httpResponse.statusCode == 401 {
-                if configuration.endpoint.host?.lowercased() == "openrouter.ai" {
+                if configuration.hostedAuthentication == .directAPIKey || configuration.endpoint.host?.lowercased() == "openrouter.ai" {
                     throw LLMClientError.modelProviderAuthenticationFailed
                 }
                 throw LLMClientError.proxyAuthenticationFailed
