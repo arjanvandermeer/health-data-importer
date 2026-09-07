@@ -56,13 +56,7 @@ public final class OwnModelCredentialStore {
     }
 
     public func save(_ apiKey: String, for configuration: OwnModelConfiguration) throws {
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty, key.utf8.count <= 8_192,
-              !key.unicodeScalars.contains(where: {
-                  CharacterSet.controlCharacters.union(.whitespacesAndNewlines).contains($0)
-              }) else {
-            throw OwnModelCredentialError.invalidKey
-        }
+        let key = try Self.validatedAPIKey(apiKey)
         let query = query(for: configuration)
         let attributes: [String: Any] = [
             kSecValueData as String: Data(key.utf8),
@@ -75,6 +69,17 @@ public final class OwnModelCredentialStore {
         } else if updated != errSecSuccess {
             throw OwnModelCredentialError.storageFailure(updated)
         }
+    }
+
+    static func validatedAPIKey(_ apiKey: String) throws -> String {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, key.utf8.count <= 8_192,
+              !key.unicodeScalars.contains(where: {
+                  CharacterSet.controlCharacters.union(.whitespacesAndNewlines).contains($0)
+              }) else {
+            throw OwnModelCredentialError.invalidKey
+        }
+        return key
     }
 
     public func apiKey(for configuration: OwnModelConfiguration) throws -> String? {

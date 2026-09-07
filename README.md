@@ -617,6 +617,16 @@ returns privacy-safe failures. Success demonstrates this small probe only, not
 general extraction quality or compatibility. Settings/consent wiring is still
 pending; callers must obtain consent for the provider request and its cost.
 
+The draft-only `OwnModelSetupController` binds destination/billing consent and a
+successful connection test to the current endpoint, model and entered key.
+Consent must confirm the exact disclosure request shown to the user; stale
+dialogs cannot authorize a changed draft. Changing any field invalidates both; changing the endpoint also clears the
+draft key. Edits and cancellation invalidate late responses, and testing does
+not persist credentials. Save writes the current verified key to its endpoint's
+Keychain entry, returns non-secret configuration, and clears the draft key.
+Dismissal clears only draft state, never existing saved credentials. Rendering
+this state in Settings and activating the saved configuration remain pending.
+
 Settings includes **Model Data Privacy > Tokenize model data**, enabled by default for new and existing installations. It applies to both Apple Foundation Models and hosted models and persists when switching models. Turning it off requires confirmation: original document text, filenames, and health values then reach the selected model without token replacement. Apple processing remains on-device; hosted processing sends these originals off-device. Settings and import screens show an off-state warning. Preview, execution, and debug views share the same prepared request and tokenization choice; changing configuration invalidates an already prepared import. Transport authentication, source validation, original-document archival, and temporary-data cleanup are unchanged. The CLI remains tokenized by default.
 
 With tokenization enabled, before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is retained only as private archive metadata. A separate model-facing copy is replaced first with a neutral display name such as `Health document.pdf`; neither OpenRouter nor Apple Foundation Models receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called. The following token-specific protections apply when the setting is enabled:
