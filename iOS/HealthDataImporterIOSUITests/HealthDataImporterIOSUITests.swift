@@ -943,6 +943,9 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.descendants(matching: .any)["review-document-context"].label, "Dummy Health Measurements")
         XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 60 Metrics")
+        XCTAssertTrue(app.buttons["accept-ready-metrics"].isHittable)
+        XCTAssertTrue(app.buttons["reject-import"].isHittable)
+        let actionY = app.buttons["accept-ready-metrics"].frame.minY
         let first = app.descendants(matching: .any)["review-observation-0"]
         let later = app.descendants(matching: .any)["review-observation-2"]
         XCTAssertTrue(first.label.contains("1 Jul 2026"))
@@ -954,6 +957,10 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertEqual(app.buttons["select-measurement-0"].value as? String, "Not selected")
         XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 59 Metrics")
         XCTAssertTrue(app.buttons["review-filter-ready"].label.contains("60"))
+        app.scrollViews.firstMatch.swipeUp()
+        XCTAssertTrue(app.buttons["accept-ready-metrics"].isHittable)
+        XCTAssertTrue(app.buttons["reject-import"].isHittable)
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].frame.minY, actionY, accuracy: 1)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "xlsx-review-selection"
         screenshot.lifetime = .keepAlways

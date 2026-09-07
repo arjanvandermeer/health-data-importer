@@ -1,6 +1,21 @@
 import Foundation
 import Testing
 
+@Test func reviewSelectionReplacesTheAcceptedStatusIcon() throws {
+    let source = try String(
+        contentsOf: workflowRepositoryRoot().appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let start = try #require(source.range(of: "private var validationResults: some View"))
+    let end = try #require(source.range(of: "private var decisionActions: some View", range: start.upperBound..<source.endIndex))
+    let rows = source[start.lowerBound..<end.lowerBound]
+    #expect(rows.contains(".tint(.green)"))
+    #expect(rows.contains("showsStatusIcon: observation.decision != .accepted || result.alreadySavedIndices.contains(observation.index)"))
+    let rowStart = try #require(source.range(of: "private struct ImportObservationRow: View"))
+    let rowEnd = try #require(source.range(of: "private struct WorkflowStageContext: View", range: rowStart.upperBound..<source.endIndex))
+    #expect(source[rowStart.lowerBound..<rowEnd.lowerBound].contains("if showsStatusIcon {"))
+}
+
 @Test func liveModelCanaryRunsFullOpenRouterAndSelectableProviderParityTests() throws {
     let repositoryRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
