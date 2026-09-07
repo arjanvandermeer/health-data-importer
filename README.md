@@ -254,6 +254,18 @@ It does not contain filenames, names, raw OCR, prompts, model responses, or the
 source line itself. The encrypted archived extraction retains the source text
 that can be verified against the evidence hash.
 
+New Apple Health samples use readable metadata labels: **Source Document Reference**,
+**Source Evidence Reference**, **Original Value**, **Original Unit**, and
+**Observation Index**. The exact values are unchanged across quantity samples,
+blood-pressure correlations and their components. Apple's metadata API permits
+custom string keys and string/number/date values ([Apple documentation](https://developer.apple.com/documentation/healthkit/hkobject/metadata)).
+These custom labels do not use Apple's `HK` prefix or replace Apple-defined keys.
+Existing samples keep their legacy `com.arjanvandermeer.health-data-importer.*`
+labels. No sample is rewritten or duplicated: retries and deletion use the unchanged
+`HKMetadataKeyExternalUUID` and stored type/UUID receipts, not the custom labels.
+The app does not read those old custom fields, so no dual-key migration is required.
+Actual label appearance in Apple Health Details still requires physical-device validation.
+
 Each Import Review metric shows its own measurement date in both the visible row
 and its accessibility label, including rejected and unsupported metrics. Dates
 retain their extracted precision; absent dates say "Measurement date unavailable"

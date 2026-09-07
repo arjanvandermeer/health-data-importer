@@ -5,14 +5,6 @@ import CryptoKit
 import HealthKit
 
 struct SystemHealthKitImportStore: HealthKitImportStore, @unchecked Sendable {
-    private enum MetadataKey {
-        static let sourceDocumentReference = "com.arjanvandermeer.health-data-importer.source-document-sha256"
-        static let sourceEvidenceReference = "com.arjanvandermeer.health-data-importer.source-evidence-sha256"
-        static let originalValue = "com.arjanvandermeer.health-data-importer.original-value"
-        static let originalUnit = "com.arjanvandermeer.health-data-importer.original-unit"
-        static let observationIndex = "com.arjanvandermeer.health-data-importer.observation-index"
-    }
-
     private let healthStore: HKHealthStore
 
     init(healthStore: HKHealthStore = HKHealthStore()) {
@@ -176,15 +168,7 @@ struct SystemHealthKitImportStore: HealthKitImportStore, @unchecked Sendable {
     }
 
     private func metadata(for request: HealthKitWriteRequest, externalUUID: UUID) -> [String: Any] {
-        [
-            HKMetadataKeyExternalUUID: externalUUID.uuidString,
-            HKMetadataKeyWasUserEntered: true,
-            MetadataKey.sourceDocumentReference: request.sourceDocumentReference,
-            MetadataKey.sourceEvidenceReference: request.sourceEvidenceReference,
-            MetadataKey.originalValue: request.originalValue,
-            MetadataKey.originalUnit: request.originalUnit,
-            MetadataKey.observationIndex: request.observationIndex
-        ]
+        HealthKitSampleMetadata.make(for: request, externalUUID: externalUUID)
     }
 
     private func componentUUID(for parent: UUID, role: String) -> UUID {
