@@ -285,6 +285,14 @@ observability baseline. Revisit these rates before broad production rollout. Rel
 health, crash handling, app-hang and watchdog detection, MetricKit, app-start
 tracing, time-to-full-display, SwiftUI screen transactions, user actions,
 network and file-I/O spans, and failed-request capture are enabled.
+App-launch CPU profiling is disabled on Sentry 9.24: its synthetic launch
+transaction prevents SwiftUI screen transactions from receiving initial/full
+display measurements. Normal trace profiling and app-start timing remain enabled.
+The SDK persists launch-profiling settings, so an upgraded installation may need
+a second launch before the corrected screen measurements appear. Validate on a
+physical device using the Mobile Vitals dashboard, filtering by release and
+production environment; simulator checks verify screen measurements locally,
+but do not prove production ingestion or device cold/warm-start classification.
 
 Routine launches, successful or cancelled imports, and button activity use
 structured logs, metrics, transactions, or breadcrumbs rather than Sentry
