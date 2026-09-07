@@ -32,27 +32,12 @@ run_apple_checks() {
   node "$gate_root/scripts/check-coverage.mjs" "$coverage_path"
 
   if [[ "${QUALITY_SKIP_IOS:-0}" != "1" ]]; then
-    echo "==> iOS simulator build"
+    echo "==> iOS simulator tests"
     derived_data="$(mktemp -d "${TMPDIR:-/tmp}/health-data-importer-quality-derived-data.XXXXXX")"
     temporary_paths+=("$derived_data")
-    xcodebuild_arguments=(
-      -project iOS/HealthDataImporterIOS.xcodeproj
-      -scheme HealthDataImporterIOS
-      -destination 'generic/platform=iOS Simulator'
-      -derivedDataPath "$derived_data"
-    )
-    if [[ -n "${XCODE_SOURCE_PACKAGES_PATH:-}" ]]; then
-      mkdir -p "$XCODE_SOURCE_PACKAGES_PATH"
-      xcodebuild_arguments+=(
-        -clonedSourcePackagesDirPath "$XCODE_SOURCE_PACKAGES_PATH"
-      )
-    fi
-    xcodebuild \
-      "${xcodebuild_arguments[@]}" \
-      CODE_SIGNING_ALLOWED=NO \
-      build
+    "$gate_root/scripts/test-ios.sh" "$project_root" "$derived_data"
   else
-    echo "SKIPPED: iOS simulator build (QUALITY_SKIP_IOS=1)."
+    echo "SKIPPED: iOS simulator tests (QUALITY_SKIP_IOS=1)."
   fi
 }
 

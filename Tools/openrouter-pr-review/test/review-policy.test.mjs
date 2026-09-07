@@ -862,7 +862,14 @@ test("quality gate supports a trusted script validating a separate candidate che
   assert.match(gate, /QUALITY_SCOPE:-all/);
   assert.match(gate, /run_apple_checks/);
   assert.match(gate, /run_portable_checks/);
-  assert.match(gate, /-clonedSourcePackagesDirPath/);
+  const iosGate = await readFile(
+    new URL("../../../scripts/test-ios.sh", import.meta.url),
+    "utf8"
+  );
+  assert.match(gate, /"\$gate_root\/scripts\/test-ios\.sh" "\$project_root" "\$derived_data"/);
+  assert.match(iosGate, /-clonedSourcePackagesDirPath "\$XCODE_SOURCE_PACKAGES_PATH"/);
+  assert.match(iosGate, /-project "\$project_root\/iOS\/HealthDataImporterIOS\.xcodeproj"/);
+  assert.match(iosGate, /node "\$gate_root\/scripts\/select-ios-test-device\.mjs"/);
   assert.doesNotMatch(gate, /npm --prefix Tools\/openrouter-pr-review test/);
 });
 

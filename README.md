@@ -127,8 +127,13 @@ The app target has a **Generate App Environment** build phase. Debug builds may
 load the ignored root `.env` or `AppEnv.local`; process-environment values take
 precedence. An Xcode Cloud archive must provide `OPENROUTER_ENDPOINT` and
 `OPENROUTER_PROXY_AUTH_TOKEN` as workflow environment variables. The endpoint
-must be the HTTPS Cloudflare Worker URL and the proxy token must contain at least
-32 characters. The archive fails when either value is missing or when the
+must be a valid HTTPS Cloudflare Worker URL ending in `/v1/chat/completions`,
+with a valid hostname and port and no username, password, query, or fragment.
+Custom proxy domains and explicit HTTPS ports are supported. Direct OpenRouter
+hosts are rejected regardless of capitalization, port, path, or trailing dot.
+The proxy token must contain at least 32 characters. Release validation uses
+Python 3 (available with the Xcode command-line tools), parses locally without
+contacting the endpoint, and never includes input values in errors. The archive fails when either value is missing or when the
 endpoint points directly at OpenRouter, preventing a release with a broken
 hosted-model option. The generated `AppEnv.local` resource contains only
 `LLM_PROVIDER`, `OPENROUTER_ENDPOINT`, `OPENROUTER_MODEL`, and
@@ -590,7 +595,7 @@ Run the complete local quality gate with:
 ```
 
 The gate includes coverage thresholds, Worker tests, credential scanning, diff
-hygiene, warnings-as-errors, and an unsigned iOS simulator build. See
+hygiene, warnings-as-errors, and the complete iOS simulator UI suite with retained test results. See
 [`QUALITY.md`](QUALITY.md) for metrics, CI, mutation testing, live-model canaries,
 and release procedures.
 
