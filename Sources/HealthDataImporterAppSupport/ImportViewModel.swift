@@ -294,6 +294,8 @@ public struct ImportViewModelDependencies: Sendable {
     let sleep: TimeoutSleeper
     let uptime: UptimeProvider
     let recordTelemetry: TelemetryRecorder
+    let retrieveForReanalysis: @Sendable (StoredImportedFile, URL) async throws -> URL
+    let updateAnalysis: @Sendable (StoredImportedFile, ProcessedImport, HealthKitImportReceipt) async throws -> StoredImportedFile
 
     public init(
         process: @escaping Processor,
@@ -309,9 +311,13 @@ public struct ImportViewModelDependencies: Sendable {
         importTimeout: Duration = .seconds(300),
         sleep: TimeoutSleeper? = nil,
         uptime: @escaping UptimeProvider = { ProcessInfo.processInfo.systemUptime },
-        recordTelemetry: @escaping TelemetryRecorder = { _ in }
+        recordTelemetry: @escaping TelemetryRecorder = { _ in },
+        retrieveForReanalysis: @escaping @Sendable (StoredImportedFile, URL) async throws -> URL = { _, _ in throw ReanalysisError.unavailable },
+        updateAnalysis: @escaping @Sendable (StoredImportedFile, ProcessedImport, HealthKitImportReceipt) async throws -> StoredImportedFile = { _, _, _ in throw ReanalysisError.unavailable }
     ) {
         self.process = process
+        self.retrieveForReanalysis = retrieveForReanalysis
+        self.updateAnalysis = updateAnalysis
         self.prepare = prepare ?? { url, configuration, _ in
             PreparedImportWorkflow(
                 context: ImportPreparationContext(
@@ -358,7 +364,9 @@ public struct ImportViewModelDependencies: Sendable {
             importTimeout: importTimeout,
             sleep: sleep,
             uptime: uptime,
-            recordTelemetry: recorder
+            recordTelemetry: recorder,
+            retrieveForReanalysis: retrieveForReanalysis,
+            updateAnalysis: updateAnalysis
         )
     }
 
@@ -421,6 +429,12 @@ public struct ImportViewModelDependencies: Sendable {
         },
         stopSecurityScopedAccess: { url in
             url.stopAccessingSecurityScopedResource()
+        },
+        retrieveForReanalysis: { file, directory in
+            try await liveDocumentStore.retrieve(id: file.id, to: directory)
+        },
+        updateAnalysis: { file, processed, receipt in
+            try await liveDocumentStore.updateAnalysis(of: file, processedImport: processed, receipt: receipt)
         }
     )
 }
@@ -428,6 +442,49 @@ public struct ImportViewModelDependencies: Sendable {
 @MainActor
 @Observable
 public final class ImportViewModel {
+    @ObservationIgnored private var reanalysisFile: StoredImportedFile?
+    @ObservationIgnored private var reanalysisDirectory: URL?
+
+    public func reanalyse(_ file: StoredImportedFile) {
+        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else { return }
+        clearPendingReview()
+        guard file.hasOriginal else {
+            state = .failed(.init(title: "Re-analysis unavailable", message: ReanalysisError.missingOriginal.localizedDescription))
+            return
+        }
+        let operationID = UUID()
+        activeOperationID = operationID
+        state = .reading(fileName: file.fileName)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("reanalysis-\(UUID().uuidString)", isDirectory: true)
+        let retrieve = dependencies.retrieveForReanalysis
+        importTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try ReanalysisPolicy.savedKeys(in: file)
+                let url = try await ImportDeadline.run(timeout: dependencies.importTimeout, sleep: dependencies.sleep) {
+                    do {
+                        let url = try await retrieve(file, directory)
+                        try Task.checkCancellation()
+                        return url
+                    } catch {
+                        try? FileManager.default.removeItem(at: directory)
+                        throw error
+                    }
+                }
+                guard self.activeOperationID == operationID else {
+                    try? FileManager.default.removeItem(at: directory)
+                    return
+                }
+                self.reanalysisFile = file
+                self.reanalysisDirectory = directory
+                self.state = .idle
+                self.startImport(at: url)
+            } catch {
+                try? FileManager.default.removeItem(at: directory)
+                self.handleProcessingError(error, operationID: operationID)
+            }
+        }
+    }
     public private(set) var state: ImportWorkflowState = .idle
     public private(set) var storedFiles: [StoredImportedFile] = []
     public private(set) var storageWarning: String?
@@ -526,6 +583,7 @@ public final class ImportViewModel {
         guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else {
             return
         }
+        clearPendingReview()
         state = .selecting
     }
 
@@ -638,6 +696,7 @@ public final class ImportViewModel {
         importTask?.cancel()
         lastSelectedURL = nil
         clearPreparation()
+        clearPendingReview()
         state = .cancelled
     }
 
@@ -654,6 +713,7 @@ public final class ImportViewModel {
         }
         lastSelectedURL = nil
         clearPreparation()
+        clearPendingReview()
         state = .idle
     }
 
@@ -669,11 +729,15 @@ public final class ImportViewModel {
     }
 
     public func acceptReview() {
+        acceptReview(selectedIndices: nil)
+    }
+
+    public func acceptReview(selectedIndices: Set<Int>?) {
         guard case .reviewing(let presentation) = state else {
             return
         }
-        let readyObservations = presentation.readyObservations
-        guard !readyObservations.isEmpty else {
+        let readyObservations = presentation.readyObservations.filter { selectedIndices?.contains($0.index) ?? true }
+        guard !readyObservations.isEmpty || presentation.isReanalysis else {
             reviewFailure = ImportWorkflowFailure(
                 title: "No metrics are ready",
                 message: "Reject this import or review the validation results before continuing."
@@ -799,10 +863,13 @@ public final class ImportViewModel {
         operationID: UUID
     ) async throws {
         guard activeOperationID == operationID else { return }
-        let presentation = try ImportResultPresentation(
+        var presentation = try ImportResultPresentation(
             processedImport: processed,
             sourceFileName: sourceURL.lastPathComponent
         )
+        if let reanalysisFile {
+            presentation = try ReanalysisPolicy.prepareReview(presentation, previous: reanalysisFile)
+        }
         try Task.checkCancellation()
         guard activeOperationID == operationID else { return }
 
@@ -810,7 +877,7 @@ public final class ImportViewModel {
         pendingSourceURL = sourceURL
         reviewFailure = nil
         lastSelectedURL = nil
-        if workflowOptions.requireReview || presentation.completeness.isPartial {
+        if workflowOptions.requireReview || presentation.completeness.isPartial || presentation.isReanalysis {
             state = .reviewing(presentation)
             activeOperationID = nil
             importTask = nil
@@ -881,18 +948,26 @@ public final class ImportViewModel {
         presentation: ImportResultPresentation
     ) async {
         do {
-            try await dependencies.checkForDuplicate(sourceURL)
+            if reanalysisFile == nil { try await dependencies.checkForDuplicate(sourceURL) }
             try Task.checkCancellation()
             let receipt: HealthKitImportReceipt
             let notice: ImportWorkflowFailure?
             do {
-                receipt = try await dependencies.importReadyMetrics(pendingImport)
+                if pendingImport.observations.isEmpty {
+                    receipt = HealthKitImportReceipt(objects: [], measurementKeys: [])
+                } else {
+                    let keys = try pendingImport.observations.map(ReanalysisPolicy.key)
+                    let history = try JSONEncoder().encode(pendingImport.observations)
+                    let saved = try await dependencies.importReadyMetrics(pendingImport)
+                    receipt = HealthKitImportReceipt(objects: saved.objects,
+                                                     measurementKeys: keys, measurementHistory: history)
+                }
                 notice = nil
             } catch let error as HealthKitMetricImportError {
                 guard case .authorizationDenied = error else {
                     throw error
                 }
-                receipt = HealthKitImportReceipt(objects: [])
+                receipt = HealthKitImportReceipt(objects: [], measurementKeys: [])
                 notice = ImportWorkflowFailure(
                     title: "Apple Health access not granted",
                     message: "Your document was saved, but no metrics were added to Apple Health. You can allow access in Settings for future imports."
@@ -900,7 +975,14 @@ public final class ImportViewModel {
             }
             try Task.checkCancellation()
 
-            let archived = try await dependencies.archive(processedImport, sourceURL, receipt)
+            let archived: ArchivedImportResult
+            if let reanalysisFile {
+                let merged = try ReanalysisPolicy.merging(receipt, with: reanalysisFile)
+                let updated = try await dependencies.updateAnalysis(reanalysisFile, processedImport, merged)
+                archived = ArchivedImportResult(processedImport: processedImport, storedFile: updated, archiveWarning: nil)
+            } else {
+                archived = try await dependencies.archive(processedImport, sourceURL, receipt)
+            }
             let completedImport = ProcessedImport(
                 output: archived.processedImport.output,
                 documentDate: archived.processedImport.documentDate,
@@ -988,6 +1070,9 @@ public final class ImportViewModel {
     }
 
     private func clearPendingReview() {
+        if let reanalysisDirectory { try? FileManager.default.removeItem(at: reanalysisDirectory) }
+        reanalysisDirectory = nil
+        reanalysisFile = nil
         pendingProcessedImport = nil
         pendingSourceURL = nil
         reviewFailure = nil
@@ -1038,6 +1123,7 @@ public final class ImportViewModel {
     private func prepareWithDeadline(at url: URL, operationID: UUID) async throws -> PreparationOutcome {
         let prepare = dependencies.prepare
         let checkForDuplicate = dependencies.checkForDuplicate
+        let isReanalysis = reanalysisFile != nil
         let startAccess = dependencies.startSecurityScopedAccess
         let stopAccess = dependencies.stopSecurityScopedAccess
         let configuration = configuration
@@ -1046,7 +1132,7 @@ public final class ImportViewModel {
         return try await ImportDeadline.run(timeout: dependencies.importTimeout, sleep: dependencies.sleep) {
             let accessGranted = startAccess(url)
             defer { if accessGranted { stopAccess(url) } }
-            try await checkForDuplicate(url)
+            if !isReanalysis { try await checkForDuplicate(url) }
             try Task.checkCancellation()
             let progress: ImportProgressHandler = { stage in
                 await viewModel.apply(stage, fileName: url.lastPathComponent, operationID: operationID)

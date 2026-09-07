@@ -351,6 +351,21 @@ the store fetches recently saved record IDs directly; it retains no additional
 document-content cache. Missing/deleted records are not resurrected, and other
 storage failures remain visible as warnings.
 
+The Summary screen offers **Re-analyse document** while the original remains
+available. It uses the current settings and model version through the same
+preparation, extraction, and validation flow, and always pauses for review.
+Previously saved measurements remain visible as **Already saved**, without
+selection controls. New validated measurements can be selected for Apple Health;
+Save Analysis alone updates the archived analysis without additional health writes.
+The existing document ID, original file, import timestamp, and previous HealthKit
+receipt history are retained. Cancelling review leaves the archive unchanged.
+Temporary retrieved copies are removed when the workflow is discarded or completed.
+Legacy receipts are used only when their complete write history can be established;
+otherwise re-analysis fails safely instead of risking duplicate writes. Saved-value
+matching is conservative at the existing day-level measurement precision: identical
+type, canonical value/unit, and date are treated as already saved in that document.
+No new CloudKit field or production schema deployment is required.
+
 On iOS, successful imports are stored in the signed-in user's private CloudKit
 database, not in the app developer's account and not as visible files in iCloud
 Drive. The original document is a CloudKit asset. Its safe original filename is

@@ -1102,6 +1102,37 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testReanalysisKeepsSavedMeasurementsVisibleWithoutSelectionControls() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "reanalysisReview"
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 10))
+        let savedMeasurement = app.descendants(matching: .any)["review-observation-0"]
+        XCTAssertTrue(savedMeasurement.label.contains("Already saved"))
+        XCTAssertFalse(app.buttons["select-measurement-0"].exists)
+        let newMeasurement = app.buttons["select-measurement-1"]
+        XCTAssertTrue(reveal(newMeasurement, in: app))
+        XCTAssertEqual(newMeasurement.value as? String, "Selected")
+        newMeasurement.tap()
+        XCTAssertEqual(newMeasurement.value as? String, "Not selected")
+        newMeasurement.tap()
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "reanalysis-saved-and-new"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        let save = app.buttons["accept-ready-metrics"]
+        XCTAssertTrue(reveal(save, in: app))
+        save.tap()
+        XCTAssertTrue(app.alerts["Selected: 1"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+        app.launch()
+        let reanalyse = app.buttons["reanalyse-document"]
+        XCTAssertTrue(reveal(reanalyse, in: app))
+        reanalyse.tap()
+        XCTAssertTrue(app.alerts["Re-analysis requested"].waitForExistence(timeout: 5))
+    }
+
     func testSettingsInstallsBundledSampleFilesAndShowsAccessibleFeedback() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
