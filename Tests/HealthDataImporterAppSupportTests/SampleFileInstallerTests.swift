@@ -1,6 +1,49 @@
 import Foundation
 import Testing
+@testable import HealthDataImporterCore
 @testable import HealthDataImporterAppSupport
+
+@Test func sampleInstallerMakesWorkbookAndHTMLAvailableWithExactBytes() throws {
+    let fixture = try SampleInstallerFixture()
+    defer { fixture.remove() }
+    let workbook = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Samples/dummy_health_measurements.xlsx")
+    let bytes = try Data(contentsOf: workbook)
+    try bytes.write(to: fixture.source.appendingPathComponent("measurements.XlSx"))
+    try fixture.writeSource("report.HTML", bytes: Array("<p>Weight 70 kg</p>".utf8))
+    try fixture.writeSource("report.htm", bytes: Array("<p>Glucose 5 mmol/L</p>".utf8))
+    try fixture.writeSource("legacy.xls", bytes: [1])
+    try fixture.writeSource("expectation.json", bytes: [2])
+    try fixture.writeSource(".hidden.xlsx", bytes: [3])
+    try FileManager.default.createDirectory(at: fixture.source.appendingPathComponent("folder.xlsx"), withIntermediateDirectories: false)
+    try FileManager.default.createSymbolicLink(at: fixture.source.appendingPathComponent("linked.xlsx"), withDestinationURL: workbook)
+
+    let result = try fixture.installer.install()
+    #expect(Set(result.installedFileNames) == ["measurements.XlSx", "report.HTML", "report.htm"])
+    #expect(result.installedCount == 3)
+    let installed = result.destinationDirectory.appendingPathComponent("measurements.XlSx")
+    #expect(try Data(contentsOf: installed) == bytes)
+    for name in ["report.HTML", "report.htm"] {
+        #expect(try Data(contentsOf: result.destinationDirectory.appendingPathComponent(name)) == Data(contentsOf: fixture.source.appendingPathComponent(name)))
+    }
+    #expect(try installed.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    #expect(try result.destinationDirectory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    let document = try DocumentReader.importDocument(from: installed)
+    #expect(document.text.contains("Row 31:"))
+    #expect(document.text.contains("2026-07-01 08:00:00Z"))
+}
+
+@Test func sampleInstallerRejectsOnlyUnsupportedOrUnsafeCandidates() throws {
+    let fixture = try SampleInstallerFixture()
+    defer { fixture.remove() }
+    try fixture.writeSource("legacy.xls", bytes: [1])
+    try fixture.writeSource(".hidden.xlsx", bytes: [2])
+    try FileManager.default.createDirectory(at: fixture.source.appendingPathComponent("folder.html"), withIntermediateDirectories: false)
+    try FileManager.default.createSymbolicLink(at: fixture.source.appendingPathComponent("linked.xlsx"), withDestinationURL: fixture.source.appendingPathComponent("legacy.xls"))
+    #expect(throws: SampleFileInstallerError.noSupportedSamples) { try fixture.installer.install() }
+    #expect(!FileManager.default.fileExists(atPath: fixture.destination.path))
+}
 
 @Test func sampleInstallerCopiesEveryPDFWithItsOriginalNameAndBytes() throws {
     let fixture = try SampleInstallerFixture()
@@ -48,7 +91,7 @@ import Testing
     let fixture = try SampleInstallerFixture()
     defer { fixture.remove() }
 
-    #expect(throws: SampleFileInstallerError.noSamplePDFs) {
+    #expect(throws: SampleFileInstallerError.noSupportedSamples) {
         try fixture.installer.install()
     }
 }
@@ -95,8 +138,8 @@ import Testing
             == "The bundled sample files are unavailable. Reinstall the app and try again."
     )
     #expect(
-        SampleFileInstallerError.noSamplePDFs.errorDescription
-            == "No sample PDF files were found in this version of the app."
+        SampleFileInstallerError.noSupportedSamples.errorDescription
+            == "No sample PDF, HTML or XLSX files were found in this version of the app."
     )
     #expect(throws: SampleFileInstallerError.bundledSamplesUnavailable) {
         try SampleFileInstaller.live(

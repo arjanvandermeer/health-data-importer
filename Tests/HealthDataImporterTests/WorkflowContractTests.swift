@@ -372,7 +372,9 @@ import Testing
     #expect(settingsSource.contains("exclamationmark.triangle.fill"))
     #expect(settingsSource.contains("sample-files-installed"))
     #expect(settingsSource.contains("sample-files-install-error"))
-    #expect(installer.contains("pathExtension.lowercased() == \"pdf\""))
+    // #210 makes the bundled workbook and HTML samples available alongside PDFs.
+    #expect(installer.contains("[\"pdf\", \"html\", \"htm\", \"xlsx\"].contains(url.pathExtension.lowercased())"))
+    #expect(installer.contains("values.isRegularFile == true && values.isSymbolicLink != true"))
     #expect(installer.contains("for: .documentDirectory"))
     #expect(installer.contains("FileProtectionType.complete"))
     #expect(installer.contains("isExcludedFromBackup = true"))

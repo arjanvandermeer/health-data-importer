@@ -561,15 +561,18 @@ PDF extraction records which pages have readable text. A page with no extractabl
 
 All app paths prepare before execution. Complete documents pause only when Before Analysis is enabled; missing-page consent cannot be disabled. Changing provider, credentials, endpoint, model, or prompt-path settings rebuilds a paused preparation. The model request and token mapping are immutable after preparation. Deadline and cancellation handling is shared, and late completions cannot overwrite a newer import.
 
-Sample PDF inputs live in `Samples/`. The iOS target includes that directory as
-a folder resource rather than listing individual files. Add or remove a PDF in
+Sample PDF, HTML and XLSX inputs live in `Samples/`. The iOS target includes that directory as
+a folder resource rather than listing individual files. Add or remove a supported sample in
 `Samples/` and the next app build picks it up without a Swift or Xcode project
 edit. In the app, open **Home → Settings → Developer Options** and choose
-**Install Sample Files**. The app copies every bundled PDF byte-for-byte to the
+**Install Sample Files**. The app copies every bundled PDF, HTML (`.html`/`.htm`) and XLSX byte-for-byte to the
 on-device **Health Importer Samples** folder, replaces the folder safely when
 run again, applies complete file protection, and excludes the copies from
 backup. The folder is available in Files under **On My iPhone → Health Importer**.
-The expected-result JSON fixtures remain test-only and are not copied.
+The expected-result JSON fixtures, legacy XLS files, hidden files, directories
+and symbolic links are not copied. The installed samples include
+`dummy_health_measurements.xlsx`, the 30-row fictional workbook used for XLSX
+import validation. Installation does not analyze documents or write Apple Health.
 
 ## Tokenization and privacy
 
