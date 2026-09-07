@@ -143,7 +143,7 @@ struct ImportHomeView: View {
         }
         .fileImporter(
             isPresented: filePickerPresentation,
-            allowedContentTypes: [.pdf, .html],
+            allowedContentTypes: [.pdf, .html, UTType(filenameExtension: "xlsx")!],
             allowsMultipleSelection: false
         ) { result in
             SentryImportTelemetry.recordAction("file_picker_completed")

@@ -934,6 +934,33 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertEqual(accept.frame.width, reject.frame.width, accuracy: 1)
     }
 
+    func testWorkbookReviewShowsDistinctTimesAndSelection() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewPushed"
+        app.launchEnvironment["UI_TEST_WORKBOOK_REVIEW"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.descendants(matching: .any)["review-document-context"].label, "Dummy Health Measurements")
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 60 Metrics")
+        let first = app.descendants(matching: .any)["review-observation-0"]
+        let later = app.descendants(matching: .any)["review-observation-2"]
+        XCTAssertTrue(first.label.contains("1 Jul 2026"))
+        let firstTime = try XCTUnwrap(first.label.range(of: #"\b\d{1,2}:\d{2}\b"#, options: .regularExpression))
+        let laterTime = try XCTUnwrap(later.label.range(of: #"\b\d{1,2}:\d{2}\b"#, options: .regularExpression))
+        XCTAssertNotEqual(String(first.label[firstTime]), String(later.label[laterTime]))
+        XCTAssertEqual(app.buttons["select-measurement-0"].value as? String, "Selected")
+        app.buttons["select-measurement-0"].tap()
+        XCTAssertEqual(app.buttons["select-measurement-0"].value as? String, "Not selected")
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 59 Metrics")
+        XCTAssertTrue(app.buttons["review-filter-ready"].label.contains("60"))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "xlsx-review-selection"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.terminate()
+    }
+
     func testReviewEmptyFilterAndDebugVisibilityStates() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewReadyOnly"

@@ -23,9 +23,13 @@ let package = Package(
             targets: ["HealthDataImporter"]
         )
     ],
+    dependencies: [
+        .package(url: "https://github.com/weichsel/ZIPFoundation.git", exact: "0.9.20")
+    ],
     targets: [
         .target(
             name: "HealthDataImporterCore",
+            dependencies: [.product(name: "ZIPFoundation", package: "ZIPFoundation")],
             resources: [
                 .process("Resources")
             ]
@@ -44,7 +48,7 @@ let package = Package(
         ),
         .testTarget(
             name: "HealthDataImporterTests",
-            dependencies: ["HealthDataImporterCore"]
+            dependencies: ["HealthDataImporterCore", .product(name: "ZIPFoundation", package: "ZIPFoundation")]
         ),
         .testTarget(
             name: "HealthDataImporterCLIKitTests",

@@ -28,19 +28,24 @@ import HealthDataImporterCore
 
 @MainActor
 @Test(arguments: [false, true])
-func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
+func malformedXLSXPickerAndExternalSelectionCannotArchiveOrWrite(external: Bool) async throws {
     let processes = LockedCounter()
     let archives = LockedCounter()
     let writes = LockedCounter()
     let viewModel = ImportViewModel(
         configuration: appSupportTestConfiguration,
         dependencies: makeDependencies(
-            process: { _, _, _ in processes.increment(); return makeValidatedImport() },
+            process: { url, configuration, _ in
+                processes.increment()
+                return try await HealthDataImporterEngine.processImport(at: url, configuration: configuration)
+            },
             archiveCalls: archives,
             importReadyMetrics: { _ in writes.increment(); return HealthKitImportReceipt(objects: []) }
         )
     )
-    let url = URL(fileURLWithPath: "/tmp/report.XLSX")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".XLSX")
+    try Data("not a workbook".utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
     if external {
         viewModel.handleExternalDocument(url)
     } else {
@@ -48,11 +53,31 @@ func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
         viewModel.handleFileSelection(.success([url]))
     }
     await viewModel.waitForCurrentImport()
-    #expect(viewModel.state.failure?.title == "Unsupported document")
-    #expect(viewModel.state.failure?.message.contains("Spreadsheet import is not supported yet") == true)
-    #expect(processes.value == 0)
+    #expect(viewModel.state.failure?.title == "Analysis couldn’t be completed")
+    #expect(viewModel.state.failure?.message == "This spreadsheet is unreadable or uses unsupported features. Choose an unencrypted XLSX file with values instead of formulas.")
+    #expect(viewModel.state.failure?.technicalDetails == "Spreadsheet validation failed.")
+    #expect(processes.value == 1)
     #expect(archives.value == 0)
     #expect(writes.value == 0)
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func xlsxPickerAndExternalSelectionReachReview(external: Bool) async {
+    let processes = LockedCounter()
+    let model = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies(
+        process: { url, _, _ in
+            #expect(url.pathExtension == "XLSX")
+            processes.increment()
+            return makeValidatedImport()
+        }
+    ))
+    let url = URL(fileURLWithPath: "/tmp/report.XLSX")
+    if external { model.handleExternalDocument(url) }
+    else { model.beginSelection(); model.handleFileSelection(.success([url])) }
+    await model.waitForCurrentImport()
+    #expect(processes.value == 1)
+    #expect(model.state.reviewResult != nil)
 }
 
 @MainActor
@@ -988,7 +1013,7 @@ func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
     await viewModel.waitForCurrentImport()
 
     #expect(viewModel.state.failure?.title == "Unsupported document")
-    #expect(viewModel.state.failure?.message.contains("Select a PDF or HTML document") == true)
+    #expect(viewModel.state.failure?.message.contains("Select a PDF, HTML or XLSX document") == true)
     #expect(processCalls.value == 0)
     #expect(starts.value == 0)
 }

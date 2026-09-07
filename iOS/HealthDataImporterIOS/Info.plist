@@ -19,6 +19,7 @@
 			<array>
 				<string>com.adobe.pdf</string>
 				<string>public.html</string>
+				<string>org.openxmlformats.spreadsheetml.sheet</string>
 			</array>
 		</dict>
 	</array>

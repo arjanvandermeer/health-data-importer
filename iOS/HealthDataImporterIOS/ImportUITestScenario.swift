@@ -80,7 +80,9 @@ struct ImportUITestScenarioView: View {
             }
         } else if scenario == .reviewPushed {
             PushedReviewUITestScenarioView(
-                result: ProcessInfo.processInfo.environment["UI_TEST_REVIEW_LONG"] == "1"
+                result: ProcessInfo.processInfo.environment["UI_TEST_WORKBOOK_REVIEW"] == "1"
+                    ? Self.sampleWorkbookReview
+                    : ProcessInfo.processInfo.environment["UI_TEST_REVIEW_LONG"] == "1"
                     ? Self.sampleLongReview
                     : (ProcessInfo.processInfo.environment["UI_TEST_REVIEW_READY_ONLY"] == "1"
                         ? Self.sampleReadyOnlyReview : Self.sampleReview)
@@ -474,6 +476,26 @@ struct ImportUITestScenarioView: View {
         ),
         sourceFileName: "Health Check - June 2025.pdf"
     )
+
+    private static let sampleWorkbookReview: ImportResultPresentation = {
+        var output = try! JSONSerialization.jsonObject(with: Data(sampleOutput.utf8)) as! [String: Any]
+        let rows: [[String: Any]] = (0..<60).map { index in
+            let row = index / 2
+            let weight = index.isMultiple(of: 2)
+            let value = weight ? Double(700 + row) / 10 : Double(45 + row % 10) / 10
+            return ["index": index, "name": weight ? "Weight" : "Blood Glucose", "value": String(value),
+                    "unit": weight ? "kg" : "mmol/L", "canonicalUnit": weight ? "kg" : "mmol/L",
+                    "canonicalValue": value, "date": String(format: "2026-07-%02d", 1 + row / 2),
+                    "time": row.isMultiple(of: 2) ? "08:00:00Z" : "20:00:00Z", "decision": "accept",
+                    "appleHealthKey": weight ? "HKQuantityTypeIdentifierBodyMass" : "HKQuantityTypeIdentifierBloodGlucose",
+                    "appleHealthCategory": weight ? "bodyMeasurement" : "vital", "reasons": []]
+        }
+        output["validation"] = ["summary": ["totalObservations": 60, "accepted": 60, "rejected": 0, "unsupported": 0], "observations": rows]
+        output["extraction"] = ["observations": rows]
+        return try! ImportResultPresentation(processedImport: .init(
+            output: String(decoding: try! JSONSerialization.data(withJSONObject: output), as: UTF8.self), documentDate: nil
+        ), sourceFileName: "dummy_health_measurements.xlsx")
+    }()
 
     // Match the reported long-to-empty transition: 8 ready, 0 rejected, 11 unsupported.
     private static let sampleLongReview: ImportResultPresentation = {

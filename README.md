@@ -157,8 +157,8 @@ Review, Documents, and Summary.
 Upload shows one of seven approved doctor portraits for the current app session.
 The Upload Health Document button includes the selected model and on-device or
 remote processing description beneath its title, also available to VoiceOver.
-View Uploaded Documents opens the archive. The picker offers only PDF and HTML because
-those are the formats currently extractable on iOS. OCR and prompt-injection
+View Uploaded Documents opens the archive. The picker offers PDF, HTML and XLSX,
+which can be extracted locally on iOS. OCR and prompt-injection
 validation happen locally first. When **Before analysis** is on under Settings >
 **Import Workflow**,
 Before Analysis then shows the file metadata, selected model and privacy mode,
@@ -192,7 +192,7 @@ Processing preserves the filename and selected-model context, and reports the
 real OCR, model-analysis, and Apple Health compatibility-validation stages. Its
 diagnostic buttons expose only representations that are available at that moment;
 model response and untokenized output stay disabled until produced.
-PDF and HTML are also registered as document types. From Files, Mail, or another
+PDF, HTML and XLSX are also registered as document types. From Files, Mail, or another
 document provider, choose **Open in Health Importer** to launch the existing app
 and send the selected file through the same import pipeline. This uses iOS
 document opening rather than a Share Extension: Apple does not allow Share
@@ -203,7 +203,7 @@ response, and untokenized output; it prevents a late model result from being
 displayed or archived. Each active preparation or analysis phase has a five-minute
 deadline measured by a cancellation-aware continuous clock. The default timer is
 owned by the app-support module; tests can still inject a controlled timer.
-PDF and HTML
+PDF, HTML and XLSX
 reading runs away from the main UI thread and checks for cancellation while
 extracting. A timeout produces a recoverable error and a late model response can
 never be archived.
@@ -440,7 +440,7 @@ type with one Asset field named `documentAsset` and the encrypted fields
 `healthKitReceiptJSON`. Promote that schema to production before distributing
 a TestFlight build that uses this storage path.
 
-PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
+PDF, HTML and XLSX extraction are available in the app. Other Office document extraction remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
 
 ## Cloudflare Worker Proxy
 
@@ -539,9 +539,13 @@ The Worker injects `OPENROUTER_API_KEY` server-side and forwards authenticated O
 
 ## Supported inputs
 
-The importer reads PDF, HTML, DOC, DOCX, RTF, ODT, and PPTX. PDFs are supported when the PDF has selectable text; scanned PDFs need OCR before import.
+The importer reads PDF, HTML, XLSX, DOC, DOCX, RTF, ODT, and PPTX. PDFs are supported when the PDF has selectable text; scanned PDFs need OCR before import.
 
-XLSX import is not supported yet. It will remain disabled until measurements from multiple dates can be associated with their source evidence reliably. Previously archived spreadsheets can still be retrieved or deleted. The existing spreadsheet parser and its tests are retained for future re-enablement, but it is not registered for imports.
+XLSX imports use a pinned ZIPFoundation reader on iOS and macOS, with a 16 MiB compressed limit, 8 MiB per-entry limit, 32 MiB total expanded limit and 1,000-entry limit. ZIP64, multipart, encrypted, corrupt, duplicate-path and unsafe-path archives are rejected. Workbook relationships determine sheet order; sheet names, row numbers and cell coordinates remain in extracted text. Explicit heading units are repeated beside their corresponding values. Neither formulas nor external references are evaluated; export formula cells as values first. Legacy `.xls` is not supported.
+
+Excel 1900 and 1904 date systems are supported for explicit date styles, with the fictitious 1900 leap day rejected. Date-only cells never acquire a time; date/time cells retain second precision. A `Timestamp (UTC)` heading explicitly supplies UTC for Excel serial dates; otherwise the existing local-time interpretation applies. ISO date cells and text remain source-visible; ambiguous text dates are not guessed. Unsupported formats, merged cells, invalid references, booleans, error cells and precision-losing conversions are rejected before model calls.
+
+`Samples/dummy_health_measurements.xlsx` contains exactly 30 fictional rows with timestamps every 12 hours from 2026-07-01 08:00 UTC, weight `70 + rowIndex/10` kg and glucose `4.5 + (rowIndex % 10)/10` mmol/L (zero-based index). All 60 values are tested through source-date validation. Cell coordinates are rendered as separate column and row components, such as `[column B; row 12]`, so `B12` cannot be mistaken for a vitamin measurement. Converted dates also retain the original Excel serial and date system in the extracted text. Existing archive retrieval and deletion remain unchanged.
 
 The preparation limit is 90,000 extracted characters; provider context limits can be smaller. The local evidence scanner records exact retained and omitted source spans and pages. If any non-whitespace source content would be omitted, analysis stops before a model call and asks for smaller files. Removing whitespace alone is harmless normalization. Automatic section-by-section processing is not implemented.
 
