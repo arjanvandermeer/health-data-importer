@@ -788,3 +788,17 @@ private func pngDimensions(_ data: Data) -> [UInt32]? {
     let height = data[20..<24].reduce(UInt32.zero) { ($0 << 8) | UInt32($1) }
     return [width, height]
 }
+
+@Test func iosMobileVitalsDoesNotBecomeAChildOfTheLaunchProfiler() throws {
+    let telemetry = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/SentryImportTelemetry.swift"),
+        encoding: .utf8
+    )
+    // Sentry 9.24 only attaches display measurements to root transactions.
+    // Trace-lifecycle launch profiling makes SwiftUI ui.load a child of `launch`.
+    #expect(telemetry.contains("$0.profileAppStarts = false"))
+    #expect(!telemetry.contains("$0.profileAppStarts = true"))
+    #expect(telemetry.contains("options.enableTimeToFullDisplayTracing = true"))
+    #expect(telemetry.contains("options.enablePreWarmedAppStartTracing = true"))
+}

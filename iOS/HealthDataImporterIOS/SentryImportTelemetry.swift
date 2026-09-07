@@ -10,8 +10,14 @@ enum SentryImportTelemetry {
     }
 
     static func start() {
-        guard let dsn = Bundle.main.object(forInfoDictionaryKey: "SentryDSN") as? String,
-              dsn.hasPrefix("https://") else {
+        var configuredDSN = Bundle.main.object(forInfoDictionaryKey: "SentryDSN") as? String
+#if DEBUG
+        if ProcessInfo.processInfo.environment["UI_TEST_MOBILE_VITALS"] == "1" {
+            configuredDSN = "https://public@127.0.0.1/1"
+            UserDefaults.standard.removeObject(forKey: "ui-test.mobile-vitals")
+        }
+#endif
+        guard let dsn = configuredDSN, dsn.hasPrefix("https://") else {
             return
         }
 
@@ -44,12 +50,33 @@ enum SentryImportTelemetry {
             options.configureProfiling = {
                 $0.sessionSampleRate = 1.0
                 $0.lifecycle = .trace
-                $0.profileAppStarts = true
+                // In Sentry 9.24 the launch profiler reparents SwiftUI ui.load spans,
+                // preventing its root-only TTID/TTFD tracker from attaching.
+                // Keep normal trace profiling and app-start tracing enabled.
+                $0.profileAppStarts = false
             }
 
 #if DEBUG
             options.debug = true
             options.environment = "development"
+            if ProcessInfo.processInfo.environment["UI_TEST_MOBILE_VITALS"] == "1" {
+                // Inspect synthetic SDK output locally; never send this test to Sentry.
+                options.debug = false
+                options.enableAutoSessionTracking = false
+                options.enableLogs = false
+                options.enableMetrics = false
+                options.beforeSend = { event in
+                    let payload = event.serialize()
+                    if payload["transaction"] as? String == "Import Home",
+                       let measurements = payload["measurements"] as? [String: Any] {
+                        UserDefaults.standard.set(
+                            measurements.keys.sorted().joined(separator: ","),
+                            forKey: "ui-test.mobile-vitals"
+                        )
+                    }
+                    return nil
+                }
+            }
 #else
             options.debug = false
             options.environment = "production"

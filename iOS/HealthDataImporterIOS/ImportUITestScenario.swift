@@ -46,6 +46,7 @@ enum ImportUITestScenario: String {
 struct ImportUITestScenarioView: View {
     let scenario: ImportUITestScenario
     @State private var uploadRequested = false
+    @State private var mobileVitals = "waiting"
     @State private var partialAction: String?
 
     private let providerCapability = ImportProviderCapability(
@@ -66,6 +67,17 @@ struct ImportUITestScenarioView: View {
                 ),
                 dependencies: Self.startupStorageFailureDependencies
             )
+            .overlay(alignment: .bottom) {
+                if ProcessInfo.processInfo.environment["UI_TEST_MOBILE_VITALS"] == "1" {
+                    Text(mobileVitals).accessibilityIdentifier("mobile-vitals-measurements")
+                        .task {
+                            while !Task.isCancelled {
+                                mobileVitals = UserDefaults.standard.string(forKey: "ui-test.mobile-vitals") ?? "waiting"
+                                try? await Task.sleep(for: .milliseconds(100))
+                            }
+                        }
+                }
+            }
         } else if scenario == .reviewPushed {
             PushedReviewUITestScenarioView(
                 result: ProcessInfo.processInfo.environment["UI_TEST_REVIEW_LONG"] == "1"

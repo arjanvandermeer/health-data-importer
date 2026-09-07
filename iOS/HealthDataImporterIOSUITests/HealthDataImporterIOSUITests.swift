@@ -5,6 +5,28 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testMobileVitalsSurviveRepeatedLaunches() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "startupStorageFailure"
+        app.launchEnvironment["UI_TEST_MOBILE_VITALS"] = "1"
+        app.launchArguments += ["-health-data-importer.settings.v1.requireFaceID", "NO"]
+        // Profiling configuration is persisted for the next process launch.
+        // The first launch may inherit configuration from an older installation.
+        app.launch()
+        XCTAssertTrue(app.buttons["upload-health-document"].waitForExistence(timeout: 10))
+        app.terminate()
+        for _ in 0..<2 {
+            app.launch()
+            let timings = app.staticTexts["mobile-vitals-measurements"]
+            let measured = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                "time_to_initial_display", "time_to_full_display")
+            expectation(for: measured, evaluatedWith: timings)
+            waitForExpectations(timeout: 20)
+            XCTAssertTrue(app.buttons["upload-health-document"].isHittable)
+            app.terminate()
+        }
+    }
+
     func testProductionRootRemainsVisibleAfterStartup() throws {
         let app = XCUIApplication()
         app.launchArguments += [
