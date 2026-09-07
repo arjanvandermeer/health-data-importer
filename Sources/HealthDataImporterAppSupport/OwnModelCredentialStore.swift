@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import HealthDataImporterCore
 
 @MainActor
 protocol ModelKeychainAccess {
@@ -38,6 +39,21 @@ public final class OwnModelCredentialStore {
     public convenience init() { self.init(keychain: SystemModelKeychainAccess()) }
 
     init(keychain: any ModelKeychainAccess) { self.keychain = keychain }
+
+    public func extractionConfiguration(
+        for configuration: OwnModelConfiguration,
+        tokenizeModelData: Bool = true
+    ) throws -> LLMConfiguration {
+        guard let key = try apiKey(for: configuration) else { throw OwnModelCredentialError.missingKey }
+        return LLMConfiguration(
+            apiKey: key,
+            model: configuration.model,
+            apiKeySource: "user-keychain",
+            endpoint: configuration.endpoint,
+            tokenizeModelData: tokenizeModelData,
+            hostedAuthentication: .directAPIKey
+        )
+    }
 
     public func save(_ apiKey: String, for configuration: OwnModelConfiguration) throws {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -96,12 +112,14 @@ public final class OwnModelCredentialStore {
 }
 
 public enum OwnModelCredentialError: Error, LocalizedError, Equatable {
+    case missingKey
     case invalidKey
     case invalidStoredKey
     case storageFailure(Int32)
 
     public var errorDescription: String? {
         switch self {
+        case .missingKey: "Enter an API key for this server before continuing."
         case .invalidKey: "Enter a valid API key."
         case .invalidStoredKey: "The saved API key could not be read. Please enter it again."
         case .storageFailure: "The API key could not be accessed securely. Unlock this device and try again."

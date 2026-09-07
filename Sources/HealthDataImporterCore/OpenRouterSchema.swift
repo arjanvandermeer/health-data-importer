@@ -6,7 +6,7 @@ struct ChatCompletionRequest: Encodable {
     let seed: Int?
     let maxTokens: Int
     let responseFormat: ResponseFormat
-    let provider: ProviderPreferences
+    let provider: ProviderPreferences?
 
     enum CodingKeys: String, CodingKey {
         case model

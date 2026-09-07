@@ -183,6 +183,69 @@ private actor CapturingPreparedTransport: OpenRouterTransport {
     #expect(responseFormat["type"] as? String == "json_schema")
 }
 
+@Test func userOwnedRequestsUseOnlyTheEndpointBoundAPIKey() throws {
+    for host in ["models.example", "openrouter.ai"] {
+        let endpoint = URL(string: "https://\(host)/v1/chat/completions")!
+        let configuration = LLMConfiguration(
+            apiKey: "user-key", proxyAuthToken: "must-not-be-used", model: "user/model",
+            apiKeySource: "test", endpoint: endpoint, hostedAuthentication: .directAPIKey
+        )
+        let request = try OpenRouterRequestBuilder().makeRequest(
+            for: testModelDocument(text: "Height TOKEN_AAAA cm"), configuration: configuration,
+            prompt: ResolvedPrompt(content: "instructions", source: .builtInDefault)
+        )
+        #expect(request.url == endpoint)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer user-key")
+        let body = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["model"] as? String == "user/model")
+        #expect((json["response_format"] as? [String: Any])?["type"] as? String == "json_schema")
+        #expect((json["provider"] != nil) == (host == "openrouter.ai"))
+    }
+}
+
+@Test func userOwnedRequestsRejectMissingCredentialsUnsafeDestinationsAndProxyConflicts() {
+    for (endpoint, key, requiresProxy) in [
+        ("https://models.example/v1", "", false),
+        ("https://models.example/v1", "key\nheader", false),
+        ("http://models.example/v1", "key", false),
+        ("https://user:password@models.example/v1", "key", false),
+        ("https://models.example/v1?secret=value", "key", false),
+        ("https://models.example/v1#fragment", "key", false),
+        ("https://models.example/v1", "key", true)
+    ] {
+        let configuration = LLMConfiguration(
+            apiKey: key, proxyAuthToken: "must-not-fallback", model: "user/model", apiKeySource: "test",
+            endpoint: URL(string: endpoint)!, requiresProxy: requiresProxy, hostedAuthentication: .directAPIKey
+        )
+        #expect(throws: HostedModelConfigurationError.unavailable) {
+            try OpenRouterRequestBuilder().makeRequest(
+                for: testModelDocument(text: "Height TOKEN_AAAA cm"), configuration: configuration,
+                prompt: ResolvedPrompt(content: "instructions", source: .builtInDefault)
+            )
+        }
+    }
+}
+
+@Test func userOwnedUnauthorizedResponseIsNotMisreportedAsManagedProxyFailure() async throws {
+    let provider = OpenRouterModelProvider(transport: StubOpenRouterTransport(
+        data: Data("private-provider-body".utf8), response: testHTTPResponse(statusCode: 401)
+    ))
+    let configuration = LLMConfiguration(
+        apiKey: "user-key", model: "user/model", apiKeySource: "test",
+        endpoint: URL(string: "https://models.example/v1/chat/completions")!, hostedAuthentication: .directAPIKey
+    )
+    do {
+        _ = try await provider.extractAppleHealthData(
+            from: testModelDocument(text: "Height TOKEN_AAAA cm"), configuration: configuration,
+            prompt: ResolvedPrompt(content: "instructions", source: .builtInDefault)
+        )
+        Issue.record("An unauthorized response must fail.")
+    } catch LLMClientError.modelProviderAuthenticationFailed {
+        #expect(!LLMClientError.modelProviderAuthenticationFailed.localizedDescription.contains("private-provider-body"))
+    }
+}
+
 @Test func openRouterProviderUsesInjectedTransportAndReturnsUnnormalizedContent() async throws {
     let content = #"{"observations":[{"name":"Activity","value":null}]}"#
     let transport = StubOpenRouterTransport(
