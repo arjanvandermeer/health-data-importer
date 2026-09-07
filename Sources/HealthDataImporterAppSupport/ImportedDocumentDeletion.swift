@@ -1,6 +1,20 @@
 import Foundation
 import HealthDataImporterCore
 
+public enum ImportedDocumentDeletionError: LocalizedError {
+    case analysisChanged
+    case analysisDeletionUnavailable
+
+    public var errorDescription: String? {
+        switch self {
+        case .analysisChanged:
+            "The saved analysis changed on another device. Reopen the document to refresh it before trying deletion again. The original document has been kept."
+        case .analysisDeletionUnavailable:
+            "Deleting analyzed values is unavailable. Nothing was deleted."
+        }
+    }
+}
+
 struct HealthKitDeletionFailure: Hashable, Sendable {
     let reference: HealthKitImportedObjectReference
     let reason: String
@@ -73,21 +87,38 @@ public struct ImportedDocumentDeletionCoordinator: Sendable {
         },
         deleteDocument: { id in
             try await CloudKitImportedDocumentStore().delete(id: id)
+        },
+        clearAnalysis: { file in
+            try await CloudKitImportedDocumentStore().removeAnalysis(of: file)
         }
     )
 
     private let deleteHealthData: @Sendable (HealthKitImportReceipt) async throws -> Void
     private let deleteDocument: @Sendable (UUID) async throws -> Void
+    private let clearAnalysis: (@Sendable (StoredImportedFile) async throws -> StoredImportedFile)?
 
     init(
         deleteHealthData: @escaping @Sendable (HealthKitImportReceipt) async throws -> Void,
-        deleteDocument: @escaping @Sendable (UUID) async throws -> Void
+        deleteDocument: @escaping @Sendable (UUID) async throws -> Void,
+        clearAnalysis: (@Sendable (StoredImportedFile) async throws -> StoredImportedFile)? = nil
     ) {
         self.deleteHealthData = deleteHealthData
         self.deleteDocument = deleteDocument
+        self.clearAnalysis = clearAnalysis
+    }
+
+    public func deleteAnalysis(_ file: StoredImportedFile) async throws -> StoredImportedFile {
+        try Task.checkCancellation()
+        guard let clearAnalysis else { throw ImportedDocumentDeletionError.analysisDeletionUnavailable }
+        if let receipt = file.healthKitImportReceipt {
+            try await deleteHealthData(receipt)
+        }
+        try Task.checkCancellation()
+        return try await clearAnalysis(file)
     }
 
     public func delete(_ file: StoredImportedFile) async throws {
+        try Task.checkCancellation()
         if let receipt = file.healthKitImportReceipt {
             try await deleteHealthData(receipt)
         }

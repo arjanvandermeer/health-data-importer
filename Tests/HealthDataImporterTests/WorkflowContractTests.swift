@@ -139,7 +139,7 @@ import Testing
     #expect(appSource.contains("Analyze Document"))
     #expect(appSource.contains("PROCESSING DATA · DEBUG ENABLED"))
     #expect(appSource.contains("Apple Health compatibility check"))
-    #expect(appSource.contains("Remove Imported Health Data"))
+    #expect(appSource.contains("Delete Document and Values"))
     #expect(appSource.contains("OCR text"))
     #expect(appSource.contains("Model input"))
     #expect(appSource.contains("Model response"))
@@ -194,9 +194,10 @@ import Testing
         encoding: .utf8
     )
 
-    #expect(appSource.contains("Remove Imported Health Data"))
-    #expect(appSource.contains("Remove original"))
-    #expect(appSource.contains("Removing the original file keeps imported health data."))
+    #expect(appSource.contains("Delete Document and Values"))
+    #expect(appSource.contains("Delete Original Document"))
+    #expect(appSource.contains("Delete Analyzed Values"))
+    #expect(appSource.contains("The original document will remain available."))
     #expect(appSource.contains("Imported health data is kept."))
     #expect(appSource.contains("Removes the archived original file, extracted data, and health samples added to Apple Health."))
     #expect(!appSource.contains("Remove All Health Data"))

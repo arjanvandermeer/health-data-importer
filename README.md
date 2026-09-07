@@ -375,11 +375,22 @@ do not contain a trustworthy filename use `Health document.<ext>` without
 renaming or discarding their archived asset. Extracted JSON, document date,
 upload date, document type, and content digest also use CloudKit encrypted
 fields. After accepted values are written to Apple Health, encrypted
-`healthKitReceiptJSON` stores only their HealthKit type identifiers and
-app-generated external UUIDs. This lets the app remove exactly the samples
-created by a document without storing health values in the receipt. Document
-deletion removes those HealthKit samples first and keeps the CloudKit record
-available for safe retry if any removal fails. Local staging and retrieved
+`healthKitReceiptJSON` stores their HealthKit type identifiers, app-generated
+external UUIDs, and saved-measurement history used by re-analysis. This lets the
+app remove exactly the samples created by a document and show previously saved
+measurements when re-analysing it. Summary offers three separately confirmed actions:
+
+- **Delete Original Document** removes only the asset; analysis and Apple Health samples remain.
+- **Delete Analyzed Values** deletes the recorded Apple Health samples first, then clears analysis and receipt history while retaining the original, filename, fingerprint, and document record.
+- **Delete Document and Values** deletes the recorded Apple Health samples first, then the complete document record.
+
+HealthKit failure keeps the analysis and receipt available for retry. If CloudKit
+fails after HealthKit deletion, retry safely treats already-absent samples as
+deleted. Analysis-only deletion checks the archive snapshot before clearing it;
+if another device changed the analysis or receipt, reopen the document to refresh
+before retrying. The cleared analysis uses an empty JSON object and an empty
+receipt in the existing encrypted fields, so no new production schema is needed.
+Cancelling a confirmation performs no deletion. Local staging and retrieved
 preview copies use complete iOS Data Protection and are removed when they are
 no longer needed. The app never falls back to a public or shared CloudKit
 database. Advanced Data Protection, when enabled by the user for their Apple
