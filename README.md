@@ -583,6 +583,14 @@ and symbolic links are not copied. The installed samples include
 `dummy_health_measurements.xlsx`, the 30-row fictional workbook used for XLSX
 import validation. Installation does not analyze documents or write Apple Health.
 
+The opt-in native `testWorkbookCanBeSelectedFromFilesAndReviewed` UI test installs
+the bundled samples, selects the workbook through the real Files picker, and
+runs production local preparation before showing deterministic review data.
+It checks timestamp presentation and deselection without calling a model or
+writing Apple Health/iCloud. The model/validation output is fixed in this UI
+test; separate physical-workbook pipeline regressions verify all 60 extracted
+values and timestamps. Physical-device provider validation remains separate.
+
 ## Tokenization and privacy
 
 Settings includes **Model Data Privacy > Tokenize model data**, enabled by default for new and existing installations. It applies to both Apple Foundation Models and hosted models and persists when switching models. Turning it off requires confirmation: original document text, filenames, and health values then reach the selected model without token replacement. Apple processing remains on-device; hosted processing sends these originals off-device. Settings and import screens show an off-state warning. Preview, execution, and debug views share the same prepared request and tokenization choice; changing configuration invalidates an already prepared import. Transport authentication, source validation, original-document archival, and temporary-data cleanup are unchanged. The CLI remains tokenized by default.
