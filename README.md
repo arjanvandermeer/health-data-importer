@@ -608,6 +608,15 @@ setup and billing consent, structured connection testing and provider capability
 validation still need implementation. Arbitrary custom servers are not yet
 certified compatible.
 
+The internal `OwnModelConnectionTester` tests a user-owned configuration against
+two fixed fictional measurements using shared tokenization, extraction, date
+and source verification. HTTP success alone is insufficient: both expected
+measurements must validate. It neither reads user documents/identity stores nor
+archives data or writes Apple Health, performs no retries or fallback, and
+returns privacy-safe failures. Success demonstrates this small probe only, not
+general extraction quality or compatibility. Settings/consent wiring is still
+pending; callers must obtain consent for the provider request and its cost.
+
 Settings includes **Model Data Privacy > Tokenize model data**, enabled by default for new and existing installations. It applies to both Apple Foundation Models and hosted models and persists when switching models. Turning it off requires confirmation: original document text, filenames, and health values then reach the selected model without token replacement. Apple processing remains on-device; hosted processing sends these originals off-device. Settings and import screens show an off-state warning. Preview, execution, and debug views share the same prepared request and tokenization choice; changing configuration invalidates an already prepared import. Transport authentication, source validation, original-document archival, and temporary-data cleanup are unchanged. The CLI remains tokenized by default.
 
 With tokenization enabled, before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is retained only as private archive metadata. A separate model-facing copy is replaced first with a neutral display name such as `Health document.pdf`; neither OpenRouter nor Apple Foundation Models receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called. The following token-specific protections apply when the setting is enabled:
