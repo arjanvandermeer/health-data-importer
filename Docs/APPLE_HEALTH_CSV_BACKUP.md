@@ -31,6 +31,11 @@ archive. This version intentionally excludes:
 - data the user declines to share. Apple does not reveal whether a read type was
   denied, so an empty result can also mean that no matching records exist.
 
+Blood-pressure and food correlations are queried for backup purposes but are
+deliberately excluded from the authorization request because HealthKit only
+permits requesting their component quantity types. If access to a type is
+denied or restricted, export continues with the accessible data.
+
 ## CSV and privacy behavior
 
 - Rows use RFC 4180 quoting and UTC ISO-8601 timestamps.
