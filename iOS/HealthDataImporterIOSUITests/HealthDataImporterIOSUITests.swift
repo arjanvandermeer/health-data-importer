@@ -108,7 +108,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
                 XCTAssertTrue(button.waitForExistence(timeout: 10))
                 if scenario == "partialBefore" || scenario == "partialReview" {
                     XCTAssertTrue(app.descendants(matching: .any)["document-completeness-warning"].exists)
-                    XCTAssertTrue(button.label.contains(scenario == "partialBefore" ? "Readable Pages" : "Available Results"))
+                    XCTAssertTrue(button.label.contains(scenario == "partialBefore" ? "Readable Pages" : "Import"))
                 } else {
                     XCTAssertFalse(app.buttons["analyze-document"].exists)
                     XCTAssertFalse(app.buttons["Try Again"].exists)
@@ -152,6 +152,24 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         try assertVisualState("summary", rootIdentifier: "summary-screen") { app in
             XCTAssertTrue(app.buttons["remove-imported-health-data"].exists)
         }
+    }
+
+    func testMeasurementDatesAppearInSummaryAtLargeTextSize() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+        app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = "accessibility5"
+        app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = "dark"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        defer { app.terminate() }
+        let metric = app.descendants(matching: .any)["summary-measurement-0"]
+        XCTAssertTrue(reveal(metric, in: app))
+        XCTAssertTrue(metric.label.contains("16 Jun 2025"))
+        XCTAssertFalse(metric.label.contains("Measured:"))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "summary-measurement-date-large-text"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 
     func testSummaryDestructiveActionsStateTheirScope() throws {
@@ -301,7 +319,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         let stages = [
             (scenario: "beforeAnalysis", root: "before-analysis-screen", title: "Before Analysis", context: "before-analysis-document-context", status: "Ready"),
             (scenario: "processing", root: "processing-screen", title: "Analyzing", context: "processing-model-metadata", status: "Analyzing"),
-            (scenario: "review", root: "import-review-screen", title: "Import Review", context: "review-document-context", status: "Processed")
+            (scenario: "review", root: "import-review-screen", title: "Import Review", context: "review-document-context", status: "Health")
         ]
 
         for stage in stages {
@@ -811,15 +829,16 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
-    func testHostedReviewAndPreparationUseTheSameRemoteDisclosure() throws {
+    func testHostedDisclosureRemainsBeforeAnalysisButNotAfterParsing() throws {
         let message = "Tokenized document data is sent to Gemini 2.5 Flash-Lite through OpenRouter. Tokenization is limited and does not guarantee anonymity."
         for (scenario, root) in [("beforeAnalysisHosted", "before-analysis-screen"), ("reviewHosted", "import-review-screen")] {
             try assertVisualState(scenario, rootIdentifier: root) { app in
-                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch.exists)
+                XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch.exists, scenario != "reviewHosted")
                 XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "On-device")).firstMatch.exists)
                 if scenario == "reviewHosted" {
                     let context = app.descendants(matching: .any)["review-document-context"]
-                    XCTAssertEqual(context.value as? String, "Gemini 2.5 Flash-Lite · Remote · OpenRouter · Tokenized")
+                    XCTAssertFalse(context.label.contains("Gemini"))
+                    XCTAssertFalse(app.staticTexts["Processed"].exists)
                 }
             }
         }
@@ -863,6 +882,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     func testReviewOutcomeFiltersKeepCountsAndReadyDecisionScope() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewDebugOff"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
         app.launch()
 
         let root = app.descendants(matching: .any)["import-review-screen"]
@@ -876,19 +896,32 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(unsupported.exists)
         XCTAssertTrue(ready.isSelected)
         XCTAssertTrue(app.descendants(matching: .any)["review-observation-0"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["review-observation-0"].label.contains("Measured: 2025-06-16"))
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-0"].label.contains("16 Jun 2025"))
+        XCTAssertFalse(app.descendants(matching: .any)["review-observation-0"].label.contains("Measured:"))
         XCTAssertFalse(app.descendants(matching: .any)["review-observation-1"].exists)
+
+        let checkbox = app.buttons["select-measurement-0"]
+        XCTAssertEqual(checkbox.value as? String, "Selected")
+        checkbox.tap()
+        XCTAssertEqual(checkbox.value as? String, "Not selected")
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 0 Metrics")
+        XCTAssertFalse(app.buttons["accept-ready-metrics"].isEnabled)
+        XCTAssertTrue(ready.label.contains("1"))
+        checkbox.tap()
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 1 Metric")
 
         rejected.tap()
         XCTAssertTrue(rejected.isSelected)
+        XCTAssertFalse(app.buttons["select-measurement-1"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["review-observation-1"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.descendants(matching: .any)["review-observation-1"].label.contains("Measured: 2025-06-15"))
+        XCTAssertTrue(app.descendants(matching: .any)["review-observation-1"].label.contains("15 Jun 2025"))
         XCTAssertFalse(app.descendants(matching: .any)["review-observation-0"].exists)
-        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Accept 1 Ready Metric")
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 1 Metric")
         XCTAssertTrue(app.buttons["accept-ready-metrics"].isEnabled)
 
         unsupported.tap()
         XCTAssertTrue(unsupported.isSelected)
+        XCTAssertFalse(app.buttons["select-measurement-2"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["review-observation-2"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.descendants(matching: .any)["review-observation-2"].label.contains("Measurement date unavailable"))
         XCTAssertFalse(app.descendants(matching: .any)["review-observation-1"].exists)
@@ -932,11 +965,19 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         for profile in profiles {
             let app = XCUIApplication()
             app.launchEnvironment["UI_TEST_SCENARIO"] = "review"
+            app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = profile.name == "dark" ? "dark" : "light"
+            if profile.name == "accessibility-text" {
+                app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = "accessibility5"
+            }
             app.launchArguments += profile.arguments
             app.launch()
 
             XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 10))
             XCTAssertTrue(app.buttons["reject-import"].exists)
+            if profile.name == "accessibility-text" {
+                XCTAssertGreaterThan(app.buttons["review-filter-rejected"].frame.minY, app.buttons["review-filter-ready"].frame.maxY)
+                XCTAssertGreaterThan(app.buttons["review-filter-unsupported"].frame.minY, app.buttons["review-filter-rejected"].frame.maxY)
+            }
 
             let screenshot = XCTAttachment(screenshot: app.screenshot())
             screenshot.name = "review-\(profile.name)"

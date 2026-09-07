@@ -19,9 +19,13 @@ public enum ReanalysisError: LocalizedError {
 enum ReanalysisPolicy {
     // Compare health values, not model labels, response ordering, or source quote formatting.
     static func key(for observation: ImportObservationPresentation) throws -> String {
+        try key(for: observation, includeTime: true)
+    }
+
+    private static func key(for observation: ImportObservationPresentation, includeTime: Bool) throws -> String {
         guard observation.decision == .accepted,
               let type = observation.appleHealthKey,
-              let value = observation.canonicalValue,
+              let value = observation.canonicalValue ?? (observation.appleHealthKey == "HKCorrelationTypeIdentifier.bloodPressure" ? observation.value : nil),
               let unit = observation.canonicalUnit,
               let dateText = observation.date else { throw ReanalysisError.incompleteHistory }
         let components = value.split(separator: "/", omittingEmptySubsequences: false)
@@ -41,7 +45,13 @@ enum ReanalysisPolicy {
         }
         guard let date else { throw ReanalysisError.incompleteHistory }
         formatter.dateFormat = "yyyy-MM-dd"
-        let material = [type, numbers.map { String($0) }.joined(separator: "/"), unit, formatter.string(from: date)]
+        var material = [type, numbers.map { String($0) }.joined(separator: "/"), unit, formatter.string(from: date)]
+        if includeTime, let time = observation.time {
+            guard let instant = MeasurementDatePresentation.sampleDate(for: dateText, time: time, timeZone: TimeZone(secondsFromGMT: 0)!) else {
+                throw ReanalysisError.incompleteHistory
+            }
+            material.append(String(instant.timeIntervalSince1970))
+        }
         let encoded = try JSONEncoder().encode(material)
         return SHA256.hash(data: encoded).map { String(format: "%02x", $0) }.joined()
     }
@@ -60,7 +70,10 @@ enum ReanalysisPolicy {
 
     static func savedIndices(in result: ImportResultPresentation, keys: Set<String>) throws -> Set<Int> {
         Set(try result.readyObservations.compactMap { observation in
-            try keys.contains(key(for: observation)) ? observation.index : nil
+            if try keys.contains(key(for: observation)) { return observation.index }
+            // Old receipts have only calendar-day precision. Do not resave those values when a new analysis finds a time.
+            if observation.time != nil, try keys.contains(key(for: observation, includeTime: false)) { return observation.index }
+            return nil
         })
     }
 
@@ -79,7 +92,7 @@ enum ReanalysisPolicy {
                 index: nextIndex, name: old.name, value: old.value, unit: old.unit, date: old.date,
                 category: old.category, appleHealthKey: old.appleHealthKey, canonicalValue: old.canonicalValue,
                 canonicalUnit: old.canonicalUnit, sourceText: old.sourceText, decision: old.decision,
-                reasons: old.reasons, sourceOccurrenceID: old.sourceOccurrenceID
+                reasons: old.reasons, sourceOccurrenceID: old.sourceOccurrenceID, time: old.time
             ))
             review.alreadySavedIndices.insert(nextIndex)
             nextIndex += 1

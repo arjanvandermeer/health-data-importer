@@ -261,6 +261,24 @@ instead of falling back to the report date.
 
 Import Review uses a compact navigation title so the document and results begin
 directly below the back navigation, without a reserved large-title gap.
+Review rows and Summary cards display the measurement name, measurement date,
+then value. Date-only evidence is localized without adding a time or shifting
+the calendar day. Offset-qualified ISO timestamps are displayed in the user's
+locale and time zone. Ambiguous, incomplete, invalid, or missing dates show
+`Measurement date unavailable`; no import date is substituted. Original date
+strings and source identities are preserved. Source-supported 24-hour times are
+bound to the measurement row or its associated date heading, with exact source
+offsets. Competing times are not guessed, and model-supplied times are replaced
+with source evidence. Times with offsets are converted to the user's time zone;
+times without offsets use the device's local time zone. Older archives without
+verified times remain date-only. HealthKit requires an instant for date-only
+samples, so the existing local-noon storage convention remains, without displaying
+that convention as an extracted time.
+Ready metrics have checkboxes, selected by default. The `Import N Metrics` button
+counts only selected rows and is disabled at zero. Only those selected observation
+identities reach the HealthKit writer. Rejected, unsupported, and already-saved
+rows cannot be selected. The post-parsing header retains only the document title;
+destination/privacy disclosures remain before and during analysis.
 Changing the Ready, Rejected, or Unsupported filter returns to the document
 header. The navigation bar remains opaque while scrolling, including when debug
 details keep an empty category scrollable.
@@ -370,8 +388,10 @@ receipt history are retained. Cancelling review leaves the archive unchanged.
 Temporary retrieved copies are removed when the workflow is discarded or completed.
 Legacy receipts are used only when their complete write history can be established;
 otherwise re-analysis fails safely instead of risking duplicate writes. Saved-value
-matching is conservative at the existing day-level measurement precision: identical
-type, canonical value/unit, and date are treated as already saved in that document.
+matching includes verified measurement times when available, preserving distinct
+same-day measurements. Existing date-only receipts conservatively block the same
+type/value/unit/day even when a later analysis discovers a time, to avoid duplicating
+previously saved samples. Old samples are not silently rewritten.
 No new CloudKit field or production schema deployment is required.
 
 On iOS, successful imports are stored in the signed-in user's private CloudKit
@@ -525,7 +545,7 @@ XLSX import is not supported yet. It will remain disabled until measurements fro
 
 The preparation limit is 90,000 extracted characters; provider context limits can be smaller. The local evidence scanner records exact retained and omitted source spans and pages. If any non-whitespace source content would be omitted, analysis stops before a model call and asks for smaller files. Removing whitespace alone is harmless normalization. Automatic section-by-section processing is not implemented.
 
-PDF extraction records which pages have readable text. A page with no extractable text is reported as potentially scanned or blank rather than silently skipped. If no text is readable, import stops with guidance to choose selectable text or apply text recognition. Otherwise, missing pages require an explicit “Analyze N Readable Pages” choice, even when Before Analysis is disabled. Partial results always require review with an “Accept N Available Results” action. Coverage metadata and warnings remain in saved output, Documents, and Summary; they are separate from individual rejected/unsupported measurements. The CLI fails on partial input because it has no interactive consent flow.
+PDF extraction records which pages have readable text. A page with no extractable text is reported as potentially scanned or blank rather than silently skipped. If no text is readable, import stops with guidance to choose selectable text or apply text recognition. Otherwise, missing pages require an explicit “Analyze N Readable Pages” choice, even when Before Analysis is disabled. Partial results always require review, with the coverage warning retained and an “Import N Metrics” action counting the selected Ready rows. Coverage metadata and warnings remain in saved output, Documents, and Summary; they are separate from individual rejected/unsupported measurements. The CLI fails on partial input because it has no interactive consent flow.
 
 All app paths prepare before execution. Complete documents pause only when Before Analysis is enabled; missing-page consent cannot be disabled. Changing provider, credentials, endpoint, model, or prompt-path settings rebuilds a paused preparation. The model request and token mapping are immutable after preparation. Deadline and cancellation handling is shared, and late completions cannot overwrite a newer import.
 
