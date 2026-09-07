@@ -1100,11 +1100,6 @@ struct ImportReviewScreen: View {
                 VStack(alignment: .leading, spacing: 10) {
                     documentContext
                         .id("review-document-context")
-                    if providerCapability.isHosted {
-                        HostedModelDisclosure(selectedModelDisplayName: providerCapability.modelName, tokenizeModelData: providerCapability.tokenizeModelData)
-                    } else if !providerCapability.tokenizeModelData {
-                        TokenizationOffDisclosure()
-                    }
                     if result.completeness.isPartial {
                         DocumentCoverageCard(completeness: result.completeness, title: "Partial document", viewOriginal: viewOriginal)
                     }
@@ -1152,12 +1147,11 @@ struct ImportReviewScreen: View {
     }
 
     private var documentContext: some View {
-        WorkflowStageContext(
-            title: result.documentTitle,
-            detail: "\(providerCapability.modelName) · \(providerCapability.processingDetail)",
-            badge: result.completeness.isPartial ? "Partial" : "Processed",
-            accessibilityIdentifier: "review-document-context"
-        )
+        Text(result.documentTitle)
+            .font(.headline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .accessibilityIdentifier("review-document-context")
     }
 
     private var outcomeCounts: some View {
@@ -1199,13 +1193,14 @@ struct ImportReviewScreen: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(filteredObservations) { observation in
                 HStack {
-                    if result.isReanalysis, observation.decision == .accepted,
+                    if observation.decision == .accepted,
                        !result.alreadySavedIndices.contains(observation.index) {
                         Button {
                             if deselectedIndices.contains(observation.index) { deselectedIndices.remove(observation.index) }
                             else { deselectedIndices.insert(observation.index) }
                         } label: {
                             Image(systemName: selectedIndices.contains(observation.index) ? "checkmark.square.fill" : "square")
+                                .frame(minWidth: 44, minHeight: 44)
                         }
                         .buttonStyle(.borderless)
                         .disabled(isSubmitting)
@@ -1241,7 +1236,7 @@ struct ImportReviewScreen: View {
     private var decisionActions: some View {
         VStack(spacing: 10) {
             Button {
-                if result.isReanalysis, let acceptSelection { acceptSelection(selectedIndices) }
+                if let acceptSelection { acceptSelection(selectedIndices) }
                 else { accept() }
             } label: {
                 if isSubmitting {
@@ -1254,7 +1249,7 @@ struct ImportReviewScreen: View {
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
-            .disabled((ready.isEmpty && !result.isReanalysis) || isSubmitting)
+            .disabled((selectedIndices.isEmpty && !result.isReanalysis) || isSubmitting)
             .accessibilityIdentifier("accept-ready-metrics")
 
             Button(role: .destructive, action: reject) {
@@ -1287,11 +1282,7 @@ struct ImportReviewScreen: View {
     }
 
     private var acceptButtonTitle: String {
-        if ready.isEmpty {
-            return "No Ready Metrics"
-        }
-        if result.completeness.isPartial { return "Accept \(ready.count) Available Results" }
-        return "Accept \(ready.count) Ready \(ready.count == 1 ? "Metric" : "Metrics")"
+        "Import \(selectedIndices.count) \(selectedIndices.count == 1 ? "Metric" : "Metrics")"
     }
 
     private var reanalysisAcceptButtonTitle: String {
@@ -1375,6 +1366,8 @@ private struct ImportObservationRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: systemImage)
+                .resizable()
+                .scaledToFit()
                 .foregroundStyle(color)
                 .frame(width: 20, height: 20)
                 .accessibilityHidden(true)

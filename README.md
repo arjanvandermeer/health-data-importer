@@ -266,9 +266,19 @@ then value. Date-only evidence is localized without adding a time or shifting
 the calendar day. Offset-qualified ISO timestamps are displayed in the user's
 locale and time zone. Ambiguous, incomplete, invalid, or missing dates show
 `Measurement date unavailable`; no import date is substituted. Original date
-strings and source identities are preserved. This presentation does not recover
-times absent from validated archive data; end-to-end source-time propagation and
-general Ready-metric selection remain tracked by #193.
+strings and source identities are preserved. Source-supported 24-hour times are
+bound to the measurement row or its associated date heading, with exact source
+offsets. Competing times are not guessed, and model-supplied times are replaced
+with source evidence. Times with offsets are converted to the user's time zone;
+times without offsets use the device's local time zone. Older archives without
+verified times remain date-only. HealthKit requires an instant for date-only
+samples, so the existing local-noon storage convention remains, without displaying
+that convention as an extracted time.
+Ready metrics have checkboxes, selected by default. The `Import N Metrics` button
+counts only selected rows and is disabled at zero. Only those selected observation
+identities reach the HealthKit writer. Rejected, unsupported, and already-saved
+rows cannot be selected. The post-parsing header retains only the document title;
+destination/privacy disclosures remain before and during analysis.
 Changing the Ready, Rejected, or Unsupported filter returns to the document
 header. The navigation bar remains opaque while scrolling, including when debug
 details keep an empty category scrollable.
@@ -378,8 +388,10 @@ receipt history are retained. Cancelling review leaves the archive unchanged.
 Temporary retrieved copies are removed when the workflow is discarded or completed.
 Legacy receipts are used only when their complete write history can be established;
 otherwise re-analysis fails safely instead of risking duplicate writes. Saved-value
-matching is conservative at the existing day-level measurement precision: identical
-type, canonical value/unit, and date are treated as already saved in that document.
+matching includes verified measurement times when available, preserving distinct
+same-day measurements. Existing date-only receipts conservatively block the same
+type/value/unit/day even when a later analysis discovers a time, to avoid duplicating
+previously saved samples. Old samples are not silently rewritten.
 No new CloudKit field or production schema deployment is required.
 
 On iOS, successful imports are stored in the signed-in user's private CloudKit

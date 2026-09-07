@@ -101,6 +101,7 @@ public struct ImportObservationPresentation: Codable, Hashable, Identifiable, Se
     public let value: String?
     public let unit: String?
     public let date: String?
+    public let time: String?
     public let category: String?
     public let appleHealthKey: String?
     public let canonicalValue: String?
@@ -119,7 +120,7 @@ public struct ImportObservationPresentation: Codable, Hashable, Identifiable, Se
     }
 
     public var measurementDateDescription: String {
-        MeasurementDatePresentation.description(for: date)
+        MeasurementDatePresentation.description(for: date, time: time)
     }
 
     public init(
@@ -135,13 +136,15 @@ public struct ImportObservationPresentation: Codable, Hashable, Identifiable, Se
         sourceText: String?,
         decision: ImportObservationDecision,
         reasons: [String],
-        sourceOccurrenceID: String? = nil
+        sourceOccurrenceID: String? = nil,
+        time: String? = nil
     ) {
         self.index = index
         self.name = name
         self.value = value
         self.unit = unit
         self.date = date
+        self.time = time
         self.category = category
         self.appleHealthKey = appleHealthKey
         self.canonicalValue = canonicalValue
@@ -259,7 +262,8 @@ public struct ImportResultPresentation: Hashable, Sendable {
                 sourceText: Self.stringValue(extractionObservation["sourceText"]),
                 decision: decision,
                 reasons: Self.stringArray(observation["reasons"]),
-                sourceOccurrenceID: Self.stringValue((observation["sourceEvidence"] as? [String: Any])?["occurrenceID"])
+                sourceOccurrenceID: Self.stringValue((observation["sourceEvidence"] as? [String: Any])?["occurrenceID"]),
+                time: Self.stringValue(observation["time"])
             )
         }
 

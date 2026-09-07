@@ -4,6 +4,29 @@ import Testing
 import HealthDataImporterCore
 
 @MainActor
+@Test func normalReviewExcludesUncheckedAndNonReadyObservations() async {
+    let submissions = LockedPendingHealthImports()
+    let model = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies(
+        process: { _, _, _ in makeValidatedImport() },
+        importReadyMetrics: { submissions.append($0); return .init(objects: []) }
+    ))
+    model.beginSelection()
+    model.handleFileSelection(.success([URL(fileURLWithPath: "/tmp/report.pdf")]))
+    await model.waitForCurrentImport()
+    model.acceptReview(selectedIndices: [])
+    await model.waitForCurrentImport()
+    #expect(submissions.values.isEmpty)
+    #expect(model.state.reviewResult != nil)
+    model.acceptReview(selectedIndices: [1, 2, 999])
+    await model.waitForCurrentImport()
+    #expect(submissions.values.isEmpty)
+    model.acceptReview(selectedIndices: [0, 1, 2, 999])
+    await model.waitForCurrentImport()
+    #expect(submissions.values.count == 1)
+    #expect(submissions.values.first?.observations.map(\.index) == [0])
+}
+
+@MainActor
 @Test(arguments: [false, true])
 func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
     let processes = LockedCounter()

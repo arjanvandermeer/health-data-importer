@@ -152,7 +152,7 @@ struct HealthKitImportPlanner: Sendable {
               let originalUnit = observation.unit,
               let sourceText = observation.sourceText,
               let dateText = observation.date,
-              let date = Self.parseDate(dateText) else {
+              let date = MeasurementDatePresentation.sampleDate(for: dateText, time: observation.time) else {
             throw HealthKitMetricImportError.invalidReview([
                 "\(observation.name) is missing validated value, unit, date, mapping, or source evidence"
             ])
@@ -201,7 +201,7 @@ struct HealthKitImportPlanner: Sendable {
         }
 
         let evidenceReference = Self.sha256(sourceText)
-        let idMaterial = [
+        var identity = [
             "health-import-v1",
             sourceDocumentReference,
             observation.sourceOccurrenceID ?? String(observation.index),
@@ -210,7 +210,9 @@ struct HealthKitImportPlanner: Sendable {
             canonicalUnit,
             dateText,
             evidenceReference
-        ].joined(separator: "|")
+        ]
+        if let time = observation.time { identity.append(time) }
+        let idMaterial = identity.joined(separator: "|")
 
         return HealthKitWriteRequest(
             observationIndex: observation.index,
@@ -228,31 +230,6 @@ struct HealthKitImportPlanner: Sendable {
     static func sourceDocumentReference(for processedImport: ProcessedImport) -> String {
         let source = processedImport.processingData?.originalOCRData ?? processedImport.output
         return sha256(source)
-    }
-
-    private static func parseDate(_ value: String) -> Date? {
-        let formats = [
-            "yyyy-MM-dd",
-            "dd MMM yyyy",
-            "d MMM yyyy",
-            "dd MMMM yyyy",
-            "d MMMM yyyy",
-            "yyyy/MM/dd"
-        ]
-        for format in formats {
-            let formatter = DateFormatter()
-            formatter.calendar = Calendar(identifier: .gregorian)
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = .current
-            formatter.dateFormat = format
-            formatter.isLenient = false
-            if let date = formatter.date(from: value.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                var calendar = Calendar(identifier: .gregorian)
-                calendar.timeZone = .current
-                return calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date)
-            }
-        }
-        return nil
     }
 
     private static func bloodPressureComponents(from value: String) -> (systolic: Double, diastolic: Double)? {
