@@ -961,6 +961,53 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.terminate()
     }
 
+    func testWorkbookCanBeSelectedFromFilesAndReviewed() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "workbookPicker"
+        app.launchArguments += [
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_GB",
+            "-health-data-importer.settings.v1.requireFaceID", "NO",
+            "-health-data-importer.settings.v1.enableIntermediateScreen", "YES",
+            "-health-data-importer.settings.v1.requireImportReview", "YES"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        let fixture = app.staticTexts["workbook-fixture-status"]
+        expectation(for: NSPredicate(format: "label == 'ready'"), evaluatedWith: fixture)
+        waitForExpectations(timeout: 15)
+        app.buttons["upload-health-document"].tap()
+
+        let browse = app.buttons["Browse"].firstMatch
+        if browse.waitForExistence(timeout: 5) { browse.tap() }
+        let location = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "On My iPhone")).firstMatch
+        XCTAssertTrue(location.waitForExistence(timeout: 10), app.debugDescription)
+        location.tap()
+        for name in ["Health Importer", "Health Importer Samples"] {
+            let item = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
+            item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        }
+        let workbook = app.cells.matching(NSPredicate(format: "label CONTAINS %@", "dummy_health_measurements")).firstMatch
+        XCTAssertTrue(workbook.waitForExistence(timeout: 10), app.debugDescription)
+        workbook.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        let analyzeButton = app.buttons["analyze-document"]
+        XCTAssertTrue(analyzeButton.waitForExistence(timeout: 15), app.debugDescription)
+        analyzeButton.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 60 Metrics")
+        let first = app.descendants(matching: .any)["review-observation-0"]
+        let later = app.descendants(matching: .any)["review-observation-2"]
+        let firstTime = try XCTUnwrap(first.label.range(of: #"\b\d{1,2}:\d{2}\b"#, options: .regularExpression))
+        let laterTime = try XCTUnwrap(later.label.range(of: #"\b\d{1,2}:\d{2}\b"#, options: .regularExpression))
+        XCTAssertNotEqual(String(first.label[firstTime]), String(later.label[laterTime]))
+        app.buttons["select-measurement-0"].tap()
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 59 Metrics")
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "xlsx-files-picker-to-review"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testReviewEmptyFilterAndDebugVisibilityStates() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewReadyOnly"
