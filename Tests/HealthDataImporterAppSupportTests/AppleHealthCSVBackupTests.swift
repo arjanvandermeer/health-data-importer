@@ -8,10 +8,41 @@ private struct UnknownMetadataValue: CustomStringConvertible {
 
 @Test func appleHealthBackupArtifactPreservesExportResult() {
     let url = URL(fileURLWithPath: "/tmp/apple-health.csv")
-    let artifact = AppleHealthBackupArtifact(url: url, recordCount: 42, queriedTypeCount: 150)
+    let artifact = AppleHealthBackupArtifact(url: url, recordCount: 42, queriedTypeCount: 150, unavailableTypeCount: 3)
     #expect(artifact.url == url)
     #expect(artifact.recordCount == 42)
     #expect(artifact.queriedTypeCount == 150)
+    #expect(artifact.unavailableTypeCount == 3)
+}
+
+@Test func appleHealthAuthorizationExcludesProhibitedCorrelationTypes() {
+    let prohibited = AppleHealthBackupAuthorizationPolicy.prohibitedReadTypeIdentifiers
+    #expect(prohibited == [
+        "HKCorrelationTypeIdentifierBloodPressure",
+        "HKCorrelationTypeIdentifierFood"
+    ])
+    #expect(!AppleHealthBackupAuthorizationPolicy.shouldRequestReadAuthorization(
+        for: "HKCorrelationTypeIdentifierBloodPressure"
+    ))
+    #expect(!AppleHealthBackupAuthorizationPolicy.shouldRequestReadAuthorization(
+        for: "HKCorrelationTypeIdentifierFood"
+    ))
+    #expect(AppleHealthBackupAuthorizationPolicy.shouldRequestReadAuthorization(
+        for: "HKQuantityTypeIdentifierBloodPressureSystolic"
+    ))
+    #expect(AppleHealthBackupAuthorizationPolicy.shouldRequestReadAuthorization(
+        for: "HKQuantityTypeIdentifierBloodPressureDiastolic"
+    ))
+    #expect(AppleHealthBackupAuthorizationPolicy.shouldRequestReadAuthorization(
+        for: "HKQuantityTypeIdentifierDietaryProtein"
+    ))
+}
+
+@Test func appleHealthAccessDenialsAllowPartialExportButOtherErrorsRemainFatal() {
+    #expect(AppleHealthBackupAccessPolicy.shouldContinueExport(after: .authorizationDenied))
+    #expect(AppleHealthBackupAccessPolicy.shouldContinueExport(after: .authorizationNotDetermined))
+    #expect(AppleHealthBackupAccessPolicy.shouldContinueExport(after: .healthDataRestricted))
+    #expect(!AppleHealthBackupAccessPolicy.shouldContinueExport(after: .other))
 }
 
 @Test func appleHealthCSVHasStableSchemaAndRFC4180Rows() throws {
