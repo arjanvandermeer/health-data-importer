@@ -8,6 +8,9 @@ public struct AnalysisFailureDescription: Hashable, Sendable {
 
     public init(error: any Error) {
         switch error {
+        case is SpreadsheetReadError:
+            message = "This spreadsheet is unreadable or uses unsupported features. Choose an unencrypted XLSX file with values instead of formulas."
+            technicalDetails = "Spreadsheet validation failed."
         case LLMClientError.modelProviderAuthenticationFailed,
              LLMClientError.proxyAuthenticationFailed,
              LLMClientError.requestFailed(401, _),

@@ -4,7 +4,7 @@ import Testing
 @testable import HealthDataImporterCLIKit
 
 struct CLIApplicationTests {
-    @Test func xlsxRejectionThroughLiveEngineProducesNoOutputOrArchive() async throws {
+    @Test func malformedXLSXThroughLiveEngineProducesNoOutputOrArchive() async throws {
         let input = try makeInputFile()
         let directory = input.deletingLastPathComponent()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -26,7 +26,7 @@ struct CLIApplicationTests {
         #expect(status == 1)
         #expect(output.isEmpty)
         #expect(archives == 0)
-        #expect(errors.contains("Spreadsheet import is not supported yet"))
+        #expect(errors.contains("This spreadsheet cannot be imported: the archive is unreadable, encrypted, corrupt or exceeds the safety limits"))
     }
 
     @Test func successfulImportWritesOnlyValidJSONToStandardOutput() async throws {

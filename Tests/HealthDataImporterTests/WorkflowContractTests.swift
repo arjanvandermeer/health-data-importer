@@ -647,7 +647,8 @@ import Testing
 
     #expect(healthDocument["CFBundleTypeRole"] as? String == "Viewer")
     #expect(healthDocument["LSHandlerRank"] as? String == "Alternate")
-    #expect(Set(contentTypes) == ["com.adobe.pdf", "public.html"])
+    #expect(Set(contentTypes) == ["com.adobe.pdf", "public.html", "org.openxmlformats.spreadsheetml.sheet"])
+    #expect(home.contains("UTType(filenameExtension: \"xlsx\")"))
     #expect(infoPlist["LSSupportsOpeningDocumentsInPlace"] as? Bool == true)
     #expect(home.contains(".onOpenURL { url in"))
     #expect(home.contains("path = []"))

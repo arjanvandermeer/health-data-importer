@@ -643,7 +643,7 @@ public final class ImportViewModel {
                     title: "Unsupported document",
                     message: fileType == "XLSX"
                         ? DocumentImportCapabilities.spreadsheetUnavailableMessage
-                        : "\(fileType) files cannot be extracted on iOS. Select a PDF or HTML document."
+                        : "\(fileType) files cannot be extracted on iOS. Select a PDF, HTML or XLSX document."
                 )
             )
             return

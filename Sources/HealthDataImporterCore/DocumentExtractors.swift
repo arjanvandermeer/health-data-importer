@@ -57,6 +57,7 @@ struct DocumentExtractionRegistry: Sendable {
     static let standard = DocumentExtractionRegistry(extractors: [
         PDFDocumentExtractor(),
         HTMLDocumentExtractor(),
+        XLSXDocumentExtractor(),
         DOCXDocumentExtractor(),
         PPTXDocumentExtractor(),
         LegacyOfficeDocumentExtractor()
@@ -91,7 +92,7 @@ struct DocumentExtractionRegistry: Sendable {
 
 public enum DocumentImportCapabilities {
     public static let spreadsheetUnavailableMessage =
-        "Spreadsheet import is not supported yet. Multiple measurement dates must be supported before XLSX imports are enabled."
+        "This spreadsheet format is not supported. Use an unencrypted XLSX workbook with values rather than formulas."
 
     public static var iOSFileExtensions: Set<String> {
         DocumentExtractionRegistry.standard.supportedExtensions(on: .iOS)
@@ -280,45 +281,24 @@ struct XLSXDocumentExtractor: DocumentExtracting {
     let formatName = "XLSX"
     let documentType = "office-spreadsheet"
     let supportedExtensions: Set<String> = ["xlsx"]
-    let supportedPlatforms: Set<DocumentPlatform> = [.macOS]
-    private let archiveReader: any OOXMLArchiveReading
+    let supportedPlatforms: Set<DocumentPlatform> = [.macOS, .iOS]
+    private let archiveReader: (any OOXMLArchiveReading)?
 
-    init(archiveReader: any OOXMLArchiveReading = ProcessOOXMLArchiveReader()) {
+    init(archiveReader: (any OOXMLArchiveReading)? = nil) {
         self.archiveReader = archiveReader
     }
 
     func extractText(from url: URL) throws -> String {
-        let paths = try archiveReader.entryPaths(in: url)
-        let worksheetPaths = paths
-            .filter { $0.hasPrefix("xl/worksheets/") && $0.hasSuffix(".xml") }
-            .sorted(by: OOXMLPathOrder.precedes)
-        guard !worksheetPaths.isEmpty else {
-            throw ImportError.unreadableOfficeDocument(url.lastPathComponent)
+        do {
+            let archiveReader = try archiveReader ?? BoundedOOXMLArchiveReader(url: url)
+            return try SpreadsheetWorkbookReader(archive: archiveReader, url: url).text()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as SpreadsheetReadError {
+            throw error
+        } catch {
+            throw SpreadsheetReadError.unsupported("the archive is unreadable, encrypted, corrupt or exceeds the safety limits")
         }
-
-        let sharedStrings: [String]
-        if paths.contains("xl/sharedStrings.xml") {
-            sharedStrings = try SpreadsheetSharedStringsParser.parse(
-                archiveReader.data(in: url, at: "xl/sharedStrings.xml"),
-                fileName: url.lastPathComponent
-            )
-        } else {
-            sharedStrings = []
-        }
-
-        let sheets = try worksheetPaths.enumerated().map { index, path in
-            let rows = try SpreadsheetWorksheetParser.parse(
-                archiveReader.data(in: url, at: path),
-                sharedStrings: sharedStrings,
-                fileName: url.lastPathComponent
-            )
-            let renderedRows = rows.map { row in
-                "Row \(row.number): " + row.cells.map { "\($0.reference)=\($0.value)" }.joined(separator: " | ")
-            }
-            return (["Sheet \(index + 1) (\(URL(fileURLWithPath: path).lastPathComponent))"] + renderedRows)
-                .joined(separator: "\n")
-        }
-        return DocumentTextNormalizer.normalize(sheets.joined(separator: "\n\n"))
     }
 }
 
@@ -525,170 +505,6 @@ private final class StructuredOOXMLParserDelegate: NSObject, XMLParserDelegate {
     private func inlineText(_ text: String) -> String {
         text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-}
-
-private enum SpreadsheetSharedStringsParser {
-    static func parse(_ data: Data, fileName: String) throws -> [String] {
-        let delegate = SpreadsheetSharedStringsParserDelegate()
-        let parser = XMLParser(data: data)
-        parser.delegate = delegate
-        guard parser.parse() else {
-            throw ImportError.unreadableOfficeDocument(fileName)
-        }
-        return delegate.strings
-    }
-}
-
-private final class SpreadsheetSharedStringsParserDelegate: NSObject, XMLParserDelegate {
-    private(set) var strings: [String] = []
-    private var insideString = false
-    private var insideText = false
-    private var value = ""
-
-    func parser(
-        _ parser: XMLParser,
-        didStartElement elementName: String,
-        namespaceURI: String?,
-        qualifiedName qName: String?,
-        attributes attributeDict: [String: String] = [:]
-    ) {
-        switch elementName.split(separator: ":").last {
-        case "si":
-            insideString = true
-            value = ""
-        case "t":
-            if insideString { insideText = true }
-        default:
-            break
-        }
-    }
-
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
-        if insideText { value += string }
-    }
-
-    func parser(
-        _ parser: XMLParser,
-        didEndElement elementName: String,
-        namespaceURI: String?,
-        qualifiedName qName: String?
-    ) {
-        switch elementName.split(separator: ":").last {
-        case "t":
-            insideText = false
-        case "si":
-            strings.append(value)
-            insideString = false
-        default:
-            break
-        }
-    }
-}
-
-struct SpreadsheetRow: Equatable, Sendable {
-    struct Cell: Equatable, Sendable {
-        let reference: String
-        let value: String
-    }
-
-    let number: String
-    let cells: [Cell]
-}
-
-private enum SpreadsheetWorksheetParser {
-    static func parse(_ data: Data, sharedStrings: [String], fileName: String) throws -> [SpreadsheetRow] {
-        let delegate = SpreadsheetWorksheetParserDelegate(sharedStrings: sharedStrings)
-        let parser = XMLParser(data: data)
-        parser.delegate = delegate
-        guard parser.parse() else {
-            throw ImportError.unreadableOfficeDocument(fileName)
-        }
-        return delegate.rows
-    }
-}
-
-private final class SpreadsheetWorksheetParserDelegate: NSObject, XMLParserDelegate {
-    private let sharedStrings: [String]
-    private(set) var rows: [SpreadsheetRow] = []
-    private var rowNumber = ""
-    private var rowCells: [SpreadsheetRow.Cell] = []
-    private var cellReference = ""
-    private var cellType = ""
-    private var value = ""
-    private var inlineValue = ""
-    private var capturedElement: Substring?
-
-    init(sharedStrings: [String]) {
-        self.sharedStrings = sharedStrings
-    }
-
-    func parser(
-        _ parser: XMLParser,
-        didStartElement elementName: String,
-        namespaceURI: String?,
-        qualifiedName qName: String?,
-        attributes attributeDict: [String: String] = [:]
-    ) {
-        let name = elementName.split(separator: ":").last ?? Substring(elementName)
-        switch name {
-        case "row":
-            rowNumber = attributeDict["r"] ?? String(rows.count + 1)
-            rowCells = []
-        case "c":
-            cellReference = attributeDict["r"] ?? "Cell\(rowCells.count + 1)"
-            cellType = attributeDict["t"] ?? ""
-            value = ""
-            inlineValue = ""
-        case "v", "t":
-            capturedElement = name
-        default:
-            break
-        }
-    }
-
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
-        switch capturedElement {
-        case "v": value += string
-        case "t": inlineValue += string
-        default: break
-        }
-    }
-
-    func parser(
-        _ parser: XMLParser,
-        didEndElement elementName: String,
-        namespaceURI: String?,
-        qualifiedName qName: String?
-    ) {
-        switch elementName.split(separator: ":").last {
-        case "v", "t":
-            capturedElement = nil
-        case "c":
-            let resolvedValue = resolveValue()
-            if !resolvedValue.isEmpty {
-                rowCells.append(.init(reference: cellReference, value: resolvedValue))
-            }
-        case "row":
-            if !rowCells.isEmpty {
-                rows.append(SpreadsheetRow(number: rowNumber, cells: rowCells))
-            }
-        default:
-            break
-        }
-    }
-
-    private func resolveValue() -> String {
-        if cellType == "s", let index = Int(value), sharedStrings.indices.contains(index) {
-            return sharedStrings[index]
-        }
-        if cellType == "inlineStr" || cellType == "str" {
-            return inlineValue.isEmpty ? value : inlineValue
-        }
-        if cellType == "b" {
-            return value == "1" ? "true" : "false"
-        }
-        return value.isEmpty ? inlineValue : value
     }
 }
 
