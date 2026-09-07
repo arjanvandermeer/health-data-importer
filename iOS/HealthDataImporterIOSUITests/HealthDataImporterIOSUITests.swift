@@ -162,17 +162,27 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["summary-screen"].waitForExistence(timeout: 10))
         let removeOriginal = app.buttons["remove-original"]
         let removeImportedHealthData = app.buttons["remove-imported-health-data"]
-        XCTAssertEqual(removeOriginal.label, "Remove original")
-        XCTAssertEqual(removeImportedHealthData.label, "Remove Imported Health Data")
-        XCTAssertTrue(app.staticTexts["Removing the original file keeps imported health data."].exists)
+        XCTAssertEqual(removeOriginal.label, "Delete Original Document")
+        XCTAssertEqual(removeImportedHealthData.label, "Delete Document and Values")
+        XCTAssertEqual(app.buttons["remove-analyzed-values"].label, "Delete Analyzed Values")
+        XCTAssertTrue(app.staticTexts["Original document available"].exists)
 
+        XCTAssertTrue(reveal(removeOriginal, in: app))
         removeOriginal.tap()
-        XCTAssertTrue(app.buttons["Remove original"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.alerts.buttons["Delete Original Document"].waitForExistence(timeout: 3))
         XCTAssertTrue(
             app.staticTexts[
                 "This removes the archived original file. Imported health data is kept, and the validated summary remains available."
             ].exists
         )
+        app.buttons["Cancel"].tap()
+        let analysisAction = app.buttons["remove-analyzed-values"]
+        XCTAssertTrue(reveal(analysisAction, in: app))
+        analysisAction.tap()
+        XCTAssertTrue(app.alerts.buttons["Delete Analyzed Values"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Analyzed values and Apple Health samples will be deleted. The original document will remain available."].exists)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["remove-original"].isEnabled)
         app.terminate()
 
         let healthDataApp = XCUIApplication()
@@ -184,7 +194,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         let healthDataAction = healthDataApp.buttons["remove-imported-health-data"]
         XCTAssertTrue(reveal(healthDataAction, in: healthDataApp))
         healthDataAction.tap()
-        XCTAssertTrue(healthDataApp.buttons["Remove Imported Health Data"].waitForExistence(timeout: 3))
+        XCTAssertTrue(healthDataApp.alerts.buttons["Delete Document and Values"].waitForExistence(timeout: 3))
         let removalMessage = "This permanently removes the archived original file, extracted data, and health samples this import added to Apple Health. The document stays available if any part cannot be removed."
         XCTAssertTrue(
             healthDataApp.staticTexts
@@ -244,10 +254,13 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
             let removeOriginal = app.buttons["remove-original"]
             XCTAssertTrue(removeOriginal.exists)
-            XCTAssertEqual(removeOriginal.label, "Remove original")
+            XCTAssertEqual(removeOriginal.label, "Delete Original Document")
+            let removeAnalysis = app.buttons["remove-analyzed-values"]
+            XCTAssertTrue(reveal(removeAnalysis, in: app))
+            XCTAssertEqual(removeAnalysis.label, "Delete Analyzed Values")
             let removeImportedHealthData = app.buttons["remove-imported-health-data"]
             XCTAssertTrue(reveal(removeImportedHealthData, in: app))
-            XCTAssertEqual(removeImportedHealthData.label, "Remove Imported Health Data")
+            XCTAssertEqual(removeImportedHealthData.label, "Delete Document and Values")
             XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.height, 44)
             XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.width, root.frame.width - 40)
 

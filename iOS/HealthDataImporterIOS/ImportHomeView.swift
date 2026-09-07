@@ -1980,7 +1980,7 @@ struct SummaryScreen: View {
                             .frame(maxWidth: .infinity, minHeight: 50)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!file.hasOriginal)
+                    .disabled(!file.hasOriginal || isPerformingDocumentAction)
                     .accessibilityIdentifier("reanalyse-document")
                 }
                 if let coverage = presentation?.completeness, coverage.isPartial {
@@ -2005,18 +2005,17 @@ struct SummaryScreen: View {
                     .frame(minHeight: 220)
                 }
 
-                Button(role: .destructive) {
-                    confirmation = .healthData
-                } label: {
-                    Text("Remove Imported Health Data")
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                ForEach(RemovalConfirmation.allCases, id: \.self) { action in
+                    Button(role: .destructive) { confirmation = action } label: {
+                        Text(action.buttonTitle)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .disabled(isPerformingDocumentAction || (action == .original && !file.hasOriginal))
+                    .accessibilityHint(action.message)
+                    .accessibilityIdentifier(action.identifier)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .accessibilityHint(
-                    "Removes the archived original file, extracted data, and health samples added to Apple Health."
-                )
-                .accessibilityIdentifier("remove-imported-health-data")
 
                 if let errorMessage {
                     StatusMessageView(
@@ -2042,19 +2041,20 @@ struct SummaryScreen: View {
             removePreview(at: previewURL)
             previewURL = nil
         }
-        .confirmationDialog(
+        .alert(
             confirmation?.title ?? "",
             isPresented: Binding(
                 get: { confirmation != nil },
                 set: { if !$0 { confirmation = nil } }
-            ),
-            titleVisibility: .visible
+            )
         ) {
             if confirmation == .original {
-                Button("Remove original", role: .destructive, action: removeOriginal)
+                Button("Delete Original Document", role: .destructive, action: removeOriginal)
                     .accessibilityHint("Removes the archived original file. Imported health data is kept.")
+            } else if confirmation == .analysis {
+                Button("Delete Analyzed Values", role: .destructive, action: removeAnalysis)
             } else if confirmation == .healthData {
-                Button("Remove Imported Health Data", role: .destructive, action: removeHealthData)
+                Button("Delete Document and Values", role: .destructive, action: removeHealthData)
                     .accessibilityHint(
                         "Removes the archived original file, extracted data, and health samples added to Apple Health."
                     )
@@ -2078,7 +2078,7 @@ struct SummaryScreen: View {
                     HStack(spacing: 20) { documentActionButtons }
                     VStack(alignment: .leading, spacing: 10) { documentActionButtons }
                 }
-                Text("Removing the original file keeps imported health data.")
+                Text("Original document available")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -2102,16 +2102,6 @@ struct SummaryScreen: View {
         .frame(minHeight: 44)
         .disabled(isPerformingDocumentAction)
 
-        Button(role: .destructive) {
-            confirmation = .original
-        } label: {
-            Label("Remove original", systemImage: "trash")
-        }
-        .buttonStyle(.plain)
-        .frame(minHeight: 44)
-        .disabled(isPerformingDocumentAction)
-        .accessibilityHint("Removes the archived original file. Imported health data is kept.")
-        .accessibilityIdentifier("remove-original")
     }
 
     private var documentDetails: String {
@@ -2141,6 +2131,7 @@ struct SummaryScreen: View {
     }
 
     private func removeOriginal() {
+        guard !isPerformingDocumentAction else { return }
         SentryImportTelemetry.recordAction("remove_original_document")
         isPerformingDocumentAction = true
         errorMessage = nil
@@ -2157,6 +2148,7 @@ struct SummaryScreen: View {
     }
 
     private func removeHealthData() {
+        guard !isPerformingDocumentAction else { return }
         SentryImportTelemetry.recordAction("delete_imported_file")
         isPerformingDocumentAction = true
         errorMessage = nil
@@ -2166,6 +2158,22 @@ struct SummaryScreen: View {
                 try await deletionCoordinator.delete(file)
                 confirmation = nil
                 recordDeleted()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func removeAnalysis() {
+        guard !isPerformingDocumentAction else { return }
+        isPerformingDocumentAction = true
+        errorMessage = nil
+        confirmation = nil
+        Task {
+            defer { isPerformingDocumentAction = false }
+            do {
+                file = try await deletionCoordinator.deleteAnalysis(file)
+                recordChanged()
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -2233,14 +2241,32 @@ private struct StatusMessageView: View {
     }
 }
 
-private enum RemovalConfirmation: Hashable {
+private enum RemovalConfirmation: Hashable, CaseIterable {
     case original
+    case analysis
     case healthData
+
+    var buttonTitle: String {
+        switch self {
+        case .original: "Delete Original Document"
+        case .analysis: "Delete Analyzed Values"
+        case .healthData: "Delete Document and Values"
+        }
+    }
+
+    var identifier: String {
+        switch self {
+        case .original: "remove-original"
+        case .analysis: "remove-analyzed-values"
+        case .healthData: "remove-imported-health-data"
+        }
+    }
 
     var title: String {
         switch self {
-        case .original: "Remove the original document?"
-        case .healthData: "Remove imported health data?"
+        case .original: "Delete original document?"
+        case .analysis: "Delete analyzed values?"
+        case .healthData: "Delete both?"
         }
     }
 
@@ -2248,6 +2274,8 @@ private enum RemovalConfirmation: Hashable {
         switch self {
         case .original:
             "This removes the archived original file. Imported health data is kept, and the validated summary remains available."
+        case .analysis:
+            "Analyzed values and Apple Health samples will be deleted. The original document will remain available."
         case .healthData:
             "This permanently removes the archived original file, extracted data, and health samples this import added to Apple Health. The document stays available if any part cannot be removed."
         }
