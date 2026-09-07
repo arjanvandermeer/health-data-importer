@@ -461,9 +461,18 @@ This foundation does not yet add a Settings option, make network requests, or
 change managed Cloudflare/OpenRouter authentication. Endpoint syntax validation
 is not a connectivity, provider-capability, or local-network security check.
 The setup UI, fictional-data connection test, explicit destination/billing
-consent, redirect policy, and shared extraction integration must be completed
+consent and shared extraction integration must be completed
 before enabling user-owned models. No provider key belongs in UserDefaults,
 diagnostics, document archives, or bundled configuration.
+
+The shared hosted transport uses a fresh ephemeral URL session per request,
+with URL caching, cookies and URL credential storage disabled. It refuses all
+HTTP redirects, including same-host redirects: authorization and document data
+apply only to the originally configured endpoint. Configure the final endpoint
+directly; a redirect is reported as an HTTP failure, never followed or retried
+at another destination. Sessions are invalidated after success or failure.
+This does not change the selected model, endpoint or explicit bearer credentials,
+and does not enable the unfinished user-owned-model UI.
 
 ### Versioned hosted models
 
