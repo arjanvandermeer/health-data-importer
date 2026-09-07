@@ -24,13 +24,21 @@ import Testing
 @Test func sourceTimesComeFromEvidenceNotTheModel() throws {
     for (source, expected) in [
         ("Report date 2026-07-05 08:30\nWeight 78 kg", "08:30"),
+        ("Report date 2026-07-05T08:30:00Z\nWeight 78 kg", "08:30:00Z"),
         ("Report date 2026-07-05 08:30\nWeight 78 kg at 09:15:30Z", "09:15:30Z"),
         ("Report date 2026-07-05\nWeight 78 kg at 08:30+02:00", "08:30+02:00"),
         ("Report date 2026-07-05\nWeight 78 kg at 08:30 and 09:30", ""),
         ("Report date 2026-07-05\nWeight 78 kg", ""),
         ("Report date 2026-07-05\nWeight 78 kg at 99:30", ""),
         ("Report date 2026-07-05\nWeight 78 kg at 08:30+25:00", ""),
-        ("Report date 2026-07-05\nWeight 78 kg at 99:30+02:00", "")
+        ("Report date 2026-07-05\nWeight 78 kg at 99:30+02:00", ""),
+        ("Report date 2026-07-05\nWeight 78 kg at 09:30 PM", ""),
+        ("Report date 2026-07-05\nWeight 78 kg at 09:30p.m.", ""),
+        ("Report date 2026-07-05\nWeight 78 kg at 09:30 UTC", ""),
+        ("Report date 2026-07-05\nWeight 78 kg at 09:30UTC", ""),
+        ("Report date 2026-07-05\nWeight 78 kg at 09:30:00.125Z", ""),
+        ("Report date 2026-07-05 07:00\nWeight 78 kg at 09:30PM", ""),
+        ("Report date 2026-07-05 07:00\nWeight 78 kg at 09:30 and 99:30", "")
     ] {
         let response = try HealthKitResponseParser.parseProviderResponse(#"{"observations":[{"name":"Weight","value":"78","unit":"kg","sourceText":"Weight 78 kg","time":"23:59"}]}"#)
         let result = try SourceDatePolicy.apply(to: response, source: source)
