@@ -6,7 +6,33 @@ protocol OpenRouterTransport: Sendable {
 
 struct URLSessionOpenRouterTransport: OpenRouterTransport {
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        try await URLSession.shared.data(for: request)
+        let session = Self.makeSession()
+        defer { session.invalidateAndCancel() }
+        return try await session.data(for: request)
+    }
+
+    static func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.urlCredentialStorage = nil
+        return URLSession(configuration: configuration, delegate: HostedRedirectPolicy(), delegateQueue: nil)
+    }
+}
+
+/// Consent and credentials apply to the configured endpoint, never a redirect destination.
+final class HostedRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }
 
