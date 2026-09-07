@@ -162,16 +162,16 @@ those are the formats currently extractable on iOS. OCR and prompt-injection
 validation happen locally first. When **Before analysis** is on under Settings >
 **Import Workflow**,
 Before Analysis then shows the file metadata, selected model and privacy mode,
-and (when developer diagnostics are enabled) the exact OCR text and tokenized
+and (when developer diagnostics are enabled) the exact OCR text and prepared
 model input. No model request is made until the user chooses **Analyze Document**.
 The screen omits the optional-pause Settings reminder; model disclosures and
 required missing-page warnings remain visible.
 Hosted-model confirmation, Before Analysis, Processing and Import Review share
 the same disclosure naming the selected model and OpenRouter, including the
-warning that tokenization does not guarantee anonymity. Review uses the import's
+warning that tokenization does not guarantee anonymity, or that original health information leaves the device when tokenization is off. Review uses the import's
 provider configuration even after temporary preparation data is released; later
 settings changes cannot relabel a remote extraction as on-device.
-Turning the setting off starts model analysis immediately after local preparation.
+Turning **Before analysis** off starts model analysis immediately after local preparation.
 
 The same **Import Workflow** section contains **After analysis**, which controls
 review before writing extracted values to Apple Health. Disabling review retains
@@ -273,7 +273,7 @@ Changing the Ready, Rejected, or Unsupported filter returns to the document
 header. The navigation bar remains opaque while scrolling, including when debug
 details keep an empty category scrollable.
 It also exposes selectable, scrollable views of the original OCR
-text, exact tokenized model input, unmodified model response, and locally
+text, exact prepared model input, unmodified model response, and locally
 untokenized response. These sensitive representations remain in memory for the
 pending review only. They are never placed on the clipboard automatically,
 archived, logged, added to analytics, or attached to Sentry. They are cleared
@@ -293,6 +293,14 @@ observability baseline. Revisit these rates before broad production rollout. Rel
 health, crash handling, app-hang and watchdog detection, MetricKit, app-start
 tracing, time-to-full-display, SwiftUI screen transactions, user actions,
 network and file-I/O spans, and failed-request capture are enabled.
+App-launch CPU profiling is disabled on Sentry 9.24: its synthetic launch
+transaction prevents SwiftUI screen transactions from receiving initial/full
+display measurements. Normal trace profiling and app-start timing remain enabled.
+The SDK persists launch-profiling settings, so an upgraded installation may need
+a second launch before the corrected screen measurements appear. Validate on a
+physical device using the Mobile Vitals dashboard, filtering by release and
+production environment; simulator checks verify screen measurements locally,
+but do not prove production ingestion or device cold/warm-start classification.
 
 Routine launches, successful or cancelled imports, and button activity use
 structured logs, metrics, transactions, or breadcrumbs rather than Sentry
@@ -359,6 +367,21 @@ the store fetches recently saved record IDs directly; it retains no additional
 document-content cache. Missing/deleted records are not resurrected, and other
 storage failures remain visible as warnings.
 
+The Summary screen offers **Re-analyse document** while the original remains
+available. It uses the current settings and model version through the same
+preparation, extraction, and validation flow, and always pauses for review.
+Previously saved measurements remain visible as **Already saved**, without
+selection controls. New validated measurements can be selected for Apple Health;
+Save Analysis alone updates the archived analysis without additional health writes.
+The existing document ID, original file, import timestamp, and previous HealthKit
+receipt history are retained. Cancelling review leaves the archive unchanged.
+Temporary retrieved copies are removed when the workflow is discarded or completed.
+Legacy receipts are used only when their complete write history can be established;
+otherwise re-analysis fails safely instead of risking duplicate writes. Saved-value
+matching is conservative at the existing day-level measurement precision: identical
+type, canonical value/unit, and date are treated as already saved in that document.
+No new CloudKit field or production schema deployment is required.
+
 On iOS, successful imports are stored in the signed-in user's private CloudKit
 database, not in the app developer's account and not as visible files in iCloud
 Drive. The original document is a CloudKit asset. Its safe original filename is
@@ -368,11 +391,22 @@ do not contain a trustworthy filename use `Health document.<ext>` without
 renaming or discarding their archived asset. Extracted JSON, document date,
 upload date, document type, and content digest also use CloudKit encrypted
 fields. After accepted values are written to Apple Health, encrypted
-`healthKitReceiptJSON` stores only their HealthKit type identifiers and
-app-generated external UUIDs. This lets the app remove exactly the samples
-created by a document without storing health values in the receipt. Document
-deletion removes those HealthKit samples first and keeps the CloudKit record
-available for safe retry if any removal fails. Local staging and retrieved
+`healthKitReceiptJSON` stores their HealthKit type identifiers, app-generated
+external UUIDs, and saved-measurement history used by re-analysis. This lets the
+app remove exactly the samples created by a document and show previously saved
+measurements when re-analysing it. Summary offers three separately confirmed actions:
+
+- **Delete Original Document** removes only the asset; analysis and Apple Health samples remain.
+- **Delete Analyzed Values** deletes the recorded Apple Health samples first, then clears analysis and receipt history while retaining the original, filename, fingerprint, and document record.
+- **Delete Document and Values** deletes the recorded Apple Health samples first, then the complete document record.
+
+HealthKit failure keeps the analysis and receipt available for retry. If CloudKit
+fails after HealthKit deletion, retry safely treats already-absent samples as
+deleted. Analysis-only deletion checks the archive snapshot before clearing it;
+if another device changed the analysis or receipt, reopen the document to refresh
+before retrying. The cleared analysis uses an empty JSON object and an empty
+receipt in the existing encrypted fields, so no new production schema is needed.
+Cancelling a confirmation performs no deletion. Local staging and retrieved
 preview copies use complete iOS Data Protection and are removed when they are
 no longer needed. The app never falls back to a public or shared CloudKit
 database. Advanced Data Protection, when enabled by the user for their Apple
@@ -399,6 +433,25 @@ PDF and HTML extraction are available in the app. Office document extraction cur
 ## Cloudflare Worker Proxy
 
 The native JavaScript Worker lives in `Backend/openrouter-worker`.
+
+### User-owned model credentials (foundation only)
+
+Issue #178 is being implemented in stages. `OwnModelConfiguration` validates a
+complete HTTPS chat-completions URL and model identifier; URL credentials,
+queries, and fragments are rejected. `OwnModelCredentialStore` keeps user keys
+in a separate, non-synchronizing Keychain service with
+`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`. Keys are bound to the full
+endpoint, including its path and non-default port. Changing the endpoint does
+not transfer a key; changing only the model at that same endpoint can reuse it.
+Removing one endpoint's key leaves other endpoint credentials untouched.
+
+This foundation does not yet add a Settings option, make network requests, or
+change managed Cloudflare/OpenRouter authentication. Endpoint syntax validation
+is not a connectivity, provider-capability, or local-network security check.
+The setup UI, fictional-data connection test, explicit destination/billing
+consent, redirect policy, and shared extraction integration must be completed
+before enabling user-owned models. No provider key belongs in UserDefaults,
+diagnostics, document archives, or bundled configuration.
 
 ### Versioned hosted models
 
@@ -496,7 +549,9 @@ The expected-result JSON fixtures remain test-only and are not copied.
 
 ## Tokenization and privacy
 
-Before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is retained only as private archive metadata. A separate model-facing copy is replaced first with a neutral display name such as `Health document.pdf`; neither OpenRouter nor Apple Foundation Models receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called.
+Settings includes **Model Data Privacy > Tokenize model data**, enabled by default for new and existing installations. It applies to both Apple Foundation Models and hosted models and persists when switching models. Turning it off requires confirmation: original document text, filenames, and health values then reach the selected model without token replacement. Apple processing remains on-device; hosted processing sends these originals off-device. Settings and import screens show an off-state warning. Preview, execution, and debug views share the same prepared request and tokenization choice; changing configuration invalidates an already prepared import. Transport authentication, source validation, original-document archival, and temporary-data cleanup are unchanged. The CLI remains tokenized by default.
+
+With tokenization enabled, before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is retained only as private archive metadata. A separate model-facing copy is replaced first with a neutral display name such as `Health document.pdf`; neither OpenRouter nor Apple Foundation Models receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called. The following token-specific protections apply when the setting is enabled:
 
 - The privacy-safe display filename is replaced with `TOKEN_FILENAME`. Detokenization restores only that neutral name, never the original filename.
 - Email addresses are replaced with `TOKEN_EMAIL_ADDRESS`, then `TOKEN_EMAIL_ADDRESS_AAAA`, and so on.

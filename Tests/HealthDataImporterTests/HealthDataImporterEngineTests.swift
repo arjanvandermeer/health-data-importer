@@ -164,6 +164,24 @@ import Testing
     #expect(prepared.originalOCRData.contains("Height 178 cm"))
     #expect(!prepared.modelInput.contains("178"))
 
+    let changedPrivacyConfiguration = LLMConfiguration(
+        provider: testConfiguration.provider,
+        apiKey: testConfiguration.apiKey,
+        proxyAuthToken: testConfiguration.proxyAuthToken,
+        model: testConfiguration.model,
+        apiKeySource: testConfiguration.apiKeySource,
+        endpoint: testConfiguration.endpoint,
+        promptOverridePath: testConfiguration.promptOverridePath,
+        requiresProxy: testConfiguration.requiresProxy,
+        tokenizeModelData: false
+    )
+    await #expect(throws: ImportError.self) {
+        _ = try await HealthDataImporterEngine.continueImport(
+            prepared, configuration: changedPrivacyConfiguration,
+            identityProvider: UnavailableIdentityProvider()
+        )
+    }
+
     let invalidPromptConfiguration = LLMConfiguration(
         apiKey: "test-key",
         model: "test-model",

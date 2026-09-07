@@ -36,6 +36,7 @@ enum ImportUITestScenario: String {
     case faceIDLocked
     case startupStorageFailure
     case summary
+    case reanalysisReview
 
     static var current: Self? {
         ProcessInfo.processInfo.environment["UI_TEST_SCENARIO"].flatMap(Self.init(rawValue:))
@@ -45,6 +46,7 @@ enum ImportUITestScenario: String {
 struct ImportUITestScenarioView: View {
     let scenario: ImportUITestScenario
     @State private var uploadRequested = false
+    @State private var mobileVitals = "waiting"
     @State private var partialAction: String?
 
     private let providerCapability = ImportProviderCapability(
@@ -65,6 +67,17 @@ struct ImportUITestScenarioView: View {
                 ),
                 dependencies: Self.startupStorageFailureDependencies
             )
+            .overlay(alignment: .bottom) {
+                if ProcessInfo.processInfo.environment["UI_TEST_MOBILE_VITALS"] == "1" {
+                    Text(mobileVitals).accessibilityIdentifier("mobile-vitals-measurements")
+                        .task {
+                            while !Task.isCancelled {
+                                mobileVitals = UserDefaults.standard.string(forKey: "ui-test.mobile-vitals") ?? "waiting"
+                                try? await Task.sleep(for: .milliseconds(100))
+                            }
+                        }
+                }
+            }
         } else if scenario == .reviewPushed {
             PushedReviewUITestScenarioView(
                 result: ProcessInfo.processInfo.environment["UI_TEST_REVIEW_LONG"] == "1"
@@ -288,7 +301,21 @@ struct ImportUITestScenarioView: View {
                     unlock: {}
                 )
             case .summary:
-                SummaryScreen(file: Self.sampleFile, recordChanged: {}, recordDeleted: {})
+                SummaryScreen(file: Self.sampleFile, recordChanged: {}, recordDeleted: {}, reanalyse: { _ in partialAction = "Re-analysis requested" })
+                    .alert(partialAction ?? "", isPresented: Binding(get: { partialAction != nil }, set: { if !$0 { partialAction = nil } })) {
+                        Button("OK") { partialAction = nil }
+                    }
+            case .reanalysisReview:
+                ImportReviewScreen(
+                    result: Self.reanalysisReview, isSubmitting: false, failure: nil,
+                    providerCapability: providerCapability, showProcessingDebugButtons: false,
+                    accept: {}, reject: {}, acceptSelection: { indices in
+                        partialAction = "Selected: \(indices.sorted().map(String.init).joined(separator: ","))"
+                    }
+                )
+                .alert(partialAction ?? "", isPresented: Binding(get: { partialAction != nil }, set: { if !$0 { partialAction = nil } })) {
+                    Button("OK") { partialAction = nil }
+                }
             }
             }
             .preferredColorScheme(forcedColorScheme)
@@ -471,6 +498,23 @@ struct ImportUITestScenarioView: View {
             ),
             sourceFileName: "Dummy Health Report.pdf"
         )
+    }()
+
+    private static let reanalysisReview: ImportResultPresentation = {
+        var output = try! JSONSerialization.jsonObject(with: Data(sampleOutput.utf8)) as! [String: Any]
+        var validation = output["validation"] as! [String: Any]
+        var observations = validation["observations"] as! [[String: Any]]
+        observations[1]["decision"] = "accept"
+        observations[1]["canonicalValue"] = 36.7
+        observations[1]["value"] = "36.7"
+        validation["observations"] = observations
+        output["validation"] = validation
+        var result = try! ImportResultPresentation(processedImport: .init(
+            output: String(decoding: try! JSONSerialization.data(withJSONObject: output), as: UTF8.self), documentDate: "2025-06-16"
+        ))
+        result.isReanalysis = true
+        result.alreadySavedIndices = [0]
+        return result
     }()
 
     private static let sampleOutput = #"""

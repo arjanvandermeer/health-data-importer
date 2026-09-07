@@ -139,7 +139,7 @@ import Testing
     #expect(appSource.contains("Analyze Document"))
     #expect(appSource.contains("PROCESSING DATA · DEBUG ENABLED"))
     #expect(appSource.contains("Apple Health compatibility check"))
-    #expect(appSource.contains("Remove Imported Health Data"))
+    #expect(appSource.contains("Delete Document and Values"))
     #expect(appSource.contains("OCR text"))
     #expect(appSource.contains("Model input"))
     #expect(appSource.contains("Model response"))
@@ -194,9 +194,10 @@ import Testing
         encoding: .utf8
     )
 
-    #expect(appSource.contains("Remove Imported Health Data"))
-    #expect(appSource.contains("Remove original"))
-    #expect(appSource.contains("Removing the original file keeps imported health data."))
+    #expect(appSource.contains("Delete Document and Values"))
+    #expect(appSource.contains("Delete Original Document"))
+    #expect(appSource.contains("Delete Analyzed Values"))
+    #expect(appSource.contains("The original document will remain available."))
     #expect(appSource.contains("Imported health data is kept."))
     #expect(appSource.contains("Removes the archived original file, extracted data, and health samples added to Apple Health."))
     #expect(!appSource.contains("Remove All Health Data"))
@@ -787,4 +788,18 @@ private func pngDimensions(_ data: Data) -> [UInt32]? {
     let width = data[16..<20].reduce(UInt32.zero) { ($0 << 8) | UInt32($1) }
     let height = data[20..<24].reduce(UInt32.zero) { ($0 << 8) | UInt32($1) }
     return [width, height]
+}
+
+@Test func iosMobileVitalsDoesNotBecomeAChildOfTheLaunchProfiler() throws {
+    let telemetry = try String(
+        contentsOf: workflowRepositoryRoot()
+            .appendingPathComponent("iOS/HealthDataImporterIOS/SentryImportTelemetry.swift"),
+        encoding: .utf8
+    )
+    // Sentry 9.24 only attaches display measurements to root transactions.
+    // Trace-lifecycle launch profiling makes SwiftUI ui.load a child of `launch`.
+    #expect(telemetry.contains("$0.profileAppStarts = false"))
+    #expect(!telemetry.contains("$0.profileAppStarts = true"))
+    #expect(telemetry.contains("options.enableTimeToFullDisplayTracing = true"))
+    #expect(telemetry.contains("options.enablePreWarmedAppStartTracing = true"))
 }

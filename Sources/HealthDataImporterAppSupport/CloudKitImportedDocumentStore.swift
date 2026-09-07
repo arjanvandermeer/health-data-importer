@@ -384,6 +384,60 @@ public actor CloudKitImportedDocumentStore {
         unindexedRecordIDs.remove(recordID)
     }
 
+    public func updateAnalysis(
+        of file: StoredImportedFile, processedImport: ProcessedImport, receipt: HealthKitImportReceipt
+    ) async throws -> StoredImportedFile {
+        let record = try await database.record(for: CKRecord.ID(recordName: file.id.uuidString))
+        guard record.encryptedValues[Field.originalRemovedAt] == nil,
+              let documentType = record.encryptedValues[Field.documentType] as? String,
+              let uploadedAt = record.encryptedValues[Field.uploadedAt] as? Date,
+              let digest = record.encryptedValues[Field.contentSHA256] as? String,
+              digest == file.contentSHA256,
+              record.encryptedValues[Field.extractionJSON] as? String == file.processedOutput else {
+            throw ReanalysisError.incompleteHistory
+        }
+        record.encryptedValues[Field.extractionJSON] = processedImport.output as NSString
+        record.encryptedValues[Field.documentDate] = processedImport.documentDate.map { $0 as NSString }
+        record.encryptedValues[Field.healthKitReceiptJSON] = try Self.receiptJSON(receipt) as NSString
+        try Task.checkCancellation()
+        _ = try await database.save(record)
+        unindexedRecordIDs.insert(record.recordID)
+        return StoredImportedFile(
+            id: file.id, fileName: Self.archivedDisplayName(record: record, documentType: documentType),
+            documentDate: processedImport.documentDate, uploadedAt: uploadedAt,
+            storedFileName: file.storedFileName, contentLength: Self.contentLength(in: record),
+            contentSHA256: digest, processedOutput: processedImport.output, healthKitImportReceipt: receipt
+        )
+    }
+
+    public func removeAnalysis(of file: StoredImportedFile) async throws -> StoredImportedFile {
+        let record = try await database.record(for: CKRecord.ID(recordName: file.id.uuidString))
+        guard let documentType = record.encryptedValues[Field.documentType] as? String,
+              let uploadedAt = record.encryptedValues[Field.uploadedAt] as? Date,
+              let digest = record.encryptedValues[Field.contentSHA256] as? String,
+              digest == file.contentSHA256,
+              record.encryptedValues[Field.extractionJSON] as? String == file.processedOutput,
+              try Self.receipt(from: record) == file.healthKitImportReceipt else {
+            throw ImportedDocumentDeletionError.analysisChanged
+        }
+        // An empty JSON object keeps the existing archive schema readable without retaining analysis.
+        // Clear the history only after the coordinator has successfully deleted its HealthKit objects.
+        let receipt = HealthKitImportReceipt(objects: [], measurementKeys: [])
+        record.encryptedValues[Field.extractionJSON] = "{}" as NSString
+        record.encryptedValues[Field.healthKitReceiptJSON] = try Self.receiptJSON(receipt) as NSString
+        try Task.checkCancellation()
+        _ = try await database.save(record)
+        unindexedRecordIDs.insert(record.recordID)
+        return StoredImportedFile(
+            id: file.id, fileName: Self.archivedDisplayName(record: record, documentType: documentType),
+            documentDate: record.encryptedValues[Field.documentDate] as? String,
+            uploadedAt: uploadedAt, storedFileName: record.recordID.recordName,
+            contentLength: Self.contentLength(in: record), contentSHA256: digest,
+            processedOutput: "{}", originalRemovedAt: record.encryptedValues[Field.originalRemovedAt] as? Date,
+            healthKitImportReceipt: receipt
+        )
+    }
+
     public func removeOriginal(id: UUID, removedAt: Date = Date()) async throws -> StoredImportedFile {
         let record = try await database.record(for: CKRecord.ID(recordName: id.uuidString))
         guard let documentType = record.encryptedValues[Field.documentType] as? String,

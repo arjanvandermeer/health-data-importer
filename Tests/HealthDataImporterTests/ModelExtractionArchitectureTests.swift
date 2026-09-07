@@ -2,6 +2,46 @@ import Foundation
 import Testing
 @testable import HealthDataImporterCore
 
+@Test(arguments: [LLMProvider.openRouter, .appleFoundation], [true, false])
+func tokenizationPreferenceControlsEveryProviderBoundary(provider: LLMProvider, enabled: Bool) async throws {
+    let pipeline = ExtractionPipeline(providerFactory: ModelProviderFactory(
+        providerOverride: StaticModelProvider(content: #"{"observationClassifications":[]}"#)
+    ))
+    let document = testModelDocument(fileName: "Alex Sample 2026.pdf", text: "Report date 2026-07-05\nHeight 178 cm")
+    let configuration = LLMConfiguration(provider: provider, apiKey: "", model: "test", apiKeySource: "test", tokenizeModelData: enabled)
+    let prepared = try await pipeline.prepare(document: document, configuration: configuration)
+    #expect(prepared.document.fileName == (enabled ? "TOKEN_FILENAME" : document.fileName))
+    #expect(prepared.modelInput.contains("178") == !enabled)
+    #expect(prepared.modelInput.contains(document.fileName) == !enabled)
+    #expect(prepared.detokenizer.detokenize(prepared.document.text) == document.text)
+    let result = try await prepared.execute(progress: { _ in })
+    #expect(result.processingData.modelInput == prepared.modelInput)
+    #expect(result.processingData.originalOCRData == document.text)
+    #expect(result.content.contains("178"))
+}
+
+@Test func unTokenizedOpenRouterPreviewMatchesSentBodyAndPreservesOriginalPlaceholders() async throws {
+    let transport = CapturingPreparedTransport()
+    let pipeline = ExtractionPipeline(providerFactory: ModelProviderFactory(
+        providerOverride: OpenRouterModelProvider(transport: transport)
+    ))
+    let config = LLMConfiguration(apiKey: "test", model: "test/model", apiKeySource: "test", tokenizeModelData: false)
+    let document = testModelDocument(fileName: "Alex 2026.pdf", text: "Report date 2026-07-05\nHeight 178 cm\nNote TOKEN_ABCD")
+    let prepared = try await pipeline.prepare(document: document, configuration: config)
+    #expect(prepared.document.text == document.text)
+    #expect(prepared.detokenizer.detokenize("TOKEN_ABCD") == "TOKEN_ABCD")
+    let result = try await prepared.execute(progress: { _ in })
+    let requests = await transport.requests
+    let body = try #require(requests.first?.httpBody)
+    let root = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+    let messages = try #require(root["messages"] as? [[String: String]])
+    #expect(messages[0]["content"]?.contains("INPUT MODE: Tokenization is disabled.") == true)
+    #expect(messages[1]["content"] == prepared.modelInput)
+    #expect(result.processingData.modelInput == prepared.modelInput)
+    #expect(prepared.modelInput.contains(document.fileName))
+    #expect(requests.count == 1)
+}
+
 @Test func preparedOpenRouterRequestKeepsPreviewAndPromptSnapshotUntilExecution() async throws {
     let promptFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: promptFile) }

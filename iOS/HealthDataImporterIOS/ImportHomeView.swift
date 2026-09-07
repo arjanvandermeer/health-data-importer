@@ -202,6 +202,7 @@ struct ImportHomeView: View {
                 selectedFileName: viewModel.selectedFileName,
                 backToPreparation: settings.enableIntermediateScreen ? { viewModel.retryImport() } : nil,
                 usesHostedModel: viewModel.providerCapability.isHosted,
+                tokenizeModelData: viewModel.providerCapability.tokenizeModelData,
                 hostedModelDisplayName: viewModel.providerCapability.modelName,
                 requiresImportReview: settings.requireImportReview,
                 showProcessingDebugButtons: settings.showProcessingDebugButtons,
@@ -236,6 +237,9 @@ struct ImportHomeView: View {
                     reject: {
                         SentryImportTelemetry.recordAction("reject_import_review")
                         viewModel.rejectReview()
+                    },
+                    acceptSelection: { indices in
+                        viewModel.acceptReview(selectedIndices: indices)
                     }
                 )
             } else {
@@ -278,6 +282,15 @@ struct ImportHomeView: View {
                             path.removeLast()
                         }
                         Task { await viewModel.refreshStoredFiles() }
+                    },
+                    reanalyse: { file in
+                        viewModel.dismissResult()
+                        viewModel.applyPendingPreparationSettings(
+                            configuration: Self.configuration(for: settings.snapshot),
+                            workflowOptions: Self.workflowOptions(for: settings.snapshot)
+                        )
+                        path = []
+                        viewModel.reanalyse(file)
                     }
                 )
             } else {
@@ -508,7 +521,9 @@ struct BeforeAnalysisScreen: View {
                 documentDisclosure
                 if !context.completeness.isPartial { modelDisclosure }
                 if context.providerCapability.isHosted {
-                    HostedModelDisclosure(selectedModelDisplayName: context.providerCapability.modelName)
+                    HostedModelDisclosure(selectedModelDisplayName: context.providerCapability.modelName, tokenizeModelData: context.providerCapability.tokenizeModelData)
+                } else if !context.providerCapability.tokenizeModelData {
+                    TokenizationOffDisclosure()
                 }
                 if context.completeness.isPartial {
                     DocumentCoverageCard(completeness: context.completeness, title: "Some pages couldn’t be read", viewOriginal: viewOriginal)
@@ -638,7 +653,7 @@ struct BeforeAnalysisScreen: View {
     private func preparationStatus(for sheet: ProcessingDataSheet) -> String {
         switch sheet {
         case .originalOCR: "Recognized text from the document · Ready"
-        case .modelInput: "Tokenized preview · Ready"
+        case .modelInput: context.providerCapability.tokenizeModelData ? "Tokenized preview · Ready" : "Original data preview · Ready"
         case .modelResponse: "Not available before analysis"
         case .untokenized: "Not available before analysis"
         }
@@ -692,6 +707,7 @@ struct ProcessingScreen: View {
     var selectedFileName: String? = nil
     var backToPreparation: (() -> Void)? = nil
     let usesHostedModel: Bool
+    var tokenizeModelData: Bool = true
     let hostedModelDisplayName: String
     let requiresImportReview: Bool
     let showProcessingDebugButtons: Bool
@@ -712,7 +728,9 @@ struct ProcessingScreen: View {
                 }
 
                 if usesHostedModel {
-                    HostedModelDisclosure(selectedModelDisplayName: modelName)
+                    HostedModelDisclosure(selectedModelDisplayName: modelName, tokenizeModelData: tokenizeModelData)
+                } else if !tokenizeModelData {
+                    TokenizationOffDisclosure()
                 }
 
                 if !requiresImportReview, state.failure == nil, context?.completeness.isPartial != true {
@@ -786,7 +804,7 @@ struct ProcessingScreen: View {
     private var processingContext: some View {
         WorkflowStageContext(
             title: context?.fileName ?? state.fileName ?? selectedFileName ?? "Health document",
-            detail: "\(modelName) · \((usesHostedModel ? ImportModelSelection.hosted : .appleFoundation).processingDetail)",
+            detail: "\(modelName) · \(context?.providerCapability.processingDetail ?? (usesHostedModel ? "Remote · OpenRouter" : "On-device · Private"))",
             badge: state.failure?.documentRecovery == nil ? "Analyzing" : "Not analyzed",
             accessibilityIdentifier: "processing-model-metadata"
         )
@@ -1041,6 +1059,7 @@ private struct ProcessingStepRow: View {
 }
 
 struct ImportReviewScreen: View {
+    @State private var deselectedIndices: Set<Int> = []
     @State private var presentedData: ProcessingDataSheet?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedFilter: ImportReviewFilter = .ready
@@ -1053,6 +1072,11 @@ struct ImportReviewScreen: View {
     var viewOriginal: () -> Void = {}
     let accept: () -> Void
     let reject: () -> Void
+    var acceptSelection: ((Set<Int>) -> Void)? = nil
+
+    private var selectedIndices: Set<Int> {
+        Set(result.readyObservations.map(\.index)).subtracting(deselectedIndices)
+    }
 
     private var ready: [ImportObservationPresentation] {
         result.observations(for: .accepted)
@@ -1077,7 +1101,9 @@ struct ImportReviewScreen: View {
                     documentContext
                         .id("review-document-context")
                     if providerCapability.isHosted {
-                        HostedModelDisclosure(selectedModelDisplayName: providerCapability.modelName)
+                        HostedModelDisclosure(selectedModelDisplayName: providerCapability.modelName, tokenizeModelData: providerCapability.tokenizeModelData)
+                    } else if !providerCapability.tokenizeModelData {
+                        TokenizationOffDisclosure()
                     }
                     if result.completeness.isPartial {
                         DocumentCoverageCard(completeness: result.completeness, title: "Partial document", viewOriginal: viewOriginal)
@@ -1140,7 +1166,7 @@ struct ImportReviewScreen: View {
         return layout {
             ImportOutcomeCount(
                 count: ready.count,
-                title: "Ready",
+                title: result.isReanalysis ? "Validated" : "Ready",
                 color: .green,
                 isSelected: selectedFilter == .ready,
                 accessibilityIdentifier: "review-filter-ready"
@@ -1172,12 +1198,29 @@ struct ImportReviewScreen: View {
     private var validationResults: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(filteredObservations) { observation in
-                ImportObservationRow(
-                    observation: observation,
-                    outcomeTitle: selectedFilter.title,
-                    color: selectedFilter.color,
-                    systemImage: selectedFilter.systemImage
-                )
+                HStack {
+                    if result.isReanalysis, observation.decision == .accepted,
+                       !result.alreadySavedIndices.contains(observation.index) {
+                        Button {
+                            if deselectedIndices.contains(observation.index) { deselectedIndices.remove(observation.index) }
+                            else { deselectedIndices.insert(observation.index) }
+                        } label: {
+                            Image(systemName: selectedIndices.contains(observation.index) ? "checkmark.square.fill" : "square")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(isSubmitting)
+                        .accessibilityLabel("Select \(observation.name)")
+                        .accessibilityValue(selectedIndices.contains(observation.index) ? "Selected" : "Not selected")
+                        .accessibilityIdentifier("select-measurement-\(observation.index)")
+                    }
+                    ImportObservationRow(
+                        observation: observation,
+                        outcomeTitle: result.alreadySavedIndices.contains(observation.index) ? "Already saved" : selectedFilter.title,
+                        color: selectedFilter.color,
+                        systemImage: selectedFilter.systemImage,
+                        alreadySaved: result.alreadySavedIndices.contains(observation.index)
+                    )
+                }
             }
 
             if filteredObservations.isEmpty {
@@ -1197,18 +1240,21 @@ struct ImportReviewScreen: View {
 
     private var decisionActions: some View {
         VStack(spacing: 10) {
-            Button(action: accept) {
+            Button {
+                if result.isReanalysis, let acceptSelection { acceptSelection(selectedIndices) }
+                else { accept() }
+            } label: {
                 if isSubmitting {
                     ProgressView()
                         .frame(maxWidth: .infinity, minHeight: 50)
                 } else {
-                    Text(acceptButtonTitle)
+                    Text(result.isReanalysis ? reanalysisAcceptButtonTitle : acceptButtonTitle)
                         .frame(maxWidth: .infinity, minHeight: 50)
                 }
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
-            .disabled(ready.isEmpty || isSubmitting)
+            .disabled((ready.isEmpty && !result.isReanalysis) || isSubmitting)
             .accessibilityIdentifier("accept-ready-metrics")
 
             Button(role: .destructive, action: reject) {
@@ -1246,6 +1292,11 @@ struct ImportReviewScreen: View {
         }
         if result.completeness.isPartial { return "Accept \(ready.count) Available Results" }
         return "Accept \(ready.count) Ready \(ready.count == 1 ? "Metric" : "Metrics")"
+    }
+
+    private var reanalysisAcceptButtonTitle: String {
+        if selectedIndices.isEmpty { return "Save Analysis" }
+        return "Save \(selectedIndices.count) New \(selectedIndices.count == 1 ? "Measurement" : "Measurements")"
     }
 }
 
@@ -1315,6 +1366,7 @@ private struct ImportObservationRow: View {
     let outcomeTitle: String
     let color: Color
     let systemImage: String
+    var alreadySaved = false
 
     private var reason: String? {
         observation.decision == .accepted ? nil : observation.reasons.first
@@ -1330,6 +1382,11 @@ private struct ImportObservationRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(observation.name)
                     .font(observation.decision == .accepted ? .subheadline : .subheadline.weight(.semibold))
+                if alreadySaved {
+                    Text("Already saved")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
                 Text(observation.measurementDateDescription)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1497,7 +1554,7 @@ private enum ProcessingDataSheet: String, CaseIterable, Identifiable {
     var rowDetail: String {
         switch self {
         case .originalOCR: "Recognized document text"
-        case .modelInput: "Tokenized request"
+        case .modelInput: "Prepared model request"
         case .modelResponse: "Structured extraction"
         case .untokenized: "Local traceability source"
         }
@@ -1895,15 +1952,18 @@ struct SummaryScreen: View {
 
     let recordChanged: () -> Void
     let recordDeleted: () -> Void
+    let reanalyse: ((StoredImportedFile) -> Void)?
 
     init(
         file: StoredImportedFile,
         recordChanged: @escaping () -> Void,
-        recordDeleted: @escaping () -> Void
+        recordDeleted: @escaping () -> Void,
+        reanalyse: ((StoredImportedFile) -> Void)? = nil
     ) {
         _file = State(initialValue: file)
         self.recordChanged = recordChanged
         self.recordDeleted = recordDeleted
+        self.reanalyse = reanalyse
     }
 
     private var presentation: ImportResultPresentation? {
@@ -1914,6 +1974,15 @@ struct SummaryScreen: View {
         ScrollView {
             VStack(spacing: 16) {
                 documentOverview
+                if let reanalyse {
+                    Button { reanalyse(file) } label: {
+                        Label("Re-analyse document", systemImage: "arrow.clockwise")
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!file.hasOriginal || isPerformingDocumentAction)
+                    .accessibilityIdentifier("reanalyse-document")
+                }
                 if let coverage = presentation?.completeness, coverage.isPartial {
                     DocumentCoverageCard(completeness: coverage, title: "Partial document")
                 }
@@ -1938,18 +2007,17 @@ struct SummaryScreen: View {
                     .frame(minHeight: 220)
                 }
 
-                Button(role: .destructive) {
-                    confirmation = .healthData
-                } label: {
-                    Text("Remove Imported Health Data")
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                ForEach(RemovalConfirmation.allCases, id: \.self) { action in
+                    Button(role: .destructive) { confirmation = action } label: {
+                        Text(action.buttonTitle)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .disabled(isPerformingDocumentAction || (action == .original && !file.hasOriginal))
+                    .accessibilityHint(action.message)
+                    .accessibilityIdentifier(action.identifier)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .accessibilityHint(
-                    "Removes the archived original file, extracted data, and health samples added to Apple Health."
-                )
-                .accessibilityIdentifier("remove-imported-health-data")
 
                 if let errorMessage {
                     StatusMessageView(
@@ -1975,19 +2043,20 @@ struct SummaryScreen: View {
             removePreview(at: previewURL)
             previewURL = nil
         }
-        .confirmationDialog(
+        .alert(
             confirmation?.title ?? "",
             isPresented: Binding(
                 get: { confirmation != nil },
                 set: { if !$0 { confirmation = nil } }
-            ),
-            titleVisibility: .visible
+            )
         ) {
             if confirmation == .original {
-                Button("Remove original", role: .destructive, action: removeOriginal)
+                Button("Delete Original Document", role: .destructive, action: removeOriginal)
                     .accessibilityHint("Removes the archived original file. Imported health data is kept.")
+            } else if confirmation == .analysis {
+                Button("Delete Analyzed Values", role: .destructive, action: removeAnalysis)
             } else if confirmation == .healthData {
-                Button("Remove Imported Health Data", role: .destructive, action: removeHealthData)
+                Button("Delete Document and Values", role: .destructive, action: removeHealthData)
                     .accessibilityHint(
                         "Removes the archived original file, extracted data, and health samples added to Apple Health."
                     )
@@ -2011,7 +2080,7 @@ struct SummaryScreen: View {
                     HStack(spacing: 20) { documentActionButtons }
                     VStack(alignment: .leading, spacing: 10) { documentActionButtons }
                 }
-                Text("Removing the original file keeps imported health data.")
+                Text("Original document available")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -2035,16 +2104,6 @@ struct SummaryScreen: View {
         .frame(minHeight: 44)
         .disabled(isPerformingDocumentAction)
 
-        Button(role: .destructive) {
-            confirmation = .original
-        } label: {
-            Label("Remove original", systemImage: "trash")
-        }
-        .buttonStyle(.plain)
-        .frame(minHeight: 44)
-        .disabled(isPerformingDocumentAction)
-        .accessibilityHint("Removes the archived original file. Imported health data is kept.")
-        .accessibilityIdentifier("remove-original")
     }
 
     private var documentDetails: String {
@@ -2074,6 +2133,7 @@ struct SummaryScreen: View {
     }
 
     private func removeOriginal() {
+        guard !isPerformingDocumentAction else { return }
         SentryImportTelemetry.recordAction("remove_original_document")
         isPerformingDocumentAction = true
         errorMessage = nil
@@ -2090,6 +2150,7 @@ struct SummaryScreen: View {
     }
 
     private func removeHealthData() {
+        guard !isPerformingDocumentAction else { return }
         SentryImportTelemetry.recordAction("delete_imported_file")
         isPerformingDocumentAction = true
         errorMessage = nil
@@ -2099,6 +2160,22 @@ struct SummaryScreen: View {
                 try await deletionCoordinator.delete(file)
                 confirmation = nil
                 recordDeleted()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func removeAnalysis() {
+        guard !isPerformingDocumentAction else { return }
+        isPerformingDocumentAction = true
+        errorMessage = nil
+        confirmation = nil
+        Task {
+            defer { isPerformingDocumentAction = false }
+            do {
+                file = try await deletionCoordinator.deleteAnalysis(file)
+                recordChanged()
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -2171,14 +2248,32 @@ private struct StatusMessageView: View {
     }
 }
 
-private enum RemovalConfirmation: Hashable {
+private enum RemovalConfirmation: Hashable, CaseIterable {
     case original
+    case analysis
     case healthData
+
+    var buttonTitle: String {
+        switch self {
+        case .original: "Delete Original Document"
+        case .analysis: "Delete Analyzed Values"
+        case .healthData: "Delete Document and Values"
+        }
+    }
+
+    var identifier: String {
+        switch self {
+        case .original: "remove-original"
+        case .analysis: "remove-analyzed-values"
+        case .healthData: "remove-imported-health-data"
+        }
+    }
 
     var title: String {
         switch self {
-        case .original: "Remove the original document?"
-        case .healthData: "Remove imported health data?"
+        case .original: "Delete original document?"
+        case .analysis: "Delete analyzed values?"
+        case .healthData: "Delete both?"
         }
     }
 
@@ -2186,6 +2281,8 @@ private enum RemovalConfirmation: Hashable {
         switch self {
         case .original:
             "This removes the archived original file. Imported health data is kept, and the validated summary remains available."
+        case .analysis:
+            "Analyzed values and Apple Health samples will be deleted. The original document will remain available."
         case .healthData:
             "This permanently removes the archived original file, extracted data, and health samples this import added to Apple Health. The document stays available if any part cannot be removed."
         }

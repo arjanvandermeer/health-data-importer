@@ -5,6 +5,28 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testMobileVitalsSurviveRepeatedLaunches() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "startupStorageFailure"
+        app.launchEnvironment["UI_TEST_MOBILE_VITALS"] = "1"
+        app.launchArguments += ["-health-data-importer.settings.v1.requireFaceID", "NO"]
+        // Profiling configuration is persisted for the next process launch.
+        // The first launch may inherit configuration from an older installation.
+        app.launch()
+        XCTAssertTrue(app.buttons["upload-health-document"].waitForExistence(timeout: 10))
+        app.terminate()
+        for _ in 0..<2 {
+            app.launch()
+            let timings = app.staticTexts["mobile-vitals-measurements"]
+            let measured = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                "time_to_initial_display", "time_to_full_display")
+            expectation(for: measured, evaluatedWith: timings)
+            waitForExpectations(timeout: 20)
+            XCTAssertTrue(app.buttons["upload-health-document"].isHittable)
+            app.terminate()
+        }
+    }
+
     func testProductionRootRemainsVisibleAfterStartup() throws {
         let app = XCUIApplication()
         app.launchArguments += [
@@ -158,17 +180,27 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["summary-screen"].waitForExistence(timeout: 10))
         let removeOriginal = app.buttons["remove-original"]
         let removeImportedHealthData = app.buttons["remove-imported-health-data"]
-        XCTAssertEqual(removeOriginal.label, "Remove original")
-        XCTAssertEqual(removeImportedHealthData.label, "Remove Imported Health Data")
-        XCTAssertTrue(app.staticTexts["Removing the original file keeps imported health data."].exists)
+        XCTAssertEqual(removeOriginal.label, "Delete Original Document")
+        XCTAssertEqual(removeImportedHealthData.label, "Delete Document and Values")
+        XCTAssertEqual(app.buttons["remove-analyzed-values"].label, "Delete Analyzed Values")
+        XCTAssertTrue(app.staticTexts["Original document available"].exists)
 
+        XCTAssertTrue(reveal(removeOriginal, in: app))
         removeOriginal.tap()
-        XCTAssertTrue(app.buttons["Remove original"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.alerts.buttons["Delete Original Document"].waitForExistence(timeout: 3))
         XCTAssertTrue(
             app.staticTexts[
                 "This removes the archived original file. Imported health data is kept, and the validated summary remains available."
             ].exists
         )
+        app.buttons["Cancel"].tap()
+        let analysisAction = app.buttons["remove-analyzed-values"]
+        XCTAssertTrue(reveal(analysisAction, in: app))
+        analysisAction.tap()
+        XCTAssertTrue(app.alerts.buttons["Delete Analyzed Values"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Analyzed values and Apple Health samples will be deleted. The original document will remain available."].exists)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["remove-original"].isEnabled)
         app.terminate()
 
         let healthDataApp = XCUIApplication()
@@ -180,7 +212,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         let healthDataAction = healthDataApp.buttons["remove-imported-health-data"]
         XCTAssertTrue(reveal(healthDataAction, in: healthDataApp))
         healthDataAction.tap()
-        XCTAssertTrue(healthDataApp.buttons["Remove Imported Health Data"].waitForExistence(timeout: 3))
+        XCTAssertTrue(healthDataApp.alerts.buttons["Delete Document and Values"].waitForExistence(timeout: 3))
         let removalMessage = "This permanently removes the archived original file, extracted data, and health samples this import added to Apple Health. The document stays available if any part cannot be removed."
         XCTAssertTrue(
             healthDataApp.staticTexts
@@ -240,10 +272,13 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
             let removeOriginal = app.buttons["remove-original"]
             XCTAssertTrue(removeOriginal.exists)
-            XCTAssertEqual(removeOriginal.label, "Remove original")
+            XCTAssertEqual(removeOriginal.label, "Delete Original Document")
+            let removeAnalysis = app.buttons["remove-analyzed-values"]
+            XCTAssertTrue(reveal(removeAnalysis, in: app))
+            XCTAssertEqual(removeAnalysis.label, "Delete Analyzed Values")
             let removeImportedHealthData = app.buttons["remove-imported-health-data"]
             XCTAssertTrue(reveal(removeImportedHealthData, in: app))
-            XCTAssertEqual(removeImportedHealthData.label, "Remove Imported Health Data")
+            XCTAssertEqual(removeImportedHealthData.label, "Delete Document and Values")
             XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.height, 44)
             XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.width, root.frame.width - 40)
 
@@ -545,6 +580,42 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(reveal(app.switches["require-face-id"], in: app))
             XCTAssertTrue(reveal(app.switches["show-processing-debug-buttons"], in: app))
         }
+    }
+
+    func testTokenizationRequiresConfirmationAndSurvivesProviderSwitching() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        defer { app.terminate() }
+        let toggle = app.switches["tokenize-model-data"]
+        XCTAssertTrue(reveal(toggle, in: app))
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let off = app.buttons["Turn Off Tokenization"]
+        XCTAssertTrue(off.waitForExistence(timeout: 3))
+        app.buttons["Cancel"].tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(off.waitForExistence(timeout: 3))
+        off.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertTrue(app.staticTexts["tokenization-off-warning"].exists)
+        let hosted = app.buttons["model-hosted"]
+        XCTAssertTrue(reveal(hosted, in: app))
+        hosted.tap()
+        let confirmation = app.alerts["Use Hosted Model?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 3))
+        XCTAssertTrue(confirmation.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "without tokenization")).firstMatch.exists)
+        confirmation.buttons["Use Hosted Model"].tap()
+        XCTAssertTrue(reveal(toggle, in: app))
+        XCTAssertEqual(toggle.value as? String, "0")
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "model-data-privacy-off"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        XCTAssertFalse(app.staticTexts["tokenization-off-warning"].exists)
     }
 
     func testHostedModelPickerShowsVersionedChoices() throws {
@@ -1120,6 +1191,37 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             add(screenshot)
             app.terminate()
         }
+    }
+
+    func testReanalysisKeepsSavedMeasurementsVisibleWithoutSelectionControls() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "reanalysisReview"
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 10))
+        let savedMeasurement = app.descendants(matching: .any)["review-observation-0"]
+        XCTAssertTrue(savedMeasurement.label.contains("Already saved"))
+        XCTAssertFalse(app.buttons["select-measurement-0"].exists)
+        let newMeasurement = app.buttons["select-measurement-1"]
+        XCTAssertTrue(reveal(newMeasurement, in: app))
+        XCTAssertEqual(newMeasurement.value as? String, "Selected")
+        newMeasurement.tap()
+        XCTAssertEqual(newMeasurement.value as? String, "Not selected")
+        newMeasurement.tap()
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "reanalysis-saved-and-new"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        let save = app.buttons["accept-ready-metrics"]
+        XCTAssertTrue(reveal(save, in: app))
+        save.tap()
+        XCTAssertTrue(app.alerts["Selected: 1"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+        app.launch()
+        let reanalyse = app.buttons["reanalyse-document"]
+        XCTAssertTrue(reveal(reanalyse, in: app))
+        reanalyse.tap()
+        XCTAssertTrue(app.alerts["Re-analysis requested"].waitForExistence(timeout: 5))
     }
 
     func testSettingsInstallsBundledSampleFilesAndShowsAccessibleFeedback() throws {

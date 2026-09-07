@@ -7,6 +7,97 @@ import Testing
 #if canImport(CloudKit)
 import CloudKit
 
+@Test func cloudKitAnalysisDeletionKeepsOriginalAndClearsHistoryWithoutNewSchema() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let asset = root.appendingPathComponent("original.pdf")
+    let bytes = Data("fictional original document".utf8)
+    try bytes.write(to: asset)
+    let id = UUID()
+    let uploaded = Date(timeIntervalSince1970: 1)
+    let record = cloudKitListingRecord(id: id, documentType: "pdf", documentDate: "2026-07-05", uploadedAt: uploaded)
+    record["documentAsset"] = CKAsset(fileURL: asset)
+    record.encryptedValues["fileName"] = "report.pdf" as NSString
+    let previousReceipt = HealthKitImportReceipt(
+        objects: [.init(externalUUID: UUID(), typeIdentifier: "type.test")],
+        measurementKeys: ["saved-measurement"], measurementHistory: Data("[]".utf8)
+    )
+    record.encryptedValues["healthKitReceiptJSON"] = String(decoding: try JSONEncoder().encode(previousReceipt), as: UTF8.self) as NSString
+    let database = RecordingCloudKitDocumentDatabase(recordToFetch: record, recordsToReturn: [record])
+    let store = cloudKitTestStore(database: database)
+    let file = try #require(try await store.scan().files.first)
+    let fields = Set(record.encryptedValues.allKeys())
+    let updated = try await store.removeAnalysis(of: file)
+    #expect(updated.id == id)
+    #expect(updated.fileName == "report.pdf")
+    #expect(updated.documentDate == file.documentDate)
+    #expect(updated.uploadedAt == uploaded)
+    #expect(updated.contentSHA256 == file.contentSHA256)
+    #expect(updated.hasOriginal)
+    #expect(updated.processedOutput == "{}")
+    #expect(updated.healthKitImportReceipt?.objects == [])
+    #expect(updated.healthKitImportReceipt?.measurementKeys == [])
+    #expect(updated.healthKitImportReceipt?.measurementHistory == nil)
+    #expect(try ReanalysisPolicy.savedKeys(in: updated).isEmpty)
+    #expect(try Data(contentsOf: asset) == bytes)
+    #expect(await database.deletedRecordNames().isEmpty)
+    #expect(Set(record.encryptedValues.allKeys()) == fields)
+    #expect(try await store.scan().files.first == updated)
+    // Safe retry is idempotent, but an old snapshot must not overwrite changed analysis.
+    #expect(try await store.removeAnalysis(of: updated) == updated)
+    await #expect(throws: ImportedDocumentDeletionError.self) { try await store.removeAnalysis(of: file) }
+    #expect(ImportedDocumentDeletionError.analysisChanged.localizedDescription.contains("Reopen the document"))
+    let removed = try await store.removeOriginal(id: id)
+    #expect(!removed.hasOriginal)
+    #expect(try await store.removeAnalysis(of: removed).originalRemovedAt == removed.originalRemovedAt)
+}
+
+@Test func cloudKitReanalysisUpdatesOnlyAnalysisAndReceiptOnExistingRecord() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let original = root.appendingPathComponent("original.pdf")
+    let bytes = Data("unchanged original".utf8)
+    try bytes.write(to: original)
+    let id = UUID()
+    let uploaded = Date(timeIntervalSince1970: 100)
+    let record = CKRecord(recordType: "HealthDocument", recordID: .init(recordName: id.uuidString))
+    record["documentAsset"] = CKAsset(fileURL: original)
+    record.encryptedValues["fileName"] = "report.pdf" as NSString
+    record.encryptedValues["documentType"] = "pdf" as NSString
+    record.encryptedValues["uploadedAt"] = uploaded as NSDate
+    record.encryptedValues["contentSHA256"] = "digest" as NSString
+    record.encryptedValues["extractionJSON"] = "old" as NSString
+    let database = RecordingCloudKitDocumentDatabase(recordToFetch: record)
+    let store = cloudKitTestStore(database: database)
+    let file = StoredImportedFile(id: id, fileName: "report.pdf", documentDate: nil, uploadedAt: uploaded,
+                                  storedFileName: id.uuidString, contentSHA256: "digest", processedOutput: "old")
+    let receipt = HealthKitImportReceipt(objects: [], measurementKeys: ["saved-key"])
+    let updated = try await store.updateAnalysis(of: file, processedImport: makeValidatedImport(), receipt: receipt)
+    #expect(updated.id == id)
+    #expect(updated.uploadedAt == uploaded)
+    #expect(updated.hasOriginal)
+    #expect(updated.healthKitImportReceipt == receipt)
+    #expect(updated.processedOutput == makeValidatedImport().output)
+    let snapshot = try #require(await database.snapshot())
+    #expect(snapshot.recordName == id.uuidString)
+    #expect(snapshot.assetData == bytes)
+    #expect(snapshot.assetPath == original.path)
+    #expect(try Data(contentsOf: original) == bytes)
+    #expect(await database.deletedRecordNames().isEmpty)
+    // A stale record cannot overwrite another completed analysis.
+    await #expect(throws: ReanalysisError.self) {
+        try await store.updateAnalysis(of: file, processedImport: makeValidatedImport(), receipt: receipt)
+    }
+    let noDate = try await store.updateAnalysis(of: updated, processedImport: makeValidatedImport(documentDate: nil), receipt: receipt)
+    #expect(noDate.documentDate == nil)
+    let removed = try await store.removeOriginal(id: id)
+    await #expect(throws: ReanalysisError.self) {
+        try await store.updateAnalysis(of: removed, processedImport: makeValidatedImport(), receipt: receipt)
+    }
+}
+
 @Test func cloudKitRecentSaveRemainsVisibleUntilIndexedWithoutRevivingDeletedRecords() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
