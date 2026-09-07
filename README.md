@@ -514,6 +514,14 @@ extraction API does not retain billing metadata. It does not run in normal CI:
 LIVE_HOSTED_CATALOG_TESTS=1 swift test --filter liveHostedCatalogRegression
 ```
 
+For repeated reliability evaluation, set `LIVE_HOSTED_CATALOG_RUNS=3` before
+starting (default 1, strict range 1 through 10). The harness prints the complete
+model/document/trial plan before requests, executes every planned trial once,
+and retains all failures even when a later trial succeeds. Every result includes
+latency; the final summary counts passed and failed trials, and any failed trial
+fails the test. Invalid counts fail before requests. This is a paid synthetic-only
+evaluation, not an automatic retry mechanism; actual provider cost is unavailable.
+
 Configure the endpoint and credentials through the local environment as usual.
 For local diagnosis of this synthetic-only suite, set
 `LIVE_HOSTED_CATALOG_DIAGNOSTICS=1` to print model inputs and extracted responses.
