@@ -407,6 +407,25 @@ PDF and HTML extraction are available in the app. Office document extraction cur
 
 The native JavaScript Worker lives in `Backend/openrouter-worker`.
 
+### User-owned model credentials (foundation only)
+
+Issue #178 is being implemented in stages. `OwnModelConfiguration` validates a
+complete HTTPS chat-completions URL and model identifier; URL credentials,
+queries, and fragments are rejected. `OwnModelCredentialStore` keeps user keys
+in a separate, non-synchronizing Keychain service with
+`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`. Keys are bound to the full
+endpoint, including its path and non-default port. Changing the endpoint does
+not transfer a key; changing only the model at that same endpoint can reuse it.
+Removing one endpoint's key leaves other endpoint credentials untouched.
+
+This foundation does not yet add a Settings option, make network requests, or
+change managed Cloudflare/OpenRouter authentication. Endpoint syntax validation
+is not a connectivity, provider-capability, or local-network security check.
+The setup UI, fictional-data connection test, explicit destination/billing
+consent, redirect policy, and shared extraction integration must be completed
+before enabling user-owned models. No provider key belongs in UserDefaults,
+diagnostics, document archives, or bundled configuration.
+
 ### Versioned hosted models
 
 Settings offers **Gemini 2.5 Flash-Lite** (`google/gemini-2.5-flash-lite`),
