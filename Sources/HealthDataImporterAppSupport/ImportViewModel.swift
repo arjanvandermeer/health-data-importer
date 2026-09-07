@@ -8,14 +8,19 @@ public struct ImportProviderCapability: Hashable, Sendable {
     public let modelName: String
     public let isHosted: Bool
     public let tokenizeModelData: Bool
+    private let isUserOwned: Bool
 
     public var processingDetail: String {
+        if isUserOwned {
+            return "Remote · Your provider · \(tokenizeModelData ? "Tokenized" : "Not tokenized")"
+        }
         if isHosted, !tokenizeModelData { return "Remote · OpenRouter · Not tokenized" }
         return (isHosted ? ImportModelSelection.hosted : .appleFoundation).processingDetail
     }
 
     public init(configuration: LLMConfiguration) {
         tokenizeModelData = configuration.tokenizeModelData
+        isUserOwned = configuration.provider == .openRouter && configuration.hostedAuthentication == .directAPIKey
         switch configuration.provider {
         case .appleFoundation:
             name = "Apple Foundation Models"
@@ -23,12 +28,21 @@ public struct ImportProviderCapability: Hashable, Sendable {
             isHosted = false
             detail = "On-device extraction"
         case .openRouter:
-            name = "OpenRouter"
             modelName = HostedImportModel.find(modelID: configuration.model)?.displayName ?? configuration.model
             isHosted = true
-            if configuration.endpoint.host?.lowercased() == "openrouter.ai" {
+            let host = configuration.endpoint.host?.lowercased()
+            if isUserOwned {
+                name = host == "openrouter.ai" ? "OpenRouter (your account)" : "User-owned model"
+                // Show the authority, never URL credentials, paths, query parameters or fragments.
+                let destination = host.map { host in
+                    host + (configuration.endpoint.port.map { ":\($0)" } ?? "")
+                } ?? "the configured server"
+                detail = "Direct extraction to \(destination) using your provider account"
+            } else if host == "openrouter.ai" {
+                name = "OpenRouter"
                 detail = "Remote extraction through OpenRouter"
             } else {
+                name = "OpenRouter"
                 detail = "Remote extraction through the configured proxy"
             }
         }
