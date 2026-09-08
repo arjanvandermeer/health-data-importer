@@ -1,8 +1,75 @@
 import Foundation
-import HealthDataImporterCore
+@testable import HealthDataImporterCore
 import Security
 import Testing
 @testable import HealthDataImporterAppSupport
+
+@MainActor
+@Test func ownDiscoveryRequiresFreshConsentWithoutAModelAndNeverVerifiesSetup() async throws {
+    let keychain = SetupKeychain()
+    let controller = OwnModelSetupController(credentials: OwnModelCredentialStore(keychain: keychain), fetchCatalog: { key in
+        #expect(key == "fictional-key")
+        return [.init(id: "fictional/model", name: "Fictional")]
+    }) { _ in Issue.record("Discovery must not run extraction") }
+    #expect(controller.supportsDiscovery)
+    #expect(throws: OwnModelCredentialError.invalidKey) { try controller.catalogConsentRequest() }
+    controller.apiKey = "fictional-key"
+    let consent = try controller.catalogConsentRequest()
+    #expect(consent.message.contains("https://openrouter.ai/api/v1/models/user"))
+    #expect(consent.message.contains("No documents"))
+    #expect(controller.model.isEmpty)
+    try await controller.discoverModels(after: consent)
+    #expect(controller.discoveredModels.map(\.id) == ["fictional/model"])
+    #expect(!controller.canSave && !controller.hasDestinationAndBillingConsent)
+    #expect(keychain.writes == 0 && !controller.isDiscovering)
+    controller.model = "fictional/model"
+    #expect(controller.discoveredModels.isEmpty)
+    await #expect(throws: OwnModelSetupError.consentRequired) { try await controller.discoverModels(after: consent) }
+    controller.endpoint = "https://custom.example/v1/chat/completions"
+    #expect(!controller.supportsDiscovery && controller.apiKey.isEmpty)
+    #expect(throws: OwnModelSetupError.discoveryUnsupported) { try controller.catalogConsentRequest() }
+}
+
+@MainActor
+@Test func ownDiscoveryIgnoresLateResultsAndDoesNotExposeFailures() async throws {
+    for edit in [true, false] {
+        let probe = SetupProbe()
+        let controller = OwnModelSetupController(credentials: OwnModelCredentialStore(keychain: SetupKeychain()), fetchCatalog: { _ in
+            try await probe.test(LLMConfiguration(apiKey: "fictional", model: "fictional", apiKeySource: "test"))
+            return [.init(id: "stale/model", name: "Stale")]
+        }) { _ in }
+        controller.apiKey = "fictional-key"
+        let consent = try controller.catalogConsentRequest()
+        let run = Task { try await controller.discoverModels(after: consent) }
+        await probe.waitUntilStarted()
+        #expect(controller.isDiscovering)
+        await #expect(throws: OwnModelSetupError.testInProgress) { try await controller.discoverModels(after: consent) }
+        if edit { controller.apiKey = "changed-key" } else { controller.cancel() }
+        await probe.finish()
+        await #expect(throws: CancellationError.self) { try await run.value }
+        #expect(controller.discoveredModels.isEmpty && !controller.isDiscovering)
+    }
+    for error: any Error in [NSError(domain: "secret-key-private-response", code: 1), OwnModelCatalogError.authentication, URLError(.cancelled)] {
+        let controller = OwnModelSetupController(credentials: OwnModelCredentialStore(keychain: SetupKeychain()), fetchCatalog: { _ in throw error }) { _ in }
+        controller.apiKey = "fictional-key"
+        do { try await controller.discoverModels(after: controller.catalogConsentRequest()); Issue.record("Expected failure") } catch {}
+        #expect(!controller.isDiscovering && !controller.canSave)
+        #expect(!(controller.discoveryFailure ?? "").contains("secret-key-private-response"))
+    }
+    let empty = OwnModelSetupController(credentials: OwnModelCredentialStore(keychain: SetupKeychain()), fetchCatalog: { _ in [] }) { _ in }
+    empty.apiKey = "fictional-key"
+    try await empty.discoverModels(after: empty.catalogConsentRequest())
+    #expect(empty.discoveryFailure?.contains("No compatible models") == true)
+    let other = setupController(SetupKeychain(), SetupProbe())
+    await #expect(throws: OwnModelSetupError.consentRequired) { try await other.discoverModels(after: empty.catalogConsentRequest()) }
+    let cancelled = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        try await empty.discoverModels(after: empty.catalogConsentRequest())
+    }
+    await #expect(throws: CancellationError.self) { try await cancelled.value }
+    #expect(OwnModelSetupError.discoveryUnsupported.errorDescription != nil)
+    #expect(OwnModelSetupError.discoveryFailed.errorDescription != nil)
+}
 
 @MainActor
 @Test func ownSetupRequiresConsentAndSuccessBeforePersistingCredentials() async throws {

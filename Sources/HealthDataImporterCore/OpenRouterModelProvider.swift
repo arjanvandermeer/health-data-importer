@@ -11,8 +11,9 @@ struct URLSessionOpenRouterTransport: OpenRouterTransport {
         return try await session.data(for: request)
     }
 
-    static func makeSession() -> URLSession {
+    static func makeSession(resourceTimeout: TimeInterval = 604_800) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = resourceTimeout
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpCookieStorage = nil
