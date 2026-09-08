@@ -11,6 +11,17 @@ public struct ImportProviderCapability: Hashable, Sendable {
     public let isAvailable: Bool
     private let isUserOwned: Bool
 
+    public var privacyDisclosure: String {
+        guard isAvailable else { return "Model unavailable. Open Settings to configure a model." }
+        guard isUserOwned else {
+            if !isHosted { return "Apple Foundation Models process this document on-device." }
+            return HostedModelPrivacyCopy(selectedModelDisplayName: modelName, tokenizeModelData: tokenizeModelData).disclosureMessage
+        }
+        return detail + ". " + (tokenizeModelData
+            ? "Tokenization is limited and does not guarantee anonymity. Your provider account pays for usage."
+            : "Original document text, filenames, and health values are sent without tokenization. Your provider account pays for usage.")
+    }
+
     public var processingDetail: String {
         guard isAvailable else { return "Model unavailable" }
         if isUserOwned {
@@ -571,15 +582,24 @@ public final class ImportViewModel {
         configurationFailure: ImportWorkflowFailure? = nil,
         workflowOptions: ImportWorkflowOptions
     ) {
-        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil,
-              (state.failure == nil || self.configuration == nil) else {
+        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else {
             return
+        }
+        if state.failure != nil, let current = self.configuration, let configuration {
+            // Retry preserves the failed model/input choices, but may refresh its credentials.
+            guard current.provider == configuration.provider, current.model == configuration.model,
+                  current.endpoint == configuration.endpoint,
+                  current.hostedAuthentication == configuration.hostedAuthentication,
+                  current.requiresProxy == configuration.requiresProxy,
+                  current.promptOverridePath == configuration.promptOverridePath,
+                  current.tokenizeModelData == configuration.tokenizeModelData else { return }
         }
         if self.configuration == nil, state.failure != nil { state = .idle }
         self.configuration = configuration
         self.configurationFailure = configurationFailure ?? Self.defaultConfigurationFailure
         self.workflowOptions = workflowOptions
         providerCapability = ImportProviderCapability(configuration: configuration)
+        if configuration == nil, state.failure != nil { state = .failed(self.configurationFailure) }
     }
 
     public func applyPendingPreparationSettings(

@@ -624,10 +624,14 @@ proxy credentials, environment keys or another server. Explicit direct-key
 requests require HTTPS, refuse proxy-required configurations, and omit
 OpenRouter-specific routing preferences when targeting another server. The
 shared extraction schema, source validation and redirect protections remain in
-place. This is infrastructure for issue #178, not a selectable BYOM feature yet:
-setup and billing consent, structured connection testing and provider capability
-validation still need implementation. Arbitrary custom servers are not yet
-certified compatible.
+place. In iOS Settings, **Your Model > Configure Your Model** offers an OpenRouter
+preset or a custom OpenAI-compatible HTTPS chat-completions endpoint. Enter the
+model identifier manually and an API key, confirm the destination and billing,
+and pass **Test Connection** before saving. Saving activates this selection;
+choosing Apple/managed hosting or disabling **Use Your Model** explicitly restores
+the existing choice. **Remove Configuration** removes its selected Keychain key.
+Arbitrary custom servers are not certified compatible; model discovery and
+physical-device acceptance remain outstanding in #178.
 
 The internal `OwnModelConnectionTester` tests a user-owned configuration against
 two fixed fictional measurements using shared tokenization, extraction, date
@@ -635,8 +639,8 @@ and source verification. HTTP success alone is insufficient: both expected
 measurements must validate. It neither reads user documents/identity stores nor
 archives data or writes Apple Health, performs no retries or fallback, and
 returns privacy-safe failures. Success demonstrates this small probe only, not
-general extraction quality or compatibility. Settings/consent wiring is still
-pending; callers must obtain consent for the provider request and its cost.
+general extraction quality or compatibility. Settings obtains explicit consent
+before this fictional provider request and its possible cost.
 
 The draft-only `OwnModelSetupController` binds destination/billing consent and a
 successful connection test to the current endpoint, model and entered key.
@@ -645,31 +649,32 @@ dialogs cannot authorize a changed draft. Changing any field invalidates both; c
 draft key. Edits and cancellation invalidate late responses, and testing does
 not persist credentials. Save writes the current verified key to its endpoint's
 Keychain entry, returns non-secret configuration, and clears the draft key.
-Dismissal clears only draft state, never existing saved credentials. Rendering
-this state in Settings and activating the saved configuration remain pending.
+Dismissal clears only draft state, never existing saved credentials. The Settings
+screen exposes testing, validation failures and save availability from this state.
 
 Provider capability descriptions distinguish explicit user-owned connections
 from managed OpenRouter/proxy routing. Direct connections identify the user's
 provider account and destination host/port without including URL credentials,
 paths, query parameters or fragments. Both tokenization states remain explicit;
-managed and on-device descriptions are unchanged. This does not itself enable
-the user-owned model choice in Settings.
+managed and on-device descriptions are unchanged. Settings, before-analysis and
+processing disclosures distinguish direct traffic from the managed proxy.
 
 The import view model can represent an unavailable configuration without
 substituting Apple or managed credentials. It preserves a setup failure message,
 blocks selection/import/re-analysis before document access, and invalidates a
 prepared analysis if its configuration becomes unavailable. Applying a resolved
-configuration restores selection. This API is available for the pending
-user-owned Settings integration; existing configured-model behavior is unchanged.
+configuration restores selection. Import entry points resolve the selection
+before file access and analysis. Retries preserve the failed model/input choices,
+but refresh matching credentials and honor revoked/unavailable keys.
 
-`OwnModelSelectionStore` provides the persistence/resolution side of that pending
-integration. Saving requires the setup controller's verified draft; only endpoint,
+`OwnModelSelectionStore` provides persistence/resolution for that integration.
+Saving requires the setup controller's verified draft; only endpoint,
 model and selection state enter local preferences. Each resolution reads the
 endpoint-bound key from Keychain again. Missing, locked or corrupt configuration
 returns a setup failure, never Apple or managed credentials. Explicitly disabling
 the selection restores the existing model choice without deleting its key.
 Removing it deletes the selected endpoint's key first; a failed deletion remains
-retryable. These APIs still need to be connected to the Settings interface.
+retryable. Existing archived results and HealthKit validation are unaffected.
 
 Settings includes **Model Data Privacy > Tokenize model data**, enabled by default for new and existing installations. It applies to both Apple Foundation Models and hosted models and persists when switching models. Turning it off requires confirmation: original document text, filenames, and health values then reach the selected model without token replacement. Apple processing remains on-device; hosted processing sends these originals off-device. Settings and import screens show an off-state warning. Preview, execution, and debug views share the same prepared request and tokenization choice; changing configuration invalidates an already prepared import. Transport authentication, source validation, original-document archival, and temporary-data cleanup are unchanged. The CLI remains tokenized by default.
 

@@ -24,6 +24,7 @@ struct ImportHomeView: View {
     @State private var previewAccess = DocumentPreviewAccess()
     @State private var portraitAssetName: String
     @State private var settings: ImportSettingsStore
+    @State private var ownModel: OwnModelSelectionStore
     @State private var faceIDLockController: FaceIDLockController
 
     @MainActor
@@ -44,18 +45,21 @@ struct ImportHomeView: View {
             settings: settings,
             authenticator: faceIDAuthenticator
         )
-        let configuration = Self.configuration(for: settings.snapshot)
+        let ownModel = OwnModelSelectionStore()
+        let resolution = Self.configuration(for: settings.snapshot, ownModel: ownModel)
         let dependencies = dependencies.recordingTelemetry(
             with: SentryImportTelemetry.recorder
         )
         _viewModel = State(
             initialValue: ImportViewModel(
-                configuration: configuration,
+                configuration: resolution.configuration,
+                configurationFailure: resolution.failure,
                 workflowOptions: Self.workflowOptions(for: settings.snapshot),
                 dependencies: dependencies
             )
         )
         _settings = State(initialValue: settings)
+        _ownModel = State(initialValue: ownModel)
         _faceIDLockController = State(initialValue: faceIDLockController)
         _portraitAssetName = State(
             initialValue: DoctorPortrait.assetNames.randomElement() ?? DoctorPortrait.assetNames[0]
@@ -75,6 +79,7 @@ struct ImportHomeView: View {
                     },
                     selectDocument: {
                         SentryImportTelemetry.recordAction("select_health_document")
+                        refreshModelConfiguration()
                         viewModel.beginSelection()
                     },
                     viewDocuments: {
@@ -117,6 +122,7 @@ struct ImportHomeView: View {
             SentryImportTelemetry.recordAppState(telemetryName(for: phase))
             switch phase {
             case .active:
+                refreshModelConfiguration()
                 Task { await faceIDLockController.unlockIfNeeded() }
             case .inactive:
                 faceIDLockController.lockForPrivacy()
@@ -126,11 +132,8 @@ struct ImportHomeView: View {
                 faceIDLockController.lockForPrivacy()
             }
         }
-        .onChange(of: settings.snapshot) { _, snapshot in
-            viewModel.apply(
-                configuration: Self.configuration(for: snapshot),
-                workflowOptions: Self.workflowOptions(for: snapshot)
-            )
+        .onChange(of: settings.snapshot) { _, _ in
+            refreshModelConfiguration()
         }
         .quickLookPreview($originalPreviewURL)
         .onChange(of: originalPreviewURL) { _, newValue in
@@ -147,6 +150,7 @@ struct ImportHomeView: View {
             allowsMultipleSelection: false
         ) { result in
             SentryImportTelemetry.recordAction("file_picker_completed")
+            refreshModelConfiguration()
             viewModel.handleFileSelection(result)
         }
         .alert(
@@ -162,6 +166,7 @@ struct ImportHomeView: View {
         .onOpenURL { url in
             SentryImportTelemetry.recordAction("external_document_opened")
             path = []
+            refreshModelConfiguration()
             viewModel.handleExternalDocument(url)
             updateNavigation(for: viewModel.state)
         }
@@ -182,6 +187,7 @@ struct ImportHomeView: View {
                     },
                     analyze: {
                         SentryImportTelemetry.recordAction("analyze_prepared_document")
+                        refreshModelConfiguration(pending: true)
                         viewModel.continueAnalysis()
                     },
                     cancel: cancelProcessing,
@@ -200,10 +206,11 @@ struct ImportHomeView: View {
                 state: viewModel.state,
                 context: viewModel.activePreparationContext,
                 selectedFileName: viewModel.selectedFileName,
-                backToPreparation: settings.enableIntermediateScreen ? { viewModel.retryImport() } : nil,
+                backToPreparation: settings.enableIntermediateScreen ? { refreshModelConfiguration(); viewModel.retryImport() } : nil,
                 usesHostedModel: viewModel.providerCapability.isHosted,
                 tokenizeModelData: viewModel.providerCapability.tokenizeModelData,
                 hostedModelDisplayName: viewModel.providerCapability.modelName,
+                hostedPrivacyDisclosure: viewModel.providerCapability.privacyDisclosure,
                 requiresImportReview: settings.requireImportReview,
                 showProcessingDebugButtons: settings.snapshot.processingDebugButtonsEnabled,
                 processingData: viewModel.state.reviewResult?.processingData,
@@ -212,6 +219,7 @@ struct ImportHomeView: View {
                 viewOriginal: previewOriginalDocument,
                 retry: {
                     SentryImportTelemetry.recordAction("retry_import")
+                    refreshModelConfiguration()
                     viewModel.retryImport()
                 },
                 cancel: cancelProcessing,
@@ -262,13 +270,11 @@ struct ImportHomeView: View {
         case .settings:
             SettingsScreen(
                 settings: settings,
-                faceIDLockController: faceIDLockController
+                faceIDLockController: faceIDLockController,
+                ownModel: ownModel
             )
                 .onDisappear {
-                    viewModel.applyPendingPreparationSettings(
-                        configuration: Self.configuration(for: settings.snapshot),
-                        workflowOptions: Self.workflowOptions(for: settings.snapshot)
-                    )
+                    refreshModelConfiguration(pending: true)
                 }
         case .summary(let id):
             if let file = viewModel.storedFiles.first(where: { $0.id == id }) {
@@ -285,10 +291,7 @@ struct ImportHomeView: View {
                     },
                     reanalyse: { file in
                         viewModel.dismissResult()
-                        viewModel.applyPendingPreparationSettings(
-                            configuration: Self.configuration(for: settings.snapshot),
-                            workflowOptions: Self.workflowOptions(for: settings.snapshot)
-                        )
+                        refreshModelConfiguration(pending: true)
                         path = []
                         viewModel.reanalyse(file)
                     }
@@ -303,8 +306,21 @@ struct ImportHomeView: View {
         }
     }
 
-    private static func configuration(for settings: ImportSettingsSnapshot) -> LLMConfiguration {
-        settings.configuration(environment: EnvLoader.loadLLMConfiguration())
+    private static func configuration(for settings: ImportSettingsSnapshot, ownModel: OwnModelSelectionStore) -> OwnModelSelectionStore.Resolution {
+        ownModel.resolve(tokenizeModelData: settings.tokenizeModelData) {
+            settings.configuration(environment: EnvLoader.loadLLMConfiguration())
+        }
+    }
+
+    private func refreshModelConfiguration(pending: Bool = false) {
+        let resolution = Self.configuration(for: settings.snapshot, ownModel: ownModel)
+        if pending {
+            viewModel.applyPendingPreparationSettings(configuration: resolution.configuration,
+                configurationFailure: resolution.failure, workflowOptions: Self.workflowOptions(for: settings.snapshot))
+        } else {
+            viewModel.apply(configuration: resolution.configuration,
+                configurationFailure: resolution.failure, workflowOptions: Self.workflowOptions(for: settings.snapshot))
+        }
     }
 
     private static func workflowOptions(for settings: ImportSettingsSnapshot) -> ImportWorkflowOptions {
@@ -317,7 +333,7 @@ struct ImportHomeView: View {
     private func updateNavigation(for state: ImportWorkflowState) {
         if state.isAwaitingAnalysis {
             path = [.beforeAnalysis]
-        } else if state.isProcessing {
+        } else if state.isProcessing || state.failure != nil {
             if path.last != .processing {
                 path.append(.processing)
             }
@@ -342,6 +358,7 @@ struct ImportHomeView: View {
         viewModel.cancelImport()
         viewModel.dismissFailure()
         path = []
+        refreshModelConfiguration()
         viewModel.beginSelection()
     }
 
@@ -521,7 +538,7 @@ struct BeforeAnalysisScreen: View {
                 documentDisclosure
                 if !context.completeness.isPartial { modelDisclosure }
                 if context.providerCapability.isHosted {
-                    HostedModelDisclosure(selectedModelDisplayName: context.providerCapability.modelName, tokenizeModelData: context.providerCapability.tokenizeModelData)
+                    HostedModelDisclosure(selectedModelDisplayName: context.providerCapability.modelName, tokenizeModelData: context.providerCapability.tokenizeModelData, message: context.providerCapability.privacyDisclosure)
                 } else if !context.providerCapability.tokenizeModelData {
                     TokenizationOffDisclosure()
                 }
@@ -709,6 +726,7 @@ struct ProcessingScreen: View {
     let usesHostedModel: Bool
     var tokenizeModelData: Bool = true
     let hostedModelDisplayName: String
+    var hostedPrivacyDisclosure: String? = nil
     let requiresImportReview: Bool
     let showProcessingDebugButtons: Bool
     let processingData: ProcessingDataRepresentations?
@@ -728,7 +746,7 @@ struct ProcessingScreen: View {
                 }
 
                 if usesHostedModel {
-                    HostedModelDisclosure(selectedModelDisplayName: modelName, tokenizeModelData: tokenizeModelData)
+                    HostedModelDisclosure(selectedModelDisplayName: modelName, tokenizeModelData: tokenizeModelData, message: hostedPrivacyDisclosure)
                 } else if !tokenizeModelData {
                     TokenizationOffDisclosure()
                 }

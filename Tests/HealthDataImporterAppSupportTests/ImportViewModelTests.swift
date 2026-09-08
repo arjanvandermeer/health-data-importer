@@ -4,6 +4,51 @@ import Testing
 import HealthDataImporterCore
 
 @MainActor
+@Test func failedImportRefreshesCredentialsBeforeRetryAndHonorsRevocation() async {
+    let attempts = LockedCounter()
+    let replacement = LLMConfiguration(apiKey: "replacement", model: "custom", apiKeySource: "user-keychain", hostedAuthentication: .directAPIKey)
+    let initial = LLMConfiguration(apiKey: "expired", model: "custom", apiKeySource: "user-keychain", hostedAuthentication: .directAPIKey)
+    let model = ImportViewModel(configuration: initial, dependencies: makeDependencies(process: { _, config, _ in
+        attempts.increment()
+        if attempts.value == 1 { throw URLError(.userAuthenticationRequired) }
+        #expect(config == replacement)
+        return makeValidatedImport()
+    }))
+    model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await model.waitForCurrentImport()
+    #expect(model.canRetry)
+    model.apply(configuration: replacement, workflowOptions: .init())
+    #expect(model.canRetry)
+    model.retryImport()
+    await model.waitForCurrentImport()
+    #expect(attempts.value == 2 && model.state.reviewResult != nil)
+
+    let revoked = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies(process: { _, _, _ in
+        throw URLError(.userAuthenticationRequired)
+    }))
+    revoked.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await revoked.waitForCurrentImport()
+    revoked.apply(configuration: nil, configurationFailure: .init(title: "Locked key", message: "Unlock device."), workflowOptions: .init())
+    #expect(!revoked.canRetry && revoked.state.failure?.title == "Locked key")
+    revoked.retryImport()
+    #expect(revoked.state.failure?.title == "Locked key")
+}
+
+@Test func providerPrivacyDisclosuresDistinguishDirectAndManagedDestinations() {
+    for tokenize in [false, true] {
+        let direct = ImportProviderCapability(configuration: LLMConfiguration(apiKey: "test", model: "custom", apiKeySource: "test",
+            endpoint: URL(string: "https://custom.example/chat")!, tokenizeModelData: tokenize, hostedAuthentication: .directAPIKey))
+        #expect(direct.privacyDisclosure.contains("custom.example"))
+        #expect(!direct.privacyDisclosure.contains("through OpenRouter"))
+        #expect(direct.privacyDisclosure.contains(tokenize ? "does not guarantee anonymity" : "without tokenization"))
+        #expect(direct.privacyDisclosure.contains("pays for usage"))
+    }
+    #expect(ImportProviderCapability(configuration: appSupportTestConfiguration).privacyDisclosure.contains("through OpenRouter"))
+    #expect(ImportProviderCapability(configuration: nil).privacyDisclosure.contains("unavailable"))
+    #expect(ImportProviderCapability(configuration: .init(provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "test")).privacyDisclosure.contains("on-device"))
+}
+
+@MainActor
 @Test func unavailableModelBlocksSelectionExternalFilesAndReanalysisBeforeIO() async {
     let calls = LockedCounter(), accesses = LockedCounter(), retrievals = LockedCounter()
     let failure = ImportWorkflowFailure(title: "Model unavailable", message: "Unlock this device to access its API key.")
