@@ -662,6 +662,15 @@ prepared analysis if its configuration becomes unavailable. Applying a resolved
 configuration restores selection. This API is available for the pending
 user-owned Settings integration; existing configured-model behavior is unchanged.
 
+`OwnModelSelectionStore` provides the persistence/resolution side of that pending
+integration. Saving requires the setup controller's verified draft; only endpoint,
+model and selection state enter local preferences. Each resolution reads the
+endpoint-bound key from Keychain again. Missing, locked or corrupt configuration
+returns a setup failure, never Apple or managed credentials. Explicitly disabling
+the selection restores the existing model choice without deleting its key.
+Removing it deletes the selected endpoint's key first; a failed deletion remains
+retryable. These APIs still need to be connected to the Settings interface.
+
 Settings includes **Model Data Privacy > Tokenize model data**, enabled by default for new and existing installations. It applies to both Apple Foundation Models and hosted models and persists when switching models. Turning it off requires confirmation: original document text, filenames, and health values then reach the selected model without token replacement. Apple processing remains on-device; hosted processing sends these originals off-device. Settings and import screens show an off-state warning. Preview, execution, and debug views share the same prepared request and tokenization choice; changing configuration invalidates an already prepared import. Transport authentication, source validation, original-document archival, and temporary-data cleanup are unchanged. The CLI remains tokenized by default.
 
 With tokenization enabled, before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is retained only as private archive metadata. A separate model-facing copy is replaced first with a neutral display name such as `Health document.pdf`; neither OpenRouter nor Apple Foundation Models receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called. The following token-specific protections apply when the setting is enabled:
