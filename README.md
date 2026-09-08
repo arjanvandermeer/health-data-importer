@@ -527,6 +527,27 @@ extraction API does not retain billing metadata. It does not run in normal CI:
 LIVE_HOSTED_CATALOG_TESTS=1 swift test --filter liveHostedCatalogRegression
 ```
 
+The fictional 30-row XLSX workbook has a separate opt-in repeated catalog check:
+
+```sh
+LIVE_HOSTED_WORKBOOK_TESTS=1 LIVE_HOSTED_CATALOG_RUNS=2 swift test --filter liveHostedWorkbookCatalogRegression
+```
+
+This predeclares six trials across the three shipped hosted models, retaining
+every failure and latency without retries or replacement trials. It exercises
+the shared workbook reader, extraction and source-validation pipeline and
+requires all 60 exact value/unit/date/time associations, accepted decisions and
+unique source occurrences, independent of output ordering. It never accesses
+identity stores or writes Apple Health. Normal CI does not run paid trials;
+deterministic tests verify that the evaluator rejects omissions and altered
+associations. Cost is reported as unavailable, not estimated. Passing this
+fixture does not establish production reliability.
+Credential presence is checked before requests. In an isolated worktree, set
+`LIVE_MODEL_CONFIG_SOURCE` to a local file path in the checkout containing your
+ignored `.env` (for example, its `Package.swift`); the test uses the existing
+environment loader without copying credentials. Authentication failures remain
+failures and must not be replaced with successful reruns in the same report.
+
 For repeated reliability evaluation, set `LIVE_HOSTED_CATALOG_RUNS=3` before
 starting (default 1, strict range 1 through 10). The harness prints the complete
 model/document/trial plan before requests, executes every planned trial once,
