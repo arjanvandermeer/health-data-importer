@@ -4,6 +4,86 @@ import Testing
 import HealthDataImporterCore
 
 @MainActor
+@Test func unavailableModelBlocksSelectionExternalFilesAndReanalysisBeforeIO() async {
+    let calls = LockedCounter(), accesses = LockedCounter(), retrievals = LockedCounter()
+    let failure = ImportWorkflowFailure(title: "Model unavailable", message: "Unlock this device to access its API key.")
+    let dependencies = ImportViewModelDependencies(
+        process: { _, _, _ in calls.increment(); return makeValidatedImport() },
+        archive: { value, _, _ in calls.increment(); return .init(processedImport: value, storedFile: nil, archiveWarning: nil) },
+        scanStoredFiles: { .init(files: [], issues: []) },
+        startSecurityScopedAccess: { _ in accesses.increment(); return true },
+        stopSecurityScopedAccess: { _ in accesses.increment() },
+        retrieveForReanalysis: { _, directory in retrievals.increment(); return directory }
+    )
+    let model = ImportViewModel(configuration: nil, configurationFailure: failure, dependencies: dependencies)
+    #expect(!model.providerCapability.isAvailable)
+    #expect(model.providerCapability.name == "Model unavailable")
+    #expect(model.providerCapability.processingDetail == "Model unavailable")
+    model.beginSelection()
+    #expect(model.state.failure == failure)
+    let url = URL(fileURLWithPath: "/tmp/report.pdf")
+    model.handleFileSelection(.success([url]))
+    model.handleExternalDocument(url)
+    model.reanalyse(.init(id: UUID(), fileName: "report.pdf", documentDate: nil, uploadedAt: .distantPast, storedFileName: "report.pdf"))
+    await model.waitForCurrentImport()
+    #expect(model.state.failure == failure)
+    #expect(!model.canRetry)
+    #expect(calls.value == 0 && accesses.value == 0 && retrievals.value == 0)
+}
+
+@MainActor
+@Test func unavailableModelRecoversOnlyAfterARealConfigurationIsApplied() async {
+    let calls = LockedCounter()
+    let model = ImportViewModel(configuration: nil, dependencies: makeDependencies(process: { _, configuration, _ in
+        #expect(configuration == appSupportTestConfiguration)
+        calls.increment()
+        return makeValidatedImport()
+    }))
+    model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    #expect(model.state.failure?.title == "Model unavailable")
+    model.apply(configuration: nil, configurationFailure: .init(title: "Still unavailable", message: "Enter a key."), workflowOptions: .init())
+    model.beginSelection()
+    #expect(model.state.failure?.title == "Still unavailable")
+    model.apply(configuration: appSupportTestConfiguration, workflowOptions: .init())
+    #expect(model.providerCapability.isAvailable)
+    #expect(model.state.failure == nil)
+    model.beginSelection()
+    #expect(model.state.isSelecting)
+    model.handleFileSelection(.success([URL(fileURLWithPath: "/tmp/report.pdf")]))
+    await model.waitForCurrentImport()
+    #expect(calls.value == 1 && model.state.reviewResult != nil)
+}
+
+@MainActor
+@Test func losingConfigurationInvalidatesPreparedAnalysisWithoutMoreDocumentAccess() async {
+    let preparations = LockedCounter(), analyses = LockedCounter(), accesses = LockedCounter()
+    let model = ImportViewModel(configuration: appSupportTestConfiguration,
+        workflowOptions: .init(enableIntermediateScreen: true),
+        dependencies: makeDependencies(prepare: { _, configuration, _ in
+            preparations.increment()
+            return PreparedImportWorkflow(context: .init(
+                fileName: "report.pdf", documentType: "pdf", providerCapability: .init(configuration: configuration),
+                originalOCRData: "fictional", modelInput: "fictional", completeness: .init()
+            ), continuation: { _ in analyses.increment(); return makeValidatedImport() })
+        }, startCalls: accesses))
+    model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await model.waitForCurrentImport()
+    #expect(model.state.isAwaitingAnalysis)
+    model.applyPendingPreparationSettings(configuration: nil,
+        configurationFailure: .init(title: "Key unavailable", message: "Open Settings."),
+        workflowOptions: .init(enableIntermediateScreen: false))
+    await model.waitForCurrentImport()
+    #expect(model.state.failure?.title == "Key unavailable")
+    model.continueAnalysis()
+    await model.waitForCurrentImport()
+    #expect(preparations.value == 1 && accesses.value == 1 && analyses.value == 0)
+    #expect(model.activePreparationContext == nil)
+    model.applyPendingPreparationSettings(configuration: appSupportTestConfiguration, workflowOptions: .init())
+    model.beginSelection()
+    #expect(model.state.isSelecting)
+}
+
+@MainActor
 @Test func normalReviewExcludesUncheckedAndNonReadyObservations() async {
     let submissions = LockedPendingHealthImports()
     let model = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies(

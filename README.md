@@ -655,6 +655,13 @@ paths, query parameters or fragments. Both tokenization states remain explicit;
 managed and on-device descriptions are unchanged. This does not itself enable
 the user-owned model choice in Settings.
 
+The import view model can represent an unavailable configuration without
+substituting Apple or managed credentials. It preserves a setup failure message,
+blocks selection/import/re-analysis before document access, and invalidates a
+prepared analysis if its configuration becomes unavailable. Applying a resolved
+configuration restores selection. This API is available for the pending
+user-owned Settings integration; existing configured-model behavior is unchanged.
+
 Settings includes **Model Data Privacy > Tokenize model data**, enabled by default for new and existing installations. It applies to both Apple Foundation Models and hosted models and persists when switching models. Turning it off requires confirmation: original document text, filenames, and health values then reach the selected model without token replacement. Apple processing remains on-device; hosted processing sends these originals off-device. Settings and import screens show an off-state warning. Preview, execution, and debug views share the same prepared request and tokenization choice; changing configuration invalidates an already prepared import. Transport authentication, source validation, original-document archival, and temporary-data cleanup are unchanged. The CLI remains tokenized by default.
 
 With tokenization enabled, before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is retained only as private archive metadata. A separate model-facing copy is replaced first with a neutral display name such as `Health document.pdf`; neither OpenRouter nor Apple Foundation Models receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called. The following token-specific protections apply when the setting is enabled:
