@@ -6,6 +6,8 @@ import UIKit
 struct SettingsScreen: View {
     @Bindable var settings: ImportSettingsStore
     @Bindable var faceIDLockController: FaceIDLockController
+    @Bindable var ownModel: OwnModelSelectionStore
+    @State private var ownModelFailure: String?
     @State private var confirmation: Confirmation?
     @State private var installFeedback: InstallFeedback?
     @State private var exportFeedback: ExportFeedback?
@@ -20,6 +22,7 @@ struct SettingsScreen: View {
     init(
         settings: ImportSettingsStore,
         faceIDLockController: FaceIDLockController,
+        ownModel: OwnModelSelectionStore? = nil,
         installSamples: @escaping () throws -> SampleFileInstallResult = {
             try SampleFileInstaller.live().install()
         },
@@ -32,6 +35,7 @@ struct SettingsScreen: View {
     ) {
         self.settings = settings
         self.faceIDLockController = faceIDLockController
+        self.ownModel = ownModel ?? OwnModelSelectionStore()
         self.installSamples = installSamples
         self.exportHealthData = exportHealthData
         self.removeExport = removeExport
@@ -50,7 +54,7 @@ struct SettingsScreen: View {
                     subtitle: settings.tokenizeModelData ? "Tokenized data leaves this device" : "Untokenized data leaves this device",
                     value: .hosted
                 )
-                if settings.modelSelection == .hosted {
+                if settings.modelSelection == .hosted && !ownModel.isEnabled {
                     Picker("Hosted model", selection: $settings.hostedModel) {
                         if settings.hostedModel.modelID == nil {
                             Text("Unavailable model").tag(settings.hostedModel)
@@ -65,6 +69,36 @@ struct SettingsScreen: View {
                         tokenizeModelData: settings.tokenizeModelData
                     )
                 }
+            }
+
+            Section("YOUR MODEL") {
+                NavigationLink {
+                    OwnModelConfigurationScreen(selection: ownModel)
+                } label: {
+                    settingLabel("Configure Your Model", subtitle: ownModel.configuration?.model ?? "Your server and API key")
+                }
+                .accessibilityIdentifier("configure-own-model")
+                if ownModel.configuration != nil || ownModel.isEnabled {
+                    Toggle("Use Your Model", isOn: Binding(
+                        get: { ownModel.isEnabled },
+                        set: { enabled in
+                            do {
+                                if enabled { try ownModel.enable() } else { try ownModel.disable() }
+                                ownModelFailure = nil
+                            } catch { ownModelFailure = "The model could not be accessed securely. Unlock this device or configure it again." }
+                        }
+                    ))
+                    .accessibilityIdentifier("use-own-model")
+                }
+                if ownModel.isEnabled {
+                    Text(ownModel.resolve(tokenizeModelData: settings.tokenizeModelData) {
+                        settings.snapshot.configuration(environment: EnvLoader.loadLLMConfiguration())
+                    }.configuration.map { ImportProviderCapability(configuration: $0).privacyDisclosure }
+                        ?? "Model unavailable. Configure your model before importing.")
+                        .font(.footnote)
+                        .accessibilityIdentifier("own-model-disclosure")
+                }
+                if let ownModelFailure { Text(ownModelFailure).foregroundStyle(.red) }
             }
 
             Section {
@@ -199,7 +233,7 @@ struct SettingsScreen: View {
                         ).confirmationMessage
                     ),
                     primaryButton: .default(Text("Use Hosted Model")) {
-                        settings.modelSelection = .hosted
+                        selectExistingModel(.hosted)
                     },
                     secondaryButton: .cancel()
                 )
@@ -343,10 +377,10 @@ struct SettingsScreen: View {
         value: ImportModelSelection
     ) -> some View {
         Button {
-            if value == .hosted, settings.modelSelection != .hosted {
+            if value == .hosted, settings.modelSelection != .hosted || ownModel.isEnabled {
                 confirmation = .hostedModel
             } else {
-                settings.modelSelection = value
+                selectExistingModel(value)
             }
         } label: {
             HStack(spacing: 12) {
@@ -358,9 +392,9 @@ struct SettingsScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 12)
-                Image(systemName: settings.modelSelection == value ? "checkmark.circle.fill" : "circle")
+                Image(systemName: settings.modelSelection == value && !ownModel.isEnabled ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(settings.modelSelection == value ? Color.accentColor : .secondary)
+                    .foregroundStyle(settings.modelSelection == value && !ownModel.isEnabled ? Color.accentColor : .secondary)
                     .accessibilityHidden(true)
             }
             .frame(minHeight: 44)
@@ -368,8 +402,8 @@ struct SettingsScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title), \(subtitle)")
-        .accessibilityValue(settings.modelSelection == value ? "Selected" : "Not selected")
-        .accessibilityAddTraits(settings.modelSelection == value ? .isSelected : [])
+        .accessibilityValue(settings.modelSelection == value && !ownModel.isEnabled ? "Selected" : "Not selected")
+        .accessibilityAddTraits(settings.modelSelection == value && !ownModel.isEnabled ? .isSelected : [])
         .accessibilityIdentifier("model-\(value.rawValue)")
     }
 
@@ -380,6 +414,14 @@ struct SettingsScreen: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private func selectExistingModel(_ value: ImportModelSelection) {
+        do {
+            try ownModel.disable()
+            settings.modelSelection = value
+            ownModelFailure = nil
+        } catch { ownModelFailure = "The model selection could not be saved. Try again." }
     }
 
     @ViewBuilder
@@ -499,6 +541,129 @@ struct SettingsScreen: View {
     }
 }
 
+private struct OwnModelConfigurationScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var selection: OwnModelSelectionStore
+    @State private var setup: OwnModelSetupController
+    @State private var provider: Provider
+    @State private var consent: OwnModelSetupController.DestinationConsent?
+    @State private var showsConsent = false
+    @State private var showsRemoval = false
+    @State private var failure: String?
+    @State private var testTask: Task<Void, Never>?
+    @FocusState private var focusedField: Field?
+
+    private enum Provider: String, CaseIterable { case openRouter = "OpenRouter", custom = "Custom (OpenAI-compatible)" }
+    private enum Field: Hashable { case key, model }
+
+    init(selection: OwnModelSelectionStore) {
+        self.selection = selection
+        let setup = OwnModelSetupController()
+        if let saved = selection.configuration {
+            setup.endpoint = saved.endpoint.absoluteString
+            setup.model = saved.model
+        }
+        _setup = State(initialValue: setup)
+        _provider = State(initialValue: setup.endpoint == "https://openrouter.ai/api/v1/chat/completions" ? .openRouter : .custom)
+    }
+
+    var body: some View {
+        Form {
+            Section("CONNECTION") {
+                Picker("Provider", selection: $provider) {
+                    ForEach(Provider.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .accessibilityIdentifier("own-provider")
+                TextField("HTTPS chat-completions URL", text: $setup.endpoint, axis: .vertical)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .disabled(provider == .openRouter)
+                    .accessibilityIdentifier("own-endpoint")
+                SecureField("API key", text: $setup.apiKey)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .focused($focusedField, equals: .key)
+                    .submitLabel(.next)
+                    .onSubmit { focusedField = .model }
+                    .privacySensitive()
+                    .accessibilityIdentifier("own-api-key")
+                TextField("Model identifier", text: $setup.model)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .focused($focusedField, equals: .model)
+                    .submitLabel(.done)
+                    .onSubmit { focusedField = nil }
+                    .accessibilityIdentifier("own-model-id")
+            }
+            Section {
+                Text(setup.disclosure).font(.footnote)
+                Button("Test Connection", systemImage: "network") {
+                    do {
+                        consent = try setup.consentRequest()
+                        failure = nil
+                        showsConsent = true
+                    } catch { failure = safeMessage(error) }
+                }
+                .disabled(setup.state == .testing)
+                .accessibilityIdentifier("own-test-connection")
+                if setup.state == .testing {
+                    ProgressView("Testing connection")
+                    Button("Cancel Test", role: .cancel) { testTask?.cancel(); setup.cancel() }
+                } else if setup.state == .verified {
+                    Label("Connection verified", systemImage: "checkmark.circle")
+                } else if case .failed(let message) = setup.state {
+                    Text(message).foregroundStyle(.red)
+                }
+                if let failure { Text(failure).foregroundStyle(.red).accessibilityIdentifier("own-setup-error") }
+            }
+            Section {
+                Button("Save Configuration", systemImage: "checkmark") {
+                    do { try selection.save(using: setup); dismiss() }
+                    catch { failure = safeMessage(error) }
+                }
+                .disabled(!setup.canSave)
+                .accessibilityIdentifier("own-save-configuration")
+                if selection.configuration != nil || selection.isEnabled {
+                    Button("Remove Configuration", role: .destructive) { showsRemoval = true }
+                        .accessibilityIdentifier("own-remove-configuration")
+                }
+            }
+        }
+        .navigationTitle("Configure Model")
+        .scrollDismissesKeyboard(.interactively)
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("own-model-configuration-screen")
+        .onChange(of: provider) { _, value in
+            setup.endpoint = value == .openRouter ? "https://openrouter.ai/api/v1/chat/completions" : ""
+        }
+        .alert("Test this provider?", isPresented: $showsConsent) {
+            Button("Test Connection") {
+                guard let consent else { return }
+                do { try setup.confirmDestinationAndBilling(consent) }
+                catch { failure = safeMessage(error); return }
+                testTask = Task {
+                    do { try await setup.testConnection() }
+                    catch is CancellationError { }
+                    catch { failure = safeMessage(error) }
+                }
+            }
+            Button("Cancel", role: .cancel) { consent = nil }
+        } message: { Text(consent?.message ?? "") }
+        .confirmationDialog("Remove your model and its saved API key?", isPresented: $showsRemoval, titleVisibility: .visible) {
+            Button("Remove Configuration", role: .destructive) {
+                do { try selection.remove(); dismiss() }
+                catch { failure = safeMessage(error) }
+            }
+        }
+        .onDisappear { testTask?.cancel(); setup.cancel() }
+    }
+
+    private func safeMessage(_ error: Error) -> String {
+        if let error = error as? OwnModelConfigurationError { return error.localizedDescription }
+        if let error = error as? OwnModelCredentialError { return error.localizedDescription }
+        if let error = error as? OwnModelSetupError { return error.localizedDescription }
+        return "The model could not be configured securely. Please try again."
+    }
+}
+
 private struct ActivityViewController: UIViewControllerRepresentable {
     let activityItems: [Any]
 
@@ -512,11 +677,12 @@ private struct ActivityViewController: UIViewControllerRepresentable {
 struct HostedModelDisclosure: View {
     let selectedModelDisplayName: String
     var tokenizeModelData: Bool = true
+    var message: String? = nil
 
     var body: some View {
         Label {
             Text(
-                HostedModelPrivacyCopy(
+                message ?? HostedModelPrivacyCopy(
                     selectedModelDisplayName: selectedModelDisplayName,
                     tokenizeModelData: tokenizeModelData
                 ).disclosureMessage

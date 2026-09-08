@@ -5,6 +5,86 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testOwnModelSetupRequiresConsentAndClearsDraftOnBack() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        defer { app.terminate() }
+        let configure = app.buttons["configure-own-model"]
+        XCTAssertTrue(configure.waitForExistence(timeout: 10))
+        configure.tap()
+        let save = app.buttons["own-save-configuration"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertFalse(save.isEnabled)
+        let key = app.secureTextFields["own-api-key"]
+        key.tap()
+        key.typeText("fictional-ui-key")
+        let model = app.textFields["own-model-id"]
+        model.tap()
+        model.typeText("fictional/model\n")
+        let test = app.buttons["own-test-connection"]
+        XCTAssertTrue(reveal(test, in: app))
+        test.tap()
+        let consent = app.alerts["Test this provider?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 3))
+        XCTAssertTrue(consent.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "fictional measurements")).firstMatch.exists)
+        XCTAssertTrue(consent.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "openrouter.ai")).firstMatch.exists)
+        consent.buttons["Cancel"].tap()
+        XCTAssertFalse(save.isEnabled)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "own-model-setup-consent-cancelled"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(configure.waitForExistence(timeout: 3))
+        configure.tap()
+        XCTAssertTrue(key.waitForExistence(timeout: 3))
+        XCTAssertEqual(key.value as? String, "API key")
+        XCTAssertFalse(app.buttons["own-save-configuration"].isEnabled)
+    }
+
+    func testOwnModelSetupRejectsMissingCredentialsWithoutSendingRequests() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = "accessibility5"
+        app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = "dark"
+        app.launch()
+        defer { app.terminate() }
+        let configure = app.buttons["configure-own-model"]
+        XCTAssertTrue(reveal(configure, in: app))
+        configure.tap()
+        let test = app.buttons["own-test-connection"]
+        XCTAssertTrue(reveal(test, in: app))
+        test.tap()
+        XCTAssertTrue(app.staticTexts["own-setup-error"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.alerts["Test this provider?"].exists)
+        let save = app.buttons["own-save-configuration"]
+        for _ in 0..<6 where !save.exists { app.swipeUp() }
+        XCTAssertTrue(save.exists)
+        XCTAssertFalse(save.isEnabled)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "own-model-setup-dark-accessibility"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    func testProductionRootBlocksImportForCorruptOwnModelSelection() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "startupStorageFailure"
+        app.launchArguments += ["-health-data-importer.settings.v1.requireFaceID", "NO",
+            "-health-data-importer.own-model.selection.v1", "malformed-selection"]
+        app.launch()
+        defer { app.terminate() }
+        let upload = app.buttons["upload-health-document"]
+        XCTAssertTrue(upload.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Model unavailable")).firstMatch.exists)
+        upload.tap()
+        XCTAssertTrue(app.staticTexts["Configure and test your model in Settings before importing."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Browse"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["processing-screen"].exists)
+        XCTAssertFalse(app.buttons["retry-analysis"].exists)
+    }
+
     func testMobileVitalsSurviveRepeatedLaunches() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "startupStorageFailure"
