@@ -162,8 +162,8 @@ Review, Documents, and Summary.
 Upload shows one of seven approved doctor portraits for the current app session.
 The Upload Health Document button includes the selected model and on-device or
 remote processing description beneath its title, also available to VoiceOver.
-View Uploaded Documents opens the archive. The picker offers only PDF and HTML because
-those are the formats currently extractable on iOS. OCR and prompt-injection
+View Uploaded Documents opens the archive. The picker offers PDF, HTML and XLSX,
+which can be extracted locally on iOS. OCR and prompt-injection
 validation happen locally first. When **Before analysis** is on under Settings >
 **Import Workflow**,
 Before Analysis then shows the file metadata, selected model and privacy mode,
@@ -197,7 +197,7 @@ Processing preserves the filename and selected-model context, and reports the
 real OCR, model-analysis, and Apple Health compatibility-validation stages. Its
 diagnostic buttons expose only representations that are available at that moment;
 model response and untokenized output stay disabled until produced.
-PDF and HTML are also registered as document types. From Files, Mail, or another
+PDF, HTML and XLSX are also registered as document types. From Files, Mail, or another
 document provider, choose **Open in Health Importer** to launch the existing app
 and send the selected file through the same import pipeline. This uses iOS
 document opening rather than a Share Extension: Apple does not allow Share
@@ -208,7 +208,7 @@ response, and untokenized output; it prevents a late model result from being
 displayed or archived. Each active preparation or analysis phase has a five-minute
 deadline measured by a cancellation-aware continuous clock. The default timer is
 owned by the app-support module; tests can still inject a controlled timer.
-PDF and HTML
+PDF, HTML and XLSX
 reading runs away from the main UI thread and checks for cancellation while
 extracting. A timeout produces a recoverable error and a late model response can
 never be archived.
@@ -266,6 +266,28 @@ instead of falling back to the report date.
 
 Import Review uses a compact navigation title so the document and results begin
 directly below the back navigation, without a reserved large-title gap.
+Import and Reject actions stay visible below the scrolling review content, even
+for long documents. Selectable measurements use a single green checkbox;
+already-saved measurements remain non-selectable, and rejected/unsupported
+measurements retain their status icons.
+Review rows and Summary cards display the measurement name, measurement date,
+then value. Date-only evidence is localized without adding a time or shifting
+the calendar day. Offset-qualified ISO timestamps are displayed in the user's
+locale and time zone. Ambiguous, incomplete, invalid, or missing dates show
+`Measurement date unavailable`; no import date is substituted. Original date
+strings and source identities are preserved. Source-supported 24-hour times are
+bound to the measurement row or its associated date heading, with exact source
+offsets. Competing times are not guessed, and model-supplied times are replaced
+with source evidence. Times with offsets are converted to the user's time zone;
+times without offsets use the device's local time zone. Older archives without
+verified times remain date-only. HealthKit requires an instant for date-only
+samples, so the existing local-noon storage convention remains, without displaying
+that convention as an extracted time.
+Ready metrics have checkboxes, selected by default. The `Import N Metrics` button
+counts only selected rows and is disabled at zero. Only those selected observation
+identities reach the HealthKit writer. Rejected, unsupported, and already-saved
+rows cannot be selected. The post-parsing header retains only the document title;
+destination/privacy disclosures remain before and during analysis.
 Changing the Ready, Rejected, or Unsupported filter returns to the document
 header. The navigation bar remains opaque while scrolling, including when debug
 details keep an empty category scrollable.
@@ -375,8 +397,10 @@ receipt history are retained. Cancelling review leaves the archive unchanged.
 Temporary retrieved copies are removed when the workflow is discarded or completed.
 Legacy receipts are used only when their complete write history can be established;
 otherwise re-analysis fails safely instead of risking duplicate writes. Saved-value
-matching is conservative at the existing day-level measurement precision: identical
-type, canonical value/unit, and date are treated as already saved in that document.
+matching includes verified measurement times when available, preserving distinct
+same-day measurements. Existing date-only receipts conservatively block the same
+type/value/unit/day even when a later analysis discovers a time, to avoid duplicating
+previously saved samples. Old samples are not silently rewritten.
 No new CloudKit field or production schema deployment is required.
 
 On iOS, successful imports are stored in the signed-in user's private CloudKit
@@ -388,11 +412,22 @@ do not contain a trustworthy filename use `Health document.<ext>` without
 renaming or discarding their archived asset. Extracted JSON, document date,
 upload date, document type, and content digest also use CloudKit encrypted
 fields. After accepted values are written to Apple Health, encrypted
-`healthKitReceiptJSON` stores only their HealthKit type identifiers and
-app-generated external UUIDs. This lets the app remove exactly the samples
-created by a document without storing health values in the receipt. Document
-deletion removes those HealthKit samples first and keeps the CloudKit record
-available for safe retry if any removal fails. Local staging and retrieved
+`healthKitReceiptJSON` stores their HealthKit type identifiers, app-generated
+external UUIDs, and saved-measurement history used by re-analysis. This lets the
+app remove exactly the samples created by a document and show previously saved
+measurements when re-analysing it. Summary offers three separately confirmed actions:
+
+- **Delete Original Document** removes only the asset; analysis and Apple Health samples remain.
+- **Delete Analyzed Values** deletes the recorded Apple Health samples first, then clears analysis and receipt history while retaining the original, filename, fingerprint, and document record.
+- **Delete Document and Values** deletes the recorded Apple Health samples first, then the complete document record.
+
+HealthKit failure keeps the analysis and receipt available for retry. If CloudKit
+fails after HealthKit deletion, retry safely treats already-absent samples as
+deleted. Analysis-only deletion checks the archive snapshot before clearing it;
+if another device changed the analysis or receipt, reopen the document to refresh
+before retrying. The cleared analysis uses an empty JSON object and an empty
+receipt in the existing encrypted fields, so no new production schema is needed.
+Cancelling a confirmation performs no deletion. Local staging and retrieved
 preview copies use complete iOS Data Protection and are removed when they are
 no longer needed. The app never falls back to a public or shared CloudKit
 database. Advanced Data Protection, when enabled by the user for their Apple
@@ -414,7 +449,7 @@ type with one Asset field named `documentAsset` and the encrypted fields
 `healthKitReceiptJSON`. Promote that schema to production before distributing
 a TestFlight build that uses this storage path.
 
-PDF and HTML extraction are available in the app. Office document extraction currently remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
+PDF, HTML and XLSX extraction are available in the app. Other Office document extraction remains macOS-only because the CLI uses helper tools such as `textutil` and `unzip`.
 
 ## Cloudflare Worker Proxy
 
@@ -435,9 +470,18 @@ This foundation does not yet add a Settings option, make network requests, or
 change managed Cloudflare/OpenRouter authentication. Endpoint syntax validation
 is not a connectivity, provider-capability, or local-network security check.
 The setup UI, fictional-data connection test, explicit destination/billing
-consent, redirect policy, and shared extraction integration must be completed
+consent and shared extraction integration must be completed
 before enabling user-owned models. No provider key belongs in UserDefaults,
 diagnostics, document archives, or bundled configuration.
+
+The shared hosted transport uses a fresh ephemeral URL session per request,
+with URL caching, cookies and URL credential storage disabled. It refuses all
+HTTP redirects, including same-host redirects: authorization and document data
+apply only to the originally configured endpoint. Configure the final endpoint
+directly; a redirect is reported as an HTTP failure, never followed or retried
+at another destination. Sessions are invalidated after success or failure.
+This does not change the selected model, endpoint or explicit bearer credentials,
+and does not enable the unfinished user-owned-model UI.
 
 ### Versioned hosted models
 
@@ -488,6 +532,35 @@ extraction API does not retain billing metadata. It does not run in normal CI:
 LIVE_HOSTED_CATALOG_TESTS=1 swift test --filter liveHostedCatalogRegression
 ```
 
+The fictional 30-row XLSX workbook has a separate opt-in repeated catalog check:
+
+```sh
+LIVE_HOSTED_WORKBOOK_TESTS=1 LIVE_HOSTED_CATALOG_RUNS=2 swift test --filter liveHostedWorkbookCatalogRegression
+```
+
+This predeclares six trials across the three shipped hosted models, retaining
+every failure and latency without retries or replacement trials. It exercises
+the shared workbook reader, extraction and source-validation pipeline and
+requires all 60 exact value/unit/date/time associations, accepted decisions and
+unique source occurrences, independent of output ordering. It never accesses
+identity stores or writes Apple Health. Normal CI does not run paid trials;
+deterministic tests verify that the evaluator rejects omissions and altered
+associations. Cost is reported as unavailable, not estimated. Passing this
+fixture does not establish production reliability.
+Credential presence is checked before requests. In an isolated worktree, set
+`LIVE_MODEL_CONFIG_SOURCE` to a local file path in the checkout containing your
+ignored `.env` (for example, its `Package.swift`); the test uses the existing
+environment loader without copying credentials. Authentication failures remain
+failures and must not be replaced with successful reruns in the same report.
+
+For repeated reliability evaluation, set `LIVE_HOSTED_CATALOG_RUNS=3` before
+starting (default 1, strict range 1 through 10). The harness prints the complete
+model/document/trial plan before requests, executes every planned trial once,
+and retains all failures even when a later trial succeeds. Every result includes
+latency; the final summary counts passed and failed trials, and any failed trial
+fails the test. Invalid counts fail before requests. This is a paid synthetic-only
+evaluation, not an automatic retry mechanism; actual provider cost is unavailable.
+
 Configure the endpoint and credentials through the local environment as usual.
 For local diagnosis of this synthetic-only suite, set
 `LIVE_HOSTED_CATALOG_DIAGNOSTICS=1` to print model inputs and extracted responses.
@@ -513,27 +586,100 @@ The Worker injects `OPENROUTER_API_KEY` server-side and forwards authenticated O
 
 ## Supported inputs
 
-The importer reads PDF, HTML, DOC, DOCX, RTF, ODT, and PPTX. PDFs are supported when the PDF has selectable text; scanned PDFs need OCR before import.
+The importer reads PDF, HTML, XLSX, DOC, DOCX, RTF, ODT, and PPTX. PDFs are supported when the PDF has selectable text; scanned PDFs need OCR before import.
 
-XLSX import is not supported yet. It will remain disabled until measurements from multiple dates can be associated with their source evidence reliably. Previously archived spreadsheets can still be retrieved or deleted. The existing spreadsheet parser and its tests are retained for future re-enablement, but it is not registered for imports.
+XLSX imports use a pinned ZIPFoundation reader on iOS and macOS, with a 16 MiB compressed limit, 8 MiB per-entry limit, 32 MiB total expanded limit and 1,000-entry limit. ZIP64, multipart, encrypted, corrupt, duplicate-path and unsafe-path archives are rejected. Workbook relationships determine sheet order; sheet names, row numbers and cell coordinates remain in extracted text. Explicit heading units are repeated beside their corresponding values. Neither formulas nor external references are evaluated; export formula cells as values first. Legacy `.xls` is not supported.
+
+Excel 1900 and 1904 date systems are supported for explicit date styles, with the fictitious 1900 leap day rejected. Date-only cells never acquire a time; date/time cells retain second precision. A `Timestamp (UTC)` heading explicitly supplies UTC for Excel serial dates; otherwise the existing local-time interpretation applies. ISO date cells and text remain source-visible; ambiguous text dates are not guessed. Unsupported formats, merged cells, invalid references, booleans, error cells and precision-losing conversions are rejected before model calls.
+
+`Samples/dummy_health_measurements.xlsx` contains exactly 30 fictional rows with timestamps every 12 hours from 2026-07-01 08:00 UTC, weight `70 + rowIndex/10` kg and glucose `4.5 + (rowIndex % 10)/10` mmol/L (zero-based index). All 60 values are tested through source-date validation. Cell coordinates are rendered as separate column and row components, such as `[column B; row 12]`, so `B12` cannot be mistaken for a vitamin measurement. Converted dates also retain the original Excel serial and date system in the extracted text. Existing archive retrieval and deletion remain unchanged.
 
 The preparation limit is 90,000 extracted characters; provider context limits can be smaller. The local evidence scanner records exact retained and omitted source spans and pages. If any non-whitespace source content would be omitted, analysis stops before a model call and asks for smaller files. Removing whitespace alone is harmless normalization. Automatic section-by-section processing is not implemented.
 
-PDF extraction records which pages have readable text. A page with no extractable text is reported as potentially scanned or blank rather than silently skipped. If no text is readable, import stops with guidance to choose selectable text or apply text recognition. Otherwise, missing pages require an explicit “Analyze N Readable Pages” choice, even when Before Analysis is disabled. Partial results always require review with an “Accept N Available Results” action. Coverage metadata and warnings remain in saved output, Documents, and Summary; they are separate from individual rejected/unsupported measurements. The CLI fails on partial input because it has no interactive consent flow.
+PDF extraction records which pages have readable text. A page with no extractable text is reported as potentially scanned or blank rather than silently skipped. If no text is readable, import stops with guidance to choose selectable text or apply text recognition. Otherwise, missing pages require an explicit “Analyze N Readable Pages” choice, even when Before Analysis is disabled. Partial results always require review, with the coverage warning retained and an “Import N Metrics” action counting the selected Ready rows. Coverage metadata and warnings remain in saved output, Documents, and Summary; they are separate from individual rejected/unsupported measurements. The CLI fails on partial input because it has no interactive consent flow.
 
 All app paths prepare before execution. Complete documents pause only when Before Analysis is enabled; missing-page consent cannot be disabled. Changing provider, credentials, endpoint, model, or prompt-path settings rebuilds a paused preparation. The model request and token mapping are immutable after preparation. Deadline and cancellation handling is shared, and late completions cannot overwrite a newer import.
 
-Sample PDF inputs live in `Samples/`. The iOS target includes that directory as
-a folder resource rather than listing individual files. Add or remove a PDF in
+Sample PDF, HTML and XLSX inputs live in `Samples/`. The iOS target includes that directory as
+a folder resource rather than listing individual files. Add or remove a supported sample in
 `Samples/` and the next app build picks it up without a Swift or Xcode project
 edit. In the app, open **Home → Settings → Developer Options** and choose
-**Install Sample Files**. The app copies every bundled PDF byte-for-byte to the
+**Install Sample Files**. The app copies every bundled PDF, HTML (`.html`/`.htm`) and XLSX byte-for-byte to the
 on-device **Health Importer Samples** folder, replaces the folder safely when
 run again, applies complete file protection, and excludes the copies from
 backup. The folder is available in Files under **On My iPhone → Health Importer**.
-The expected-result JSON fixtures remain test-only and are not copied.
+The expected-result JSON fixtures, legacy XLS files, hidden files, directories
+and symbolic links are not copied. The installed samples include
+`dummy_health_measurements.xlsx`, the 30-row fictional workbook used for XLSX
+import validation. Installation does not analyze documents or write Apple Health.
+
+The opt-in native `testWorkbookCanBeSelectedFromFilesAndReviewed` UI test installs
+the bundled samples, selects the workbook through the real Files picker, and
+runs production local preparation before showing deterministic review data.
+It checks timestamp presentation and deselection without calling a model or
+writing Apple Health/iCloud. The model/validation output is fixed in this UI
+test; separate physical-workbook pipeline regressions verify all 60 extracted
+values and timestamps. Physical-device provider validation remains separate.
 
 ## Tokenization and privacy
+
+The internal user-owned-model configuration bridge reads only the API key bound
+to the selected endpoint in the device Keychain. It never falls back to managed
+proxy credentials, environment keys or another server. Explicit direct-key
+requests require HTTPS, refuse proxy-required configurations, and omit
+OpenRouter-specific routing preferences when targeting another server. The
+shared extraction schema, source validation and redirect protections remain in
+place. In iOS Settings, **Your Model > Configure Your Model** offers an OpenRouter
+preset or a custom OpenAI-compatible HTTPS chat-completions endpoint. Enter the
+model identifier manually and an API key, confirm the destination and billing,
+and pass **Test Connection** before saving. Saving activates this selection;
+choosing Apple/managed hosting or disabling **Use Your Model** explicitly restores
+the existing choice. **Remove Configuration** removes its selected Keychain key.
+Arbitrary custom servers are not certified compatible; model discovery and
+physical-device acceptance remain outstanding in #178.
+
+The internal `OwnModelConnectionTester` tests a user-owned configuration against
+two fixed fictional measurements using shared tokenization, extraction, date
+and source verification. HTTP success alone is insufficient: both expected
+measurements must validate. It neither reads user documents/identity stores nor
+archives data or writes Apple Health, performs no retries or fallback, and
+returns privacy-safe failures. Success demonstrates this small probe only, not
+general extraction quality or compatibility. Settings obtains explicit consent
+before this fictional provider request and its possible cost.
+
+The draft-only `OwnModelSetupController` binds destination/billing consent and a
+successful connection test to the current endpoint, model and entered key.
+Consent must confirm the exact disclosure request shown to the user; stale
+dialogs cannot authorize a changed draft. Changing any field invalidates both; changing the endpoint also clears the
+draft key. Edits and cancellation invalidate late responses, and testing does
+not persist credentials. Save writes the current verified key to its endpoint's
+Keychain entry, returns non-secret configuration, and clears the draft key.
+Dismissal clears only draft state, never existing saved credentials. The Settings
+screen exposes testing, validation failures and save availability from this state.
+
+Provider capability descriptions distinguish explicit user-owned connections
+from managed OpenRouter/proxy routing. Direct connections identify the user's
+provider account and destination host/port without including URL credentials,
+paths, query parameters or fragments. Both tokenization states remain explicit;
+managed and on-device descriptions are unchanged. Settings, before-analysis and
+processing disclosures distinguish direct traffic from the managed proxy.
+
+The import view model can represent an unavailable configuration without
+substituting Apple or managed credentials. It preserves a setup failure message,
+blocks selection/import/re-analysis before document access, and invalidates a
+prepared analysis if its configuration becomes unavailable. Applying a resolved
+configuration restores selection. Import entry points resolve the selection
+before file access and analysis. Retries preserve the failed model/input choices,
+but refresh matching credentials and honor revoked/unavailable keys.
+
+`OwnModelSelectionStore` provides persistence/resolution for that integration.
+Saving requires the setup controller's verified draft; only endpoint,
+model and selection state enter local preferences. Each resolution reads the
+endpoint-bound key from Keychain again. Missing, locked or corrupt configuration
+returns a setup failure, never Apple or managed credentials. Explicitly disabling
+the selection restores the existing model choice without deleting its key.
+Removing it deletes the selected endpoint's key first; a failed deletion remains
+retryable. Existing archived results and HealthKit validation are unaffected.
 
 Settings includes **Model Data Privacy > Tokenize model data**, enabled by default for new and existing installations. It applies to both Apple Foundation Models and hosted models and persists when switching models. Turning it off requires confirmation: original document text, filenames, and health values then reach the selected model without token replacement. Apple processing remains on-device; hosted processing sends these originals off-device. Settings and import screens show an off-state warning. Preview, execution, and debug views share the same prepared request and tokenization choice; changing configuration invalidates an already prepared import. Transport authentication, source validation, original-document archival, and temporary-data cleanup are unchanged. The CLI remains tokenized by default.
 

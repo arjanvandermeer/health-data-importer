@@ -4,20 +4,173 @@ import Testing
 import HealthDataImporterCore
 
 @MainActor
+@Test func failedImportRefreshesCredentialsBeforeRetryAndHonorsRevocation() async {
+    let attempts = LockedCounter()
+    let replacement = LLMConfiguration(apiKey: "replacement", model: "custom", apiKeySource: "user-keychain", hostedAuthentication: .directAPIKey)
+    let initial = LLMConfiguration(apiKey: "expired", model: "custom", apiKeySource: "user-keychain", hostedAuthentication: .directAPIKey)
+    let model = ImportViewModel(configuration: initial, dependencies: makeDependencies(process: { _, config, _ in
+        attempts.increment()
+        if attempts.value == 1 { throw URLError(.userAuthenticationRequired) }
+        #expect(config == replacement)
+        return makeValidatedImport()
+    }))
+    model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await model.waitForCurrentImport()
+    #expect(model.canRetry)
+    model.apply(configuration: replacement, workflowOptions: .init())
+    #expect(model.canRetry)
+    model.retryImport()
+    await model.waitForCurrentImport()
+    #expect(attempts.value == 2 && model.state.reviewResult != nil)
+
+    let revoked = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies(process: { _, _, _ in
+        throw URLError(.userAuthenticationRequired)
+    }))
+    revoked.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await revoked.waitForCurrentImport()
+    revoked.apply(configuration: nil, configurationFailure: .init(title: "Locked key", message: "Unlock device."), workflowOptions: .init())
+    #expect(!revoked.canRetry && revoked.state.failure?.title == "Locked key")
+    revoked.retryImport()
+    #expect(revoked.state.failure?.title == "Locked key")
+}
+
+@Test func providerPrivacyDisclosuresDistinguishDirectAndManagedDestinations() {
+    for tokenize in [false, true] {
+        let direct = ImportProviderCapability(configuration: LLMConfiguration(apiKey: "test", model: "custom", apiKeySource: "test",
+            endpoint: URL(string: "https://custom.example/chat")!, tokenizeModelData: tokenize, hostedAuthentication: .directAPIKey))
+        #expect(direct.privacyDisclosure.contains("custom.example"))
+        #expect(!direct.privacyDisclosure.contains("through OpenRouter"))
+        #expect(direct.privacyDisclosure.contains(tokenize ? "does not guarantee anonymity" : "without tokenization"))
+        #expect(direct.privacyDisclosure.contains("pays for usage"))
+    }
+    #expect(ImportProviderCapability(configuration: appSupportTestConfiguration).privacyDisclosure.contains("through OpenRouter"))
+    #expect(ImportProviderCapability(configuration: nil).privacyDisclosure.contains("unavailable"))
+    #expect(ImportProviderCapability(configuration: .init(provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "test")).privacyDisclosure.contains("on-device"))
+}
+
+@MainActor
+@Test func unavailableModelBlocksSelectionExternalFilesAndReanalysisBeforeIO() async {
+    let calls = LockedCounter(), accesses = LockedCounter(), retrievals = LockedCounter()
+    let failure = ImportWorkflowFailure(title: "Model unavailable", message: "Unlock this device to access its API key.")
+    let dependencies = ImportViewModelDependencies(
+        process: { _, _, _ in calls.increment(); return makeValidatedImport() },
+        archive: { value, _, _ in calls.increment(); return .init(processedImport: value, storedFile: nil, archiveWarning: nil) },
+        scanStoredFiles: { .init(files: [], issues: []) },
+        startSecurityScopedAccess: { _ in accesses.increment(); return true },
+        stopSecurityScopedAccess: { _ in accesses.increment() },
+        retrieveForReanalysis: { _, directory in retrievals.increment(); return directory }
+    )
+    let model = ImportViewModel(configuration: nil, configurationFailure: failure, dependencies: dependencies)
+    #expect(!model.providerCapability.isAvailable)
+    #expect(model.providerCapability.name == "Model unavailable")
+    #expect(model.providerCapability.processingDetail == "Model unavailable")
+    model.beginSelection()
+    #expect(model.state.failure == failure)
+    let url = URL(fileURLWithPath: "/tmp/report.pdf")
+    model.handleFileSelection(.success([url]))
+    model.handleExternalDocument(url)
+    model.reanalyse(.init(id: UUID(), fileName: "report.pdf", documentDate: nil, uploadedAt: .distantPast, storedFileName: "report.pdf"))
+    await model.waitForCurrentImport()
+    #expect(model.state.failure == failure)
+    #expect(!model.canRetry)
+    #expect(calls.value == 0 && accesses.value == 0 && retrievals.value == 0)
+}
+
+@MainActor
+@Test func unavailableModelRecoversOnlyAfterARealConfigurationIsApplied() async {
+    let calls = LockedCounter()
+    let model = ImportViewModel(configuration: nil, dependencies: makeDependencies(process: { _, configuration, _ in
+        #expect(configuration == appSupportTestConfiguration)
+        calls.increment()
+        return makeValidatedImport()
+    }))
+    model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    #expect(model.state.failure?.title == "Model unavailable")
+    model.apply(configuration: nil, configurationFailure: .init(title: "Still unavailable", message: "Enter a key."), workflowOptions: .init())
+    model.beginSelection()
+    #expect(model.state.failure?.title == "Still unavailable")
+    model.apply(configuration: appSupportTestConfiguration, workflowOptions: .init())
+    #expect(model.providerCapability.isAvailable)
+    #expect(model.state.failure == nil)
+    model.beginSelection()
+    #expect(model.state.isSelecting)
+    model.handleFileSelection(.success([URL(fileURLWithPath: "/tmp/report.pdf")]))
+    await model.waitForCurrentImport()
+    #expect(calls.value == 1 && model.state.reviewResult != nil)
+}
+
+@MainActor
+@Test func losingConfigurationInvalidatesPreparedAnalysisWithoutMoreDocumentAccess() async {
+    let preparations = LockedCounter(), analyses = LockedCounter(), accesses = LockedCounter()
+    let model = ImportViewModel(configuration: appSupportTestConfiguration,
+        workflowOptions: .init(enableIntermediateScreen: true),
+        dependencies: makeDependencies(prepare: { _, configuration, _ in
+            preparations.increment()
+            return PreparedImportWorkflow(context: .init(
+                fileName: "report.pdf", documentType: "pdf", providerCapability: .init(configuration: configuration),
+                originalOCRData: "fictional", modelInput: "fictional", completeness: .init()
+            ), continuation: { _ in analyses.increment(); return makeValidatedImport() })
+        }, startCalls: accesses))
+    model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await model.waitForCurrentImport()
+    #expect(model.state.isAwaitingAnalysis)
+    model.applyPendingPreparationSettings(configuration: nil,
+        configurationFailure: .init(title: "Key unavailable", message: "Open Settings."),
+        workflowOptions: .init(enableIntermediateScreen: false))
+    await model.waitForCurrentImport()
+    #expect(model.state.failure?.title == "Key unavailable")
+    model.continueAnalysis()
+    await model.waitForCurrentImport()
+    #expect(preparations.value == 1 && accesses.value == 1 && analyses.value == 0)
+    #expect(model.activePreparationContext == nil)
+    model.applyPendingPreparationSettings(configuration: appSupportTestConfiguration, workflowOptions: .init())
+    model.beginSelection()
+    #expect(model.state.isSelecting)
+}
+
+@MainActor
+@Test func normalReviewExcludesUncheckedAndNonReadyObservations() async {
+    let submissions = LockedPendingHealthImports()
+    let model = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies(
+        process: { _, _, _ in makeValidatedImport() },
+        importReadyMetrics: { submissions.append($0); return .init(objects: []) }
+    ))
+    model.beginSelection()
+    model.handleFileSelection(.success([URL(fileURLWithPath: "/tmp/report.pdf")]))
+    await model.waitForCurrentImport()
+    model.acceptReview(selectedIndices: [])
+    await model.waitForCurrentImport()
+    #expect(submissions.values.isEmpty)
+    #expect(model.state.reviewResult != nil)
+    model.acceptReview(selectedIndices: [1, 2, 999])
+    await model.waitForCurrentImport()
+    #expect(submissions.values.isEmpty)
+    model.acceptReview(selectedIndices: [0, 1, 2, 999])
+    await model.waitForCurrentImport()
+    #expect(submissions.values.count == 1)
+    #expect(submissions.values.first?.observations.map(\.index) == [0])
+}
+
+@MainActor
 @Test(arguments: [false, true])
-func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
+func malformedXLSXPickerAndExternalSelectionCannotArchiveOrWrite(external: Bool) async throws {
     let processes = LockedCounter()
     let archives = LockedCounter()
     let writes = LockedCounter()
     let viewModel = ImportViewModel(
         configuration: appSupportTestConfiguration,
         dependencies: makeDependencies(
-            process: { _, _, _ in processes.increment(); return makeValidatedImport() },
+            process: { url, configuration, _ in
+                processes.increment()
+                return try await HealthDataImporterEngine.processImport(at: url, configuration: configuration)
+            },
             archiveCalls: archives,
             importReadyMetrics: { _ in writes.increment(); return HealthKitImportReceipt(objects: []) }
         )
     )
-    let url = URL(fileURLWithPath: "/tmp/report.XLSX")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".XLSX")
+    try Data("not a workbook".utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
     if external {
         viewModel.handleExternalDocument(url)
     } else {
@@ -25,11 +178,31 @@ func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
         viewModel.handleFileSelection(.success([url]))
     }
     await viewModel.waitForCurrentImport()
-    #expect(viewModel.state.failure?.title == "Unsupported document")
-    #expect(viewModel.state.failure?.message.contains("Spreadsheet import is not supported yet") == true)
-    #expect(processes.value == 0)
+    #expect(viewModel.state.failure?.title == "Analysis couldn’t be completed")
+    #expect(viewModel.state.failure?.message == "This spreadsheet is unreadable or uses unsupported features. Choose an unencrypted XLSX file with values instead of formulas.")
+    #expect(viewModel.state.failure?.technicalDetails == "Spreadsheet validation failed.")
+    #expect(processes.value == 1)
     #expect(archives.value == 0)
     #expect(writes.value == 0)
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func xlsxPickerAndExternalSelectionReachReview(external: Bool) async {
+    let processes = LockedCounter()
+    let model = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: makeDependencies(
+        process: { url, _, _ in
+            #expect(url.pathExtension == "XLSX")
+            processes.increment()
+            return makeValidatedImport()
+        }
+    ))
+    let url = URL(fileURLWithPath: "/tmp/report.XLSX")
+    if external { model.handleExternalDocument(url) }
+    else { model.beginSelection(); model.handleFileSelection(.success([url])) }
+    await model.waitForCurrentImport()
+    #expect(processes.value == 1)
+    #expect(model.state.reviewResult != nil)
 }
 
 @MainActor
@@ -965,7 +1138,7 @@ func xlsxPickerAndExternalSelectionCannotStartWork(external: Bool) async {
     await viewModel.waitForCurrentImport()
 
     #expect(viewModel.state.failure?.title == "Unsupported document")
-    #expect(viewModel.state.failure?.message.contains("Select a PDF or HTML document") == true)
+    #expect(viewModel.state.failure?.message.contains("Select a PDF, HTML or XLSX document") == true)
     #expect(processCalls.value == 0)
     #expect(starts.value == 0)
 }

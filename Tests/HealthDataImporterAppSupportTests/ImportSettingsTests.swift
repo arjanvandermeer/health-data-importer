@@ -93,7 +93,9 @@ import Testing
     #expect(settings.modelSelection == .appleFoundation)
     #expect(settings.enableIntermediateScreen)
     #expect(settings.requireImportReview)
+    #expect(!settings.enableDeveloperTools)
     #expect(!settings.showProcessingDebugButtons)
+    #expect(!settings.snapshot.processingDebugButtonsEnabled)
     #expect(!settings.requireFaceID)
 }
 
@@ -109,6 +111,7 @@ import Testing
     settings.hostedModel = .gemini
     settings.enableIntermediateScreen = false
     settings.requireImportReview = false
+    settings.enableDeveloperTools = true
     settings.showProcessingDebugButtons = true
     settings.requireFaceID = true
 
@@ -119,10 +122,27 @@ import Testing
             hostedModel: .gemini,
             enableIntermediateScreen: false,
             requireImportReview: false,
+            enableDeveloperTools: true,
             showProcessingDebugButtons: true,
             requireFaceID: true
         )
     )
+}
+
+@MainActor
+@Test func developerToolsMasterSwitchGatesDebugControlsWithoutForgettingPreference() {
+    let suiteName = "ImportSettingsTests.developerTools.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let settings = ImportSettingsStore(defaults: defaults)
+    settings.showProcessingDebugButtons = true
+
+    #expect(!settings.snapshot.processingDebugButtonsEnabled)
+    settings.enableDeveloperTools = true
+    #expect(settings.snapshot.processingDebugButtonsEnabled)
+    settings.enableDeveloperTools = false
+    #expect(!settings.snapshot.processingDebugButtonsEnabled)
+    #expect(settings.showProcessingDebugButtons)
 }
 
 @MainActor

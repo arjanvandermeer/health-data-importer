@@ -8,14 +8,43 @@ public struct ImportProviderCapability: Hashable, Sendable {
     public let modelName: String
     public let isHosted: Bool
     public let tokenizeModelData: Bool
+    public let isAvailable: Bool
+    private let isUserOwned: Bool
+
+    public var privacyDisclosure: String {
+        guard isAvailable else { return "Model unavailable. Open Settings to configure a model." }
+        guard isUserOwned else {
+            if !isHosted { return "Apple Foundation Models process this document on-device." }
+            return HostedModelPrivacyCopy(selectedModelDisplayName: modelName, tokenizeModelData: tokenizeModelData).disclosureMessage
+        }
+        return detail + ". " + (tokenizeModelData
+            ? "Tokenization is limited and does not guarantee anonymity. Your provider account pays for usage."
+            : "Original document text, filenames, and health values are sent without tokenization. Your provider account pays for usage.")
+    }
 
     public var processingDetail: String {
+        guard isAvailable else { return "Model unavailable" }
+        if isUserOwned {
+            return "Remote · Your provider · \(tokenizeModelData ? "Tokenized" : "Not tokenized")"
+        }
         if isHosted, !tokenizeModelData { return "Remote · OpenRouter · Not tokenized" }
         return (isHosted ? ImportModelSelection.hosted : .appleFoundation).processingDetail
     }
 
-    public init(configuration: LLMConfiguration) {
+    public init(configuration: LLMConfiguration?) {
+        guard let configuration else {
+            name = "Model unavailable"
+            modelName = name
+            detail = "Open Settings to configure a model"
+            isHosted = false
+            tokenizeModelData = true
+            isUserOwned = false
+            isAvailable = false
+            return
+        }
+        isAvailable = true
         tokenizeModelData = configuration.tokenizeModelData
+        isUserOwned = configuration.provider == .openRouter && configuration.hostedAuthentication == .directAPIKey
         switch configuration.provider {
         case .appleFoundation:
             name = "Apple Foundation Models"
@@ -23,12 +52,21 @@ public struct ImportProviderCapability: Hashable, Sendable {
             isHosted = false
             detail = "On-device extraction"
         case .openRouter:
-            name = "OpenRouter"
             modelName = HostedImportModel.find(modelID: configuration.model)?.displayName ?? configuration.model
             isHosted = true
-            if configuration.endpoint.host?.lowercased() == "openrouter.ai" {
+            let host = configuration.endpoint.host?.lowercased()
+            if isUserOwned {
+                name = host == "openrouter.ai" ? "OpenRouter (your account)" : "User-owned model"
+                // Show the authority, never URL credentials, paths, query parameters or fragments.
+                let destination = host.map { host in
+                    host + (configuration.endpoint.port.map { ":\($0)" } ?? "")
+                } ?? "the configured server"
+                detail = "Direct extraction to \(destination) using your provider account"
+            } else if host == "openrouter.ai" {
+                name = "OpenRouter"
                 detail = "Remote extraction through OpenRouter"
             } else {
+                name = "OpenRouter"
                 detail = "Remote extraction through the configured proxy"
             }
         }
@@ -450,6 +488,7 @@ public final class ImportViewModel {
 
     public func reanalyse(_ file: StoredImportedFile) {
         guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else { return }
+        guard configuration != nil else { state = .failed(configurationFailure); return }
         clearPendingReview()
         guard file.hasOriginal else {
             state = .failed(.init(title: "Re-analysis unavailable", message: ReanalysisError.missingOriginal.localizedDescription))
@@ -496,7 +535,8 @@ public final class ImportViewModel {
     public private(set) var providerCapability: ImportProviderCapability
     public let supportedFileExtensions: Set<String>
 
-    @ObservationIgnored private var configuration: LLMConfiguration
+    @ObservationIgnored private var configuration: LLMConfiguration?
+    @ObservationIgnored private var configurationFailure: ImportWorkflowFailure
     @ObservationIgnored private var workflowOptions: ImportWorkflowOptions
     @ObservationIgnored private let dependencies: ImportViewModelDependencies
     @ObservationIgnored private var activeOperationID: UUID?
@@ -513,7 +553,7 @@ public final class ImportViewModel {
     @ObservationIgnored private var queuedExternalDocumentURL: URL?
 
     public var canRetry: Bool {
-        state.failure != nil && lastSelectedURL != nil
+        configuration != nil && state.failure != nil && lastSelectedURL != nil
     }
 
     public var selectedFileName: String? { lastSelectedURL?.lastPathComponent }
@@ -524,11 +564,13 @@ public final class ImportViewModel {
     public var originalDocumentURL: URL? { pendingSourceURL ?? lastSelectedURL }
 
     public init(
-        configuration: LLMConfiguration,
+        configuration: LLMConfiguration?,
+        configurationFailure: ImportWorkflowFailure? = nil,
         workflowOptions: ImportWorkflowOptions = ImportWorkflowOptions(),
         dependencies: ImportViewModelDependencies = .live
     ) {
         self.configuration = configuration
+        self.configurationFailure = configurationFailure ?? Self.defaultConfigurationFailure
         self.workflowOptions = workflowOptions
         self.dependencies = dependencies
         self.providerCapability = ImportProviderCapability(configuration: configuration)
@@ -536,28 +578,42 @@ public final class ImportViewModel {
     }
 
     public func apply(
-        configuration: LLMConfiguration,
+        configuration: LLMConfiguration?,
+        configurationFailure: ImportWorkflowFailure? = nil,
         workflowOptions: ImportWorkflowOptions
     ) {
-        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil,
-              state.failure == nil else {
+        guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else {
             return
         }
+        if state.failure != nil, let current = self.configuration, let configuration {
+            // Retry preserves the failed model/input choices, but may refresh its credentials.
+            guard current.provider == configuration.provider, current.model == configuration.model,
+                  current.endpoint == configuration.endpoint,
+                  current.hostedAuthentication == configuration.hostedAuthentication,
+                  current.requiresProxy == configuration.requiresProxy,
+                  current.promptOverridePath == configuration.promptOverridePath,
+                  current.tokenizeModelData == configuration.tokenizeModelData else { return }
+        }
+        if self.configuration == nil, state.failure != nil { state = .idle }
         self.configuration = configuration
+        self.configurationFailure = configurationFailure ?? Self.defaultConfigurationFailure
         self.workflowOptions = workflowOptions
         providerCapability = ImportProviderCapability(configuration: configuration)
+        if configuration == nil, state.failure != nil { state = .failed(self.configurationFailure) }
     }
 
     public func applyPendingPreparationSettings(
-        configuration: LLMConfiguration,
+        configuration: LLMConfiguration?,
+        configurationFailure: ImportWorkflowFailure? = nil,
         workflowOptions: ImportWorkflowOptions
     ) {
         guard state.isAwaitingAnalysis, let sourceURL = pendingSourceURL else {
-            apply(configuration: configuration, workflowOptions: workflowOptions)
+            apply(configuration: configuration, configurationFailure: configurationFailure, workflowOptions: workflowOptions)
             return
         }
         let configurationChanged = self.configuration != configuration
         self.configuration = configuration
+        self.configurationFailure = configurationFailure ?? Self.defaultConfigurationFailure
         self.workflowOptions = workflowOptions
         providerCapability = ImportProviderCapability(configuration: configuration)
 
@@ -586,6 +642,7 @@ public final class ImportViewModel {
         guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else {
             return
         }
+        guard configuration != nil else { state = .failed(configurationFailure); return }
         clearPendingReview()
         state = .selecting
     }
@@ -636,6 +693,7 @@ public final class ImportViewModel {
         guard !state.isProcessing, !state.isAwaitingAnalysis, state.reviewResult == nil else {
             return
         }
+        guard let configuration else { state = .failed(configurationFailure); return }
         guard DocumentImportCapabilities.supportsOnIOS(fileURL: url) else {
             let fileType = url.pathExtension.isEmpty ? "unknown" : url.pathExtension.uppercased()
             state = .failed(
@@ -643,7 +701,7 @@ public final class ImportViewModel {
                     title: "Unsupported document",
                     message: fileType == "XLSX"
                         ? DocumentImportCapabilities.spreadsheetUnavailableMessage
-                        : "\(fileType) files cannot be extracted on iOS. Select a PDF or HTML document."
+                        : "\(fileType) files cannot be extracted on iOS. Select a PDF, HTML or XLSX document."
                 )
             )
             return
@@ -914,6 +972,9 @@ public final class ImportViewModel {
         guard activeOperationID == operationID else { return }
         clearPreparation()
         switch error {
+        case is ModelConfigurationUnavailable:
+            state = .failed(configurationFailure)
+            recordTerminalOutcome(.failed)
         case DocumentCompletenessError.tooLong:
             state = .failed(.init(title: "This document is too long", message: error.localizedDescription, documentRecovery: .smallerFile))
             recordTerminalOutcome(.failed)
@@ -1129,7 +1190,7 @@ public final class ImportViewModel {
         let isReanalysis = reanalysisFile != nil
         let startAccess = dependencies.startSecurityScopedAccess
         let stopAccess = dependencies.stopSecurityScopedAccess
-        let configuration = configuration
+        guard let configuration else { throw ModelConfigurationUnavailable() }
         let pause = workflowOptions.enableIntermediateScreen
         let viewModel = self
         return try await ImportDeadline.run(timeout: dependencies.importTimeout, sleep: dependencies.sleep) {
@@ -1177,7 +1238,7 @@ public final class ImportViewModel {
                 outcome: outcome,
                 durationMilliseconds: Int64((elapsed * 1_000).rounded()),
                 lastStage: lastProcessingStage,
-                provider: configuration.provider.rawValue,
+                provider: configuration?.provider.rawValue ?? "unavailable",
                 stageMeasurements: stageMeasurements
             )
         )
@@ -1203,9 +1264,14 @@ public final class ImportViewModel {
                 kind: .stageCompleted,
                 durationMilliseconds: totalDuration,
                 lastStage: lastProcessingStage,
-                provider: configuration.provider.rawValue,
+                provider: configuration?.provider.rawValue ?? "unavailable",
                 stageMeasurements: [measurement]
             )
         )
     }
+
+    private struct ModelConfigurationUnavailable: Error {}
+    private static let defaultConfigurationFailure = ImportWorkflowFailure(
+        title: "Model unavailable", message: "Open Settings and configure the selected model before importing."
+    )
 }

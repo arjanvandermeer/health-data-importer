@@ -4,20 +4,23 @@ import Testing
 
 struct DocumentReaderTests {
     @Test(arguments: ["xlsx", "XLSX", "XlSx"])
-    func rejectsXLSXBeforeOpeningTheFile(fileExtension: String) throws {
-        let url = URL(fileURLWithPath: "/missing-spreadsheet.\(fileExtension)")
+    func acceptsValidatedXLSXAndRejectsMalformedFiles(fileExtension: String) throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".\(fileExtension)")
+        try FileManager.default.copyItem(at: TestFixtures.sampleURL("dummy_health_measurements.xlsx"), to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
         for platform in [DocumentPlatform.macOS, .iOS] {
-            do {
-                _ = try DocumentReader.importDocument(from: url, platform: platform)
-                Issue.record("XLSX must remain unsupported until multi-date extraction is available.")
-            } catch let error as ImportError {
-                guard case .unsupportedDocumentType = error else {
-                    Issue.record("XLSX reached a parser or platform adapter: \(error)")
-                    continue
-                }
-                #expect(error.localizedDescription.contains("Spreadsheet import is not supported yet"))
+            let document = try DocumentReader.importDocument(from: url, platform: platform)
+            #expect(document.documentType == "office-spreadsheet")
+            #expect(document.securityScanText.contains("[column B; row 31] Weight 72.9 kg"))
+            #expect(document.modelFacingFileName == "Health document.xlsx")
+            #expect(DocumentExtractionRegistry.standard.supportedExtensions(on: platform).contains("xlsx"))
+            #expect(!DocumentExtractionRegistry.standard.supportedExtensions(on: platform).contains("xls"))
+        }
+        try Data("invalid workbook".utf8).write(to: url)
+        for platform in [DocumentPlatform.macOS, .iOS] {
+            #expect(throws: SpreadsheetReadError.self) {
+                try DocumentReader.importDocument(from: url, platform: platform)
             }
-            #expect(!DocumentExtractionRegistry.standard.supportedExtensions(on: platform).contains("xlsx"))
         }
     }
 
@@ -176,13 +179,16 @@ struct DocumentReaderTests {
 
     @Test func resolvesXLSXSharedStringsAndPreservesCellReferences() throws {
         let archive = FakeOOXMLArchiveReader(entries: [
+            "_rels/.rels": "<Relationships><Relationship Type=\"x/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>",
+            "xl/workbook.xml": "<workbook xmlns:r=\"urn:r\"><sheets><sheet name=\"First\" r:id=\"r1\"/><sheet name=\"Second\" r:id=\"r2\"/><sheet name=\"Tenth\" r:id=\"r10\"/></sheets></workbook>",
+            "xl/_rels/workbook.xml.rels": "<Relationships><Relationship Type=\"x/sharedStrings\" Target=\"sharedStrings.xml\"/><Relationship Id=\"r1\" Type=\"x/worksheet\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"r2\" Type=\"x/worksheet\" Target=\"worksheets/sheet2.xml\"/><Relationship Id=\"r10\" Type=\"x/worksheet\" Target=\"worksheets/sheet10.xml\"/></Relationships>",
             "xl/sharedStrings.xml": """
             <sst xmlns="urn:sheet"><si><t>Date</t></si><si><t>Weight</t></si><si><t>kg</t></si></sst>
             """,
             "xl/worksheets/sheet1.xml": """
             <worksheet xmlns="urn:sheet"><sheetData>
               <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>
-              <row r="2"><c r="A2" t="inlineStr"><is><t>2026-07-05</t></is></c><c r="B2"><v>72.5</v></c><c r="C2" t="s"><v>2</v></c><c r="D2" t="b"><v>1</v></c></row>
+              <row r="2"><c r="A2" t="inlineStr"><is><t>2026-07-05</t></is></c><c r="B2"><v>72.5</v></c><c r="C2" t="s"><v>2</v></c><c r="D2" t="str"><v>true</v></c></row>
             </sheetData></worksheet>
             """,
             "xl/worksheets/sheet2.xml": "<worksheet xmlns=\"urn:sheet\"><sheetData><row r=\"1\"><c r=\"A1\"><v>2</v></c></row></sheetData></worksheet>",
@@ -192,11 +198,13 @@ struct DocumentReaderTests {
         let text = try XLSXDocumentExtractor(archiveReader: archive)
             .extractText(from: URL(fileURLWithPath: "/report.xlsx"))
 
-        #expect(text.contains("Sheet 1 (sheet1.xml)"))
-        #expect(text.contains("Row 1: A1=Date | B1=Weight | C1=kg"))
-        #expect(text.contains("Row 2: A2=2026-07-05 | B2=72.5 | C2=kg | D2=true"))
-        #expect(text.contains("Sheet 2 (sheet2.xml)"))
-        #expect(text.contains("Sheet 3 (sheet10.xml)"))
+        // Headings now accompany each data cell, with sheet names resolved through relationships.
+        // Native boolean cells are rejected (covered by rejectsUnsafeCellSemantics); literal text remains text.
+        #expect(text.contains("Sheet: First (xl/worksheets/sheet1.xml)"))
+        #expect(text.contains("Row 1: [column A; row 1] Date | [column B; row 1] Weight | [column C; row 1] kg"))
+        #expect(text.contains("Row 2: [column A; row 2] Date 2026-07-05 | [column B; row 2] Weight 72.5 | [column C; row 2] kg kg | [column D; row 2]  true"))
+        #expect(text.contains("Sheet: Second (xl/worksheets/sheet2.xml)"))
+        #expect(text.contains("Sheet: Tenth (xl/worksheets/sheet10.xml)"))
     }
 
     @Test func extractsPPTXSlideTextAndTableRows() throws {

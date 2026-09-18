@@ -22,6 +22,7 @@ struct ValidationSummary: Encodable {
 
 struct ObservationValidation: Encodable {
     var sourceEvidence: ObservationSourceEvidence? = nil
+    var time: String? = nil
     let index: Int
     let name: String?
     let value: String?

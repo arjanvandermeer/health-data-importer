@@ -35,6 +35,7 @@ enum ImportUITestScenario: String {
     case settingsFaceIDUnavailable
     case faceIDLocked
     case startupStorageFailure
+    case workbookPicker
     case summary
     case reanalysisReview
 
@@ -48,6 +49,7 @@ struct ImportUITestScenarioView: View {
     @State private var uploadRequested = false
     @State private var mobileVitals = "waiting"
     @State private var partialAction: String?
+    @State private var workbookFixtureStatus = "installing"
 
     private let providerCapability = ImportProviderCapability(
         configuration: LLMConfiguration(
@@ -59,16 +61,27 @@ struct ImportUITestScenarioView: View {
     )
 
     var body: some View {
-        if scenario == .startupStorageFailure {
+        if scenario == .startupStorageFailure || scenario == .workbookPicker {
             ImportHomeView(
                 faceIDAuthenticator: UITestFaceIDAuthenticator(
                     availability: .available,
                     authenticationResult: true
                 ),
-                dependencies: Self.startupStorageFailureDependencies
+                dependencies: scenario == .workbookPicker ? Self.workbookPickerDependencies : Self.startupStorageFailureDependencies
             )
+            .task {
+                guard scenario == .workbookPicker else { return }
+                do {
+                    _ = try SampleFileInstaller.live().install()
+                    workbookFixtureStatus = "ready"
+                } catch {
+                    workbookFixtureStatus = "installation failed"
+                }
+            }
             .overlay(alignment: .bottom) {
-                if ProcessInfo.processInfo.environment["UI_TEST_MOBILE_VITALS"] == "1" {
+                if scenario == .workbookPicker {
+                    Text(workbookFixtureStatus).accessibilityIdentifier("workbook-fixture-status")
+                } else if ProcessInfo.processInfo.environment["UI_TEST_MOBILE_VITALS"] == "1" {
                     Text(mobileVitals).accessibilityIdentifier("mobile-vitals-measurements")
                         .task {
                             while !Task.isCancelled {
@@ -80,7 +93,9 @@ struct ImportUITestScenarioView: View {
             }
         } else if scenario == .reviewPushed {
             PushedReviewUITestScenarioView(
-                result: ProcessInfo.processInfo.environment["UI_TEST_REVIEW_LONG"] == "1"
+                result: ProcessInfo.processInfo.environment["UI_TEST_WORKBOOK_REVIEW"] == "1"
+                    ? Self.sampleWorkbookReview
+                    : ProcessInfo.processInfo.environment["UI_TEST_REVIEW_LONG"] == "1"
                     ? Self.sampleLongReview
                     : (ProcessInfo.processInfo.environment["UI_TEST_REVIEW_READY_ONLY"] == "1"
                         ? Self.sampleReadyOnlyReview : Self.sampleReview)
@@ -231,7 +246,7 @@ struct ImportUITestScenarioView: View {
                     accept: {},
                     reject: {}
                 )
-            case .reviewPushed, .startupStorageFailure:
+            case .reviewPushed, .startupStorageFailure, .workbookPicker:
                 EmptyView()
             case .documents:
                 DocumentsScreen(
@@ -475,6 +490,26 @@ struct ImportUITestScenarioView: View {
         sourceFileName: "Health Check - June 2025.pdf"
     )
 
+    private static let sampleWorkbookReview: ImportResultPresentation = {
+        var output = try! JSONSerialization.jsonObject(with: Data(sampleOutput.utf8)) as! [String: Any]
+        let rows: [[String: Any]] = (0..<60).map { index in
+            let row = index / 2
+            let weight = index.isMultiple(of: 2)
+            let value = weight ? Double(700 + row) / 10 : Double(45 + row % 10) / 10
+            return ["index": index, "name": weight ? "Weight" : "Blood Glucose", "value": String(value),
+                    "unit": weight ? "kg" : "mmol/L", "canonicalUnit": weight ? "kg" : "mmol/L",
+                    "canonicalValue": value, "date": String(format: "2026-07-%02d", 1 + row / 2),
+                    "time": row.isMultiple(of: 2) ? "08:00:00Z" : "20:00:00Z", "decision": "accept",
+                    "appleHealthKey": weight ? "HKQuantityTypeIdentifierBodyMass" : "HKQuantityTypeIdentifierBloodGlucose",
+                    "appleHealthCategory": weight ? "bodyMeasurement" : "vital", "reasons": []]
+        }
+        output["validation"] = ["summary": ["totalObservations": 60, "accepted": 60, "rejected": 0, "unsupported": 0], "observations": rows]
+        output["extraction"] = ["observations": rows]
+        return try! ImportResultPresentation(processedImport: .init(
+            output: String(decoding: try! JSONSerialization.data(withJSONObject: output), as: UTF8.self), documentDate: nil
+        ), sourceFileName: "dummy_health_measurements.xlsx")
+    }()
+
     // Match the reported long-to-empty transition: 8 ready, 0 rejected, 11 unsupported.
     private static let sampleLongReview: ImportResultPresentation = {
         var output = try! JSONSerialization.jsonObject(with: Data(sampleOutput.utf8)) as! [String: Any]
@@ -560,6 +595,30 @@ struct ImportUITestScenarioView: View {
       }
     }
     """#
+
+    private static var workbookPickerDependencies: ImportViewModelDependencies {
+        let output = sampleWorkbookReview.rawJSON
+        return ImportViewModelDependencies(
+            process: { url, _, progress in
+                // Read the system-selected file with production code, then use fixed post-model review data.
+                let prepared = try await HealthDataImporterEngine.prepareImport(
+                    at: url,
+                    configuration: LLMConfiguration(apiKey: "synthetic-not-used", model: "google/gemini-2.5-flash-lite", apiKeySource: "UI test"),
+                    progress: progress
+                )
+                guard prepared.documentType == "office-spreadsheet",
+                      prepared.originalOCRData.contains("Row 31:"),
+                      prepared.originalOCRData.contains("2026-07-01 08:00:00Z") else {
+                    throw UITestScenarioError.unexpectedImport
+                }
+                return ProcessedImport(output: output, documentDate: nil)
+            },
+            archive: { _, _, _ in throw UITestScenarioError.unexpectedImport },
+            scanStoredFiles: { ImportedFileListing(files: [], issues: []) },
+            startSecurityScopedAccess: { $0.startAccessingSecurityScopedResource() },
+            stopSecurityScopedAccess: { $0.stopAccessingSecurityScopedResource() }
+        )
+    }
 
     private static let startupStorageFailureDependencies = ImportViewModelDependencies(
         process: { _, _, _ in throw UITestScenarioError.unexpectedImport },
@@ -658,6 +717,7 @@ private struct SettingsTestScenarioView: View {
             )!
         )
         settings.requireFaceID = requireFaceID
+        settings.enableDeveloperTools = true
         _settings = State(initialValue: settings)
         _faceIDLockController = State(
             initialValue: FaceIDLockController(
