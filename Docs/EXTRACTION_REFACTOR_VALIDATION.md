@@ -1,5 +1,10 @@
 # Shared extraction validation — September 2026
 
+> Historical review/checkpoint evidence, not current setup instructions or release approval.
+> See [current project status](PROJECT_STATUS.md) and the README for implemented behavior.
+> Later work introduced shared source-candidate extraction, XLSX support, and user-owned models;
+> statements below describe their original checkpoint and are preserved as evidence.
+
 This records work on the integration branch for #165–#169. It is not a release
 approval. XLSX remains disabled (#166). Completeness handling and client authentication remain outstanding at this checkpoint.
 

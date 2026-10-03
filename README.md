@@ -1,12 +1,18 @@
 # health-data-importer
 
-A standalone Swift command-line app for importing a local PDF, HTML, or Office document and asking an LLM to extract Apple Health-ready JSON. The current target is macOS, with the identity validation code kept portable for a later iOS app.
+An iOS app and macOS command-line tool for importing health documents through a shared Swift extraction and validation pipeline. The iOS app reviews and writes selected, source-verified measurements to Apple Health and archives documents in private CloudKit. The CLI produces validated JSON and uses a separate file-based archive; it does not write to Apple Health.
 
-For the complete map of the Swift targets, iOS and Apple services, Cloudflare
-Worker, GitHub workflows, secrets, deployments, and recovery procedures, see
-[`Docs/REPOSITORY_OPERATIONS.md`](Docs/REPOSITORY_OPERATIONS.md).
+## Documentation map
 
-## Run
+- [Current capabilities and pending work](Docs/PROJECT_STATUS.md): dated baseline, platform differences, and release blockers.
+- [Repository operations](Docs/REPOSITORY_OPERATIONS.md): architecture, configuration, deployment, and troubleshooting.
+- [Quality and release checks](QUALITY.md): what the gate actually runs and what needs separate validation.
+- [Apple Health CSV backup](Docs/APPLE_HEALTH_CSV_BACKUP.md): export coverage and limitations.
+- [Sentry symbols](Docs/SENTRY_SYMBOLS.md) and [automated PR review](Docs/OPENROUTER_PR_REVIEW.md): operational setup.
+
+Descriptions below follow merged code. An open PR or approved Figma proposal is not a shipped feature; see the dated status page before relying on planned changes.
+
+## Run the macOS CLI
 
 ```bash
 swift run health-data-importer path/to/document.pdf
@@ -27,14 +33,14 @@ swift run health-data-importer --output extraction.json path/to/document.pdf
 Override the model if needed:
 
 ```bash
-swift run health-data-importer --model openai/gpt-4o-mini path/to/document.pdf
+swift run health-data-importer --model openai/gpt-5.4 path/to/document.pdf
 ```
 
 It prints the extraction to stdout. It does not write to Apple Health.
 
-### Stored original files
+### CLI stored original files
 
-Successful imports retain the original file in the app's iCloud Drive container. Each entry records the original file name, extracted document date (when found), upload date, and a SHA-256 digest of the archived bytes. Direct file lookup verifies the archived file before returning its URL. Retrieval copies into a temporary file, verifies those exact exported bytes, and only then moves the file to its destination; changed or corrupt content is rejected and the temporary copy is removed.
+The CLI retains successfully imported originals in its file-based archive, using the iCloud Drive container by default when available. This is separate from the iOS private CloudKit archive. Each entry records the original file name, extracted document date (when found), upload date, and a SHA-256 digest of the archived bytes. Direct file lookup verifies the archived file before returning its URL. Retrieval copies into a temporary file, verifies those exact exported bytes, and only then moves the file to its destination; changed or corrupt content is rejected and the temporary copy is removed.
 
 Archiving is best-effort: extraction output is still shown if iCloud is unavailable or storage fails, with a separate warning explaining that the original was not retained. Corrupt or partially synced metadata is reported without hiding valid stored files.
 
@@ -71,9 +77,9 @@ OPENROUTER_MODEL=google/gemini-2.5-flash-lite
 - `openrouter`: the existing OpenRouter or Cloudflare Worker path.
 - `apple-foundation`: Apple's on-device Foundation Models framework, when the current SDK, OS, and device support it.
 
-`OPENROUTER_MODEL` is an OpenRouter model slug, such as `google/gemini-2.5-flash-lite`, `openai/gpt-4o-mini`, or `anthropic/claude-3.5-sonnet`.
+`OPENROUTER_MODEL` is an OpenRouter model slug, such as `google/gemini-2.5-flash-lite`, `openai/gpt-5.4`, or `anthropic/claude-sonnet-5`.
 
-For iOS, do not bundle an OpenRouter key in the app. Use the Cloudflare Worker proxy in `Backend/openrouter-worker` and point the app at that proxy endpoint. The CLI can also use the proxy by setting:
+For the managed iOS hosted option, do not bundle an OpenRouter key in the app. Use the Cloudflare Worker proxy in `Backend/openrouter-worker` and point the app at that proxy endpoint. The CLI can also use the proxy by setting:
 
 ```bash
 OPENROUTER_ENDPOINT=http://127.0.0.1:8787/v1/chat/completions
@@ -118,7 +124,7 @@ package resource requires no Xcode project edit. The app also consumes the
 machine and structured result parsing outside SwiftUI. The app requires iOS 26
 and always uses Apple's `SystemLanguageModel.default` on device for Apple
 Foundation Models. That provider is the default; Settings can instead
-select hosted Gemini extraction through the configured OpenRouter proxy. The app
+select a managed hosted model through the configured OpenRouter proxy or configure a user-owned endpoint. The app
 does not bundle an OpenRouter API key. On-device extraction requires an Apple
 Intelligence-capable device with Apple Intelligence enabled and its model ready.
 The simulator can exercise the interface, but model extraction may be unavailable.
@@ -129,8 +135,10 @@ precedence. An Xcode Cloud archive must provide `OPENROUTER_ENDPOINT` and
 `OPENROUTER_PROXY_AUTH_TOKEN` as workflow environment variables. The endpoint
 must be the HTTPS Cloudflare Worker URL and the proxy token must contain at least
 32 characters. The archive fails when either value is missing or when the
-endpoint points directly at OpenRouter, preventing a release with a broken
-hosted-model option. The generated `AppEnv.local` resource contains only
+endpoint matches the direct OpenRouter pattern currently checked by the script.
+This is not complete URL validation: equivalent host spellings and malformed
+URLs remain an open release safeguard in #102 / PR #232. Validate the configured
+proxy independently before distribution. The generated `AppEnv.local` resource contains only
 `LLM_PROVIDER`, `OPENROUTER_ENDPOINT`, `OPENROUTER_MODEL`, and
 `OPENROUTER_PROXY_AUTH_TOKEN`; it never copies `OPENROUTER_API_KEY`. The static
 proxy token remains extractable from a distributed app, as noted in the Worker
@@ -158,8 +166,8 @@ Upload shows one of seven approved doctor portraits for the current app session.
 The Upload Health Document button includes the selected model and on-device or
 remote processing description beneath its title, also available to VoiceOver.
 View Uploaded Documents opens the archive. The picker offers PDF, HTML and XLSX,
-which can be extracted locally on iOS. OCR and prompt-injection
-validation happen locally first. When **Before analysis** is on under Settings >
+which can be extracted locally on iOS. Text extraction and prompt-injection
+validation happen locally first; scanned PDFs require external OCR. When **Before analysis** is on under Settings >
 **Import Workflow**,
 Before Analysis then shows the file metadata, selected model and privacy mode,
 and (when developer diagnostics are enabled) the exact OCR text and prepared
@@ -423,11 +431,16 @@ if another device changed the analysis or receipt, reopen the document to refres
 before retrying. The cleared analysis uses an empty JSON object and an empty
 receipt in the existing encrypted fields, so no new production schema is needed.
 Cancelling a confirmation performs no deletion. Local staging and retrieved
-preview copies use complete iOS Data Protection and are removed when they are
-no longer needed. The app never falls back to a public or shared CloudKit
+preview copies use complete iOS Data Protection, with best-effort removal on
+normal completion. Crash recovery, staging backup exclusion, and partial-copy
+cleanup are not yet complete; see [#259](https://github.com/arjanvandermeer/health-data-importer/issues/259). The app never falls back to a public or shared CloudKit
 database. Advanced Data Protection, when enabled by the user for their Apple
 Account, provides Apple's strongest iCloud protection; the app cannot enable
-that account setting itself.
+that account setting itself. CloudKit assets are encrypted automatically and
+sensitive record values use `encryptedValues`; end-to-end protection for these
+fields/assets depends on Advanced Data Protection. Do not claim universal
+end-to-end encryption. See [Apple's CloudKit encryption documentation](https://developer.apple.com/documentation/cloudkit/encrypting-user-data)
+and [Advanced Data Protection](https://support.apple.com/guide/security/advanced-data-protection-for-icloud-sec973254c5f/web).
 
 Before extraction, the app computes the selected file's byte length and
 SHA-256 digest locally from a protected staging copy. It compares both values
@@ -450,7 +463,7 @@ PDF, HTML and XLSX extraction are available in the app. Other Office document ex
 
 The native JavaScript Worker lives in `Backend/openrouter-worker`.
 
-### User-owned model credentials (foundation only)
+### User-owned model credentials
 
 Issue #178 is being implemented in stages. `OwnModelConfiguration` validates a
 complete HTTPS chat-completions URL and model identifier; URL credentials,
@@ -461,13 +474,13 @@ endpoint, including its path and non-default port. Changing the endpoint does
 not transfer a key; changing only the model at that same endpoint can reuse it.
 Removing one endpoint's key leaves other endpoint credentials untouched.
 
-This foundation does not yet add a Settings option, make network requests, or
-change managed Cloudflare/OpenRouter authentication. Endpoint syntax validation
-is not a connectivity, provider-capability, or local-network security check.
-The setup UI, fictional-data connection test, explicit destination/billing
-consent and shared extraction integration must be completed
-before enabling user-owned models. No provider key belongs in UserDefaults,
-diagnostics, document archives, or bundled configuration.
+The Settings configuration flow, fictional-data connection test, explicit
+destination/billing consent, persisted selection, and shared extraction routing
+are implemented. The current presets are OpenRouter and a custom OpenAI-compatible
+HTTPS chat-completions endpoint. Model discovery remains in open PR #250; enter
+model IDs manually on main. See [User-owned models](#user-owned-models) for the
+workflow. No provider key belongs in UserDefaults, diagnostics, document archives,
+or bundled configuration. Physical/live acceptance remains tracked in #178.
 
 The shared hosted transport uses a fresh ephemeral URL session per request,
 with URL caching, cookies and URL credential storage disabled. It refuses all
@@ -476,7 +489,7 @@ apply only to the originally configured endpoint. Configure the final endpoint
 directly; a redirect is reported as an HTTP failure, never followed or retried
 at another destination. Sessions are invalidated after success or failure.
 This does not change the selected model, endpoint or explicit bearer credentials,
-and does not enable the unfinished user-owned-model UI.
+and applies to user-owned connections as well as managed requests.
 
 ### Versioned hosted models
 
@@ -512,8 +525,9 @@ Source verification rejects measurements whose value, unit, or date cannot be
 verified together. Unknown units remain nullable; required corpus units and
 invented values or units still fail the regression checks.
 
-The iOS selection overrides `OPENROUTER_MODEL` and requires an authenticated HTTPS
-proxy. It never uses a direct OpenRouter API key. Deploy the Worker allowlist and
+The managed hosted selection overrides `OPENROUTER_MODEL` and requires an authenticated HTTPS
+proxy. It never uses a direct OpenRouter API key; user-owned configurations use
+their separate endpoint-bound key and bypass the managed proxy. Deploy the Worker allowlist and
 confirm the production OpenRouter key allows each exact ID before releasing these
 choices. Provider-neutral consent and authenticated app proxy configuration are
 included; the upstream OpenRouter API key stays on the Worker.
@@ -564,7 +578,7 @@ guardrails to make it pass.
 
 ```bash
 cd Backend/openrouter-worker
-npm install
+npm ci
 npx wrangler secret put OPENROUTER_API_KEY
 openssl rand -base64 48
 npx wrangler secret put OPENROUTER_PROXY_AUTH_TOKEN
@@ -581,7 +595,7 @@ The Worker injects `OPENROUTER_API_KEY` server-side and forwards authenticated O
 
 ## Supported inputs
 
-The importer reads PDF, HTML, XLSX, DOC, DOCX, RTF, ODT, and PPTX. PDFs are supported when the PDF has selectable text; scanned PDFs need OCR before import.
+The iOS app reads PDF, HTML, and XLSX. The macOS CLI additionally reads DOC, DOCX, RTF, ODT, and PPTX using macOS extraction tools. PDFs are supported when the PDF has selectable text; scanned PDFs need OCR before import.
 
 XLSX imports use a pinned ZIPFoundation reader on iOS and macOS, with a 16 MiB compressed limit, 8 MiB per-entry limit, 32 MiB total expanded limit and 1,000-entry limit. ZIP64, multipart, encrypted, corrupt, duplicate-path and unsafe-path archives are rejected. Workbook relationships determine sheet order; sheet names, row numbers and cell coordinates remain in extracted text. Explicit heading units are repeated beside their corresponding values. Neither formulas nor external references are evaluated; export formula cells as values first. Legacy `.xls` is not supported.
 
@@ -598,8 +612,8 @@ All app paths prepare before execution. Complete documents pause only when Befor
 Sample PDF, HTML and XLSX inputs live in `Samples/`. The iOS target includes that directory as
 a folder resource rather than listing individual files. Add or remove a supported sample in
 `Samples/` and the next app build picks it up without a Swift or Xcode project
-edit. In the app, open **Home → Settings → Developer Options** and choose
-**Install Sample Files**. The app copies every bundled PDF, HTML (`.html`/`.htm`) and XLSX byte-for-byte to the
+edit. In the app, enable **Show processing/debug buttons** in Settings to reveal
+**Install Sample Files**, then select it. The app copies every bundled PDF, HTML (`.html`/`.htm`) and XLSX byte-for-byte to the
 on-device **Health Importer Samples** folder, replaces the folder safely when
 run again, applies complete file protection, and excludes the copies from
 backup. The folder is available in Files under **On My iPhone → Health Importer**.
@@ -616,7 +630,7 @@ writing Apple Health/iCloud. The model/validation output is fixed in this UI
 test; separate physical-workbook pipeline regressions verify all 60 extracted
 values and timestamps. Physical-device provider validation remains separate.
 
-## Tokenization and privacy
+## User-owned models
 
 The internal user-owned-model configuration bridge reads only the API key bound
 to the selected endpoint in the device Keychain. It never falls back to managed
@@ -676,6 +690,8 @@ the selection restores the existing model choice without deleting its key.
 Removing it deletes the selected endpoint's key first; a failed deletion remains
 retryable. Existing archived results and HealthKit validation are unaffected.
 
+## Tokenization and privacy
+
 Settings includes **Model Data Privacy > Tokenize model data**, enabled by default for new and existing installations. It applies to both Apple Foundation Models and hosted models and persists when switching models. Turning it off requires confirmation: original document text, filenames, and health values then reach the selected model without token replacement. Apple processing remains on-device; hosted processing sends these originals off-device. Settings and import screens show an off-state warning. Preview, execution, and debug views share the same prepared request and tokenization choice; changing configuration invalidates an already prepared import. Transport authentication, source validation, original-document archival, and temporary-data cleanup are unchanged. The CLI remains tokenized by default.
 
 With tokenization enabled, before passing extracted text to a model provider, the importer tokenizes common sensitive values locally and keeps the token map in memory only. The original filename is retained only as private archive metadata. A separate model-facing copy is replaced first with a neutral display name such as `Health document.pdf`; neither OpenRouter nor Apple Foundation Models receives the original basename. The neutral filename and document text are then scanned together for reserved-token collisions before any token is allocated or any provider is called. The following token-specific protections apply when the setting is enabled:
@@ -717,7 +733,7 @@ Swift binds each measurement to a date in its original source row or preceding d
 
 ## Validation
 
-HealthKit mapping rules live in `Sources/HealthDataImporter/Resources/healthkit-metrics.json`. That file contains aliases, HealthKit quantity identifiers, supported units, conversion factors, and plausible min/max ranges.
+HealthKit mapping rules live in `Sources/HealthDataImporterCore/Resources/healthkit-metrics.json`. That file contains aliases, HealthKit quantity identifiers, supported units, conversion factors, and plausible min/max ranges.
 
 The LLM does not decide the HealthKit key. Swift code validates the LLM output against this mapping file before printing the final report.
 
@@ -809,7 +825,7 @@ Verified results retain the original value/unit and source character position
 separately from canonical HealthKit conversions. Provider responses remain
 available separately for diagnostics.
 
-The tool checks whether the extracted patient appears to match the active user before any future HealthKit write step.
+The shared pipeline checks whether the extracted patient appears to match the active user before the iOS HealthKit write stage.
 
 - Name is compared against Contacts My Card when permission is granted. On macOS only, the local account full name is also used as a fallback signal.
 - iOS never uses the device or local account name. iOS does not expose Contacts My Card lookup, so the current iOS provider reports name verification as unavailable unless another identity provider is supplied.
@@ -817,4 +833,4 @@ The tool checks whether the extracted patient appears to match the active user b
 - Date of birth is compared against HealthKit date of birth when HealthKit is available and authorization succeeds.
 - Identity lookup is injected through `ActiveUserIdentityProviding`; validation itself can run without Contacts, HealthKit, or local-account access.
 
-This is read-only. The tool still does not write to Apple Health.
+Identity lookup is read-only. The CLI does not write to Apple Health; the iOS app writes only the selected validated measurements through its separate HealthKit adapter.

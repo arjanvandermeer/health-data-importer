@@ -3,7 +3,8 @@
 This document is the operational map for `health-data-importer`. It explains
 which component owns each responsibility, where credentials belong, what runs
 automatically, and how to recover safely. It contains names and procedures, not
-secret values.
+secret values. For a dated implementation and release snapshot, see
+[Project status](PROJECT_STATUS.md).
 
 ## System map
 
@@ -12,7 +13,8 @@ Local CLI ───────────────┐
                         ├─ Swift extraction and validation package
 iOS SwiftUI app ─────────┘             │
        │                               ├─ optional OpenRouter model call
-       ├─ private CloudKit archive     │        through Cloudflare Worker
+       ├─ private CloudKit archive     │        through Cloudflare Worker (managed)
+       │                               │        or direct user-owned endpoint
        ├─ Apple Health writes          └─ local Apple Foundation model
        ├─ Sentry telemetry
        └─ TestFlight distribution
@@ -22,7 +24,7 @@ iOS SwiftUI app ─────────┘             │
                └─ App Store Connect API ← GitHub Action
                                               ├─ LLM duplicate classification
                                               ├─ GitHub issue + native image
-                                              └─ delete copied Apple feedback
+                                              └─ retain Apple feedback; skip copied IDs
 ```
 
 ## Repository ownership map
@@ -54,10 +56,12 @@ Initial setup:
 ```bash
 cp .env.example .env
 npm --prefix Backend/openrouter-worker ci
-npm --prefix Tools/openrouter-pr-review ci
 swift build
 ./scripts/quality-gate.sh
 ```
+
+The PR reviewer has no npm dependencies or lockfile; its tests run directly with
+Node.js through the gate. Do not run `npm ci` in that directory.
 
 `.env`, `.dev.vars`, App Store Connect `.p8` keys, downloaded feedback, model
 responses, and patient documents must never be committed.
@@ -67,8 +71,10 @@ responses, and patient documents must never be committed.
 ### Local CLI and iOS build configuration
 
 The root `.env.example` describes the model-provider settings. A local `.env`
-may contain an OpenRouter key for the CLI. The production iOS app must use the
-Cloudflare proxy and must not contain an OpenRouter secret. Run
+may contain an OpenRouter key for the CLI. Managed iOS hosting uses the
+Cloudflare proxy and must not bundle an upstream secret. User-owned model setup
+stores the user-provided key in endpoint-bound device Keychain and connects
+directly to that endpoint; it never borrows managed credentials. Run
 `scripts/generate-ios-app-env.sh` for the generated, ignored iOS environment
 file described in the primary README.
 
@@ -254,7 +260,10 @@ permissions in each workflow.
 The iOS app uses the signed-in user's private CloudKit database. Before a
 TestFlight release, promote the `HealthDocument` production schema described in
 the primary README. Neither the feedback automation nor GitHub Actions has
-CloudKit access.
+CloudKit access. Sensitive fields use `encryptedValues`; originals use encrypted
+CKAsset storage. Account-level Advanced Data Protection determines end-to-end
+protection. Local staging cleanup/backup hardening remains tracked in
+[#259](https://github.com/arjanvandermeer/health-data-importer/issues/259).
 
 ### Apple Health
 
@@ -288,7 +297,9 @@ The gate runs Swift warnings-as-errors, Swift tests and coverage, an iOS
 simulator build, JavaScript governance tests, corpus checks, Worker tests and
 coverage, PR-reviewer tests, credential scanning, and diff hygiene. Live model
 checks remain separate because they require secrets and incur external cost.
-Mutation testing is currently unavailable and must be reported as skipped.
+Mutation testing is currently unavailable and must be reported as unavailable.
+The gate does not yet execute the native UI suite; #102 / PR #232 addresses that
+gap. A green build is not proof that all UI or live-provider acceptance checks pass.
 
 Do not merge a failing required check, reduce thresholds, overwrite approved
 fixtures without explaining the behavior change, or pick up an issue labeled
@@ -315,8 +326,9 @@ will be retried.
 
 ### Issue exists but TestFlight feedback remains
 
-Rerun the workflow. The importer searches for the exact hidden marker and then
-deletes the matching source without adding another comment or issue.
+This is expected: source feedback is deliberately retained in App Store Connect.
+A rerun finds the exact hidden marker and skips the already-copied item without
+adding another comment or issue. Do not delete feedback as a recovery step.
 
 ### Duplicate classification seems wrong
 

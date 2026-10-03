@@ -1,13 +1,13 @@
 # OpenRouter Worker Proxy
 
-Native JavaScript Cloudflare Worker that keeps the OpenRouter API key out of the iOS app.
+Native JavaScript Cloudflare Worker that keeps the managed OpenRouter API key out of the iOS app. User-owned model connections bypass this Worker and use their own endpoint-bound Keychain credentials.
 
 ## Configure
 
 Install dependencies:
 
 ```bash
-npm install
+npm ci
 ```
 
 Store the OpenRouter key as a Cloudflare secret:
@@ -89,7 +89,7 @@ The test command covers `src/**/*.js` and requires 100% line coverage, 100%
 function coverage, and 95% branch coverage. Test and tool files are not counted
 toward those production thresholds.
 
-The SwiftUI app currently points at:
+For local CLI/Worker development, the endpoint is:
 
 ```text
 http://127.0.0.1:8787/v1/chat/completions
@@ -109,7 +109,10 @@ OPENROUTER_PROXY_AUTH_TOKEN=...
 npm run deploy
 ```
 
-After deploy, update the iOS app endpoint constant to:
+After deployment, set `OPENROUTER_ENDPOINT` in the Xcode Cloud workflow
+(and local debug configuration) to the deployed URL. Also supply the matching
+`OPENROUTER_PROXY_AUTH_TOKEN`; the app build generates `AppEnv.local`. There is
+no endpoint constant to edit. Example:
 
 ```text
 https://health-data-importer-openrouter.<your-subdomain>.workers.dev/v1/chat/completions

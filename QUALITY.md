@@ -11,12 +11,14 @@ Run:
 It treats warnings as errors, runs the Swift suite with coverage, enforces
 coverage thresholds, runs Worker and OpenRouter PR reviewer tests, scans tracked
 files for credentials, checks diff whitespace, and builds the unsigned iOS
-simulator target.
+simulator target. It does **not** currently execute the native UI test suite.
+PR #232 proposes isolated full-suite execution; until merged and verified, run
+native UI tests separately. See [current release status](Docs/PROJECT_STATUS.md).
 
 Set `QUALITY_SKIP_IOS=1` only when Xcode is unavailable. Any handoff must report
 that the iOS check was skipped.
 
-## Current required metrics
+## Required thresholds and targets
 
 | Metric | Required |
 | --- | ---: |
@@ -35,7 +37,7 @@ that the iOS check was skipped.
 | Golden corpus false acceptance / rejection | 0 / 0 |
 | Golden corpus unsupported classification / traceability | 100% / 100% |
 | iOS simulator build | Passing |
-| Mutation score | 40% |
+| Mutation score target (runner unavailable; not currently enforced) | 40% |
 
 Thresholds represent the measured baseline and may only move upward unless an
 explicitly approved architectural change makes a metric inapplicable.
@@ -102,7 +104,11 @@ persisted, and workflows declare least-privilege permissions.
 
 ## Pull-request and release procedure
 
-Configure the `main` branch to require the **Quality gate / quality** status.
+The current main ruleset requires the stable **PR quality** status and resolved
+review threads. It currently requires zero approving reviews; an independent
+approval requirement remains a maintainer policy decision. Do not configure the
+obsolete **Quality gate / quality** check name. Verify the live ruleset before
+changing protection settings.
 The separate **OpenRouter PR review** workflow can submit an automated formal
 review after its isolated quality run succeeds. Its setup and security model are
 documented in [`Docs/OPENROUTER_PR_REVIEW.md`](Docs/OPENROUTER_PR_REVIEW.md).
@@ -110,8 +116,11 @@ Before a release:
 
 1. Run the local quality gate.
 2. Confirm the required GitHub check passes.
-3. Run the live-model canary with at least five repetitions.
-4. Review the latest mutation report and surviving mutations.
-5. Test iCloud store, retrieve, and delete on a signed physical device.
-6. Confirm the Worker privacy rule preserves unit notation.
-7. Record any model, provider, prompt, or schema change in the release notes.
+3. Run the full native UI suite separately until it is enforced by the gate.
+4. Run the live-model canary with at least five repetitions, plus the opt-in
+   hosted catalog and workbook checks when their behavior changes. The scheduled
+   workflow does not run those two catalog suites.
+5. Review the latest mutation report and surviving mutations.
+6. Test iCloud store, retrieve, and delete on a signed physical device.
+7. Confirm the Worker privacy rule preserves unit notation.
+8. Record any model, provider, prompt, or schema change in the release notes.

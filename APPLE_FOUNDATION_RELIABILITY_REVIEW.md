@@ -1,5 +1,10 @@
 # Apple Foundation Reliability Review
 
+> Historical review/checkpoint evidence, not current setup instructions or release approval.
+> See [current project status](Docs/PROJECT_STATUS.md) and the README for implemented behavior.
+> Later work introduced shared source-candidate extraction, XLSX support, and user-owned models;
+> statements below describe their original checkpoint and are preserved as evidence.
+
 Date: 2026-08-01
 
 ## Sources Reviewed
