@@ -110,8 +110,12 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         defer { app.terminate() }
         let upload = app.buttons["upload-health-document"]
         XCTAssertTrue(upload.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Model unavailable")).firstMatch.exists)
+        XCTAssertEqual(upload.label, "Upload Health Document")
+        XCTAssertTrue((upload.value as? String ?? "").isEmpty)
+        let unavailable = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Model unavailable")).firstMatch
+        XCTAssertFalse(unavailable.exists, "The home action must remain label-only, including invalid selections.")
         upload.tap()
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Configure and test your model in Settings before importing."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Browse"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["processing-screen"].exists)
