@@ -481,7 +481,11 @@ and does not enable the unfinished user-owned-model UI.
 ### Versioned hosted models
 
 Settings offers **Gemini 2.5 Flash-Lite** (`google/gemini-2.5-flash-lite`),
-**Claude Sonnet 5** (`anthropic/claude-sonnet-5`), and **GPT-5.4** (`openai/gpt-5.4`).
+**Gemini 3.8 Flash** (`google/gemini-3.8-flash`), **Claude Sonnet 5**
+(`anthropic/claude-sonnet-5`), **Claude Sonnet 5.5**
+(`anthropic/claude-sonnet-5.5`), **GPT-5.4** (`openai/gpt-5.4`), **GPT-6 Luna**
+(`openai/gpt-6-luna`), **GPT-6.1 Sol** (`openai/gpt-6.1-sol`), and **o3 Mini**
+(`openai/o3-mini`).
 Apple Foundation Models remains the default, on-device option. The
 MODEL settings group shows the versioned picker and shared privacy warning only
 after hosted processing is selected and confirmed; switching back to Apple hides
@@ -497,8 +501,8 @@ narrative-heavy reports, and GPT the candidate for complex multi-date reports.
 These are evaluation hypotheses, not proven clinical-quality rankings. All use
 the same extraction schema, tokenizer, prompt-override resolution, and local
 source-traceability checks. Sampling parameters are model-specific: Gemini uses
-temperature/top-p/seed, GPT uses seed, and Claude omits all three. No model fallback
-list is sent. A provider outage or guardrail rejection remains an error. Narrative
+temperature/top-p/seed, GPT uses seed, and Claude and o3 Mini omit all three. No
+model fallback list is sent. A provider outage or guardrail rejection remains an error. Narrative
 lists (medications, conditions, allergies, immunizations, procedures, appointments)
 use source-quoted strings, matching the on-device representation; untyped array
 items are not accepted by every provider's strict-schema implementation.
@@ -518,6 +522,22 @@ confirm the production OpenRouter key allows each exact ID before releasing thes
 choices. Provider-neutral consent and authenticated app proxy configuration are
 included; the upstream OpenRouter API key stays on the Worker.
 
+The low-cost live availability check first verifies that the configured IDs are
+visible to the OpenRouter key, then sends one tiny fictional strict-schema request
+per model with a hard limit of 128 completion tokens and no retries. Across the
+eight configured models, that caps generated output at 1,024 tokens. It is opt-in
+and never runs in normal CI:
+
+```sh
+OPENROUTER_API_KEY=... node scripts/check-openrouter-models.mjs
+```
+
+To verify catalog visibility without sending any paid inference request:
+
+```sh
+OPENROUTER_API_KEY=... node scripts/check-openrouter-models.mjs --catalog-only
+```
+
 An optional paid test compares every catalog model against the same synthetic
 report corpus. It reports added/missed/changed observations, metadata/date drift,
 source-evidence failures, and latency; cost is explicitly unavailable because the
@@ -533,7 +553,7 @@ The fictional 30-row XLSX workbook has a separate opt-in repeated catalog check:
 LIVE_HOSTED_WORKBOOK_TESTS=1 LIVE_HOSTED_CATALOG_RUNS=2 swift test --filter liveHostedWorkbookCatalogRegression
 ```
 
-This predeclares six trials across the three shipped hosted models, retaining
+This predeclares sixteen trials across the eight shipped hosted models, retaining
 every failure and latency without retries or replacement trials. It exercises
 the shared workbook reader, extraction and source-validation pipeline and
 requires all 60 exact value/unit/date/time associations, accepted decisions and
