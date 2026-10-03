@@ -135,13 +135,16 @@ import Testing
     #expect(prepared.modelInput.contains("TOKEN_"))
     #expect(prepared.pageCount == 2)
 
-    _ = try await HealthDataImporterEngine.continueImport(
+    let processed = try await HealthDataImporterEngine.continueImport(
         prepared,
         configuration: testConfiguration,
         pipeline: pipeline,
         progress: { _ in }
     )
     #expect(await calls.count == 1)
+    let stored = StoredImportedFile(id: UUID(), fileName: "report.pdf", documentDate: nil,
+        uploadedAt: Date(), storedFileName: "stored", processedOutput: processed.output)
+    #expect(stored.importProvenance == ImportProvenance(configuration: testConfiguration))
 }
 
 @Test func publicTwoPhaseEngineRejectsChangedConfigurationBeforeSending() async throws {

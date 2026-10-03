@@ -371,14 +371,26 @@ title, report date, and clinician metadata. Summary displays only observations
 that have a deterministic Apple Health key and passed validation; rejected and
 unsupported values are never presented as importable health data. Removing the
 original file keeps the validated summary but permanently removes access to the
-source document. Remove All Health Data deletes both the local extracted record
-and any remaining original after confirmation. It does not delete or modify
-Apple Health data, because this app does not write to Apple Health yet.
+source document. The three separately confirmed Manage Data actions preserve
+the independent original/analysis deletion behavior described below, including
+receipt-backed removal of Apple Health samples created by this import.
+
+Summary groups Health Check, Import Details, Health Values, and Manage Data in
+that order. Import Details records the selected model identifier, on-device or
+hosted execution, and whether tokenization was enabled for that analysis. This
+application-generated provenance is stored within the existing encrypted
+extraction result, including after re-analysis; no additional CloudKit field or
+schema deployment is required. It never contains API keys or endpoint URLs.
+Older records show "Analysis details not recorded" rather than inferring a model
+from current settings. Apple does not expose a model version here, so none is
+invented. Partial-source warnings and the re-analysis action sit with provenance.
+Manage Data uses compact neutral rows and retains all destructive confirmations.
 
 After a successful save, the document list immediately shows the confirmed
-archived record before navigating there. The Imported label shows the local date
-without a time of day; full import timestamps remain stored and determine sort
-order. Measurement dates and times are unchanged. If no usable report date is
+archived record before navigating there. The Imported label uses the native
+localized date and shortened time, respecting the user's time zone and 12/24-hour
+preference; full timestamps remain stored and determine sort order.
+Measurement dates and times are unchanged. If no usable report date is
 stored, the list uses source-verified measurement dates from saved validation:
 one date, or the earliest-to-latest range. Unverified dates are never used. This
 also works for existing archives without rewriting them. The list omits the

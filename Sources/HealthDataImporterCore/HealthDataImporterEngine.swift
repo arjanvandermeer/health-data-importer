@@ -243,6 +243,7 @@ struct HealthDataImportPipeline {
         )
         validated.documentCompleteness = preparedImport.completeness
         validated.partialInputAccepted = preparedImport.completeness.isPartial && acceptingPartialInput
+        validated.importProvenance = ImportProvenance(configuration: configuration)
         try Task.checkCancellation()
 
         return ProcessedImport(

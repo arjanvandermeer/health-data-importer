@@ -296,7 +296,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertEqual(removeOriginal.label, "Delete Original Document")
         XCTAssertEqual(removeImportedHealthData.label, "Delete Document and Values")
         XCTAssertEqual(app.buttons["remove-analyzed-values"].label, "Delete Analyzed Values")
-        XCTAssertTrue(app.staticTexts["Original document available"].exists)
+        XCTAssertTrue(app.buttons["View original document"].exists)
 
         XCTAssertTrue(reveal(removeOriginal, in: app))
         removeOriginal.tap()
@@ -333,6 +333,60 @@ final class HealthDataImporterIOSUITests: XCTestCase {
                 .element
                 .exists
         )
+    }
+
+    func testSummaryOrdersHealthCheckImportDetailsValuesAndManagement() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        defer { app.terminate() }
+        let health = app.staticTexts["summary-health-check"]
+        let details = app.staticTexts["summary-import-details"]
+        XCTAssertTrue(health.waitForExistence(timeout: 10))
+        XCTAssertLessThan(health.frame.minY, details.frame.minY)
+        XCTAssertEqual(app.staticTexts["summary-import-model"].label, "Analysis details not recorded")
+        XCTAssertFalse(app.staticTexts["summary-document-date"].label.contains("2025-06-16"))
+        XCTAssertTrue(app.buttons["View original document"].exists)
+        let reanalyse = app.buttons["reanalyse-document"]
+        XCTAssertTrue(reveal(reanalyse, in: app))
+        XCTAssertTrue(reanalyse.isEnabled)
+        let values = app.staticTexts["summary-health-values"]
+        XCTAssertTrue(reveal(values, in: app))
+        XCTAssertLessThan(reanalyse.frame.minY, values.frame.minY)
+        let management = app.staticTexts["summary-manage-data"]
+        XCTAssertTrue(reveal(management, in: app))
+        let original = app.buttons["remove-original"]
+        XCTAssertTrue(reveal(original, in: app))
+        XCTAssertLessThan(management.frame.minY, original.frame.minY)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "summary-compact-management"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    func testSummaryPartialProvenanceAndUnavailableOriginal() throws {
+        for scenario in ["summaryPartial", "summaryWithoutOriginal"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+            app.launch()
+            XCTAssertTrue(app.staticTexts["summary-import-details"].waitForExistence(timeout: 10))
+            let reanalyse = app.buttons["reanalyse-document"]
+            XCTAssertTrue(reanalyse.exists)
+            if scenario == "summaryPartial" {
+                XCTAssertEqual(app.staticTexts["summary-import-model"].label, "vendor/test-model-v1")
+                XCTAssertTrue(app.staticTexts["Partial document"].exists)
+                XCTAssertTrue(reanalyse.isEnabled)
+                XCTAssertTrue(app.buttons["View original document"].exists)
+            } else {
+                XCTAssertFalse(app.staticTexts["Partial document"].exists)
+                XCTAssertFalse(reanalyse.isEnabled)
+                XCTAssertFalse(app.buttons["View original document"].exists)
+                XCTAssertFalse(app.buttons["remove-original"].isEnabled)
+                XCTAssertTrue(app.buttons["remove-analyzed-values"].isEnabled)
+            }
+            app.terminate()
+        }
     }
 
     func testDocumentsHasNoSettingsActionAndKeepsSorting() throws {
@@ -393,7 +447,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(reveal(removeImportedHealthData, in: app))
             XCTAssertEqual(removeImportedHealthData.label, "Delete Document and Values")
             XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.height, 44)
-            XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.width, root.frame.width - 40)
+            // Management rows now sit inside the approved 16-point inset group.
+            XCTAssertEqual(removeImportedHealthData.frame.width, root.frame.width - 64, accuracy: 4)
 
             let screenshot = XCTAttachment(screenshot: app.screenshot())
             screenshot.name = "summary-\(profile.name)-destructive-action"
