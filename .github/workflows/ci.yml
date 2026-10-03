@@ -57,6 +57,15 @@ jobs:
       - name: Run Apple repository quality checks
         env:
           QUALITY_SCOPE: apple
+          QUALITY_ARTIFACTS_DIR: ${{ runner.temp }}/quality-artifacts
           COVERAGE_DIFF_BASE: ${{ github.event.before }}
           XCODE_SOURCE_PACKAGES_PATH: ${{ runner.temp }}/xcode-source-packages
         run: ./scripts/quality-gate.sh
+      - name: Retain iOS test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-test-results
+          path: ${{ runner.temp }}/quality-artifacts
+          if-no-files-found: warn
+          retention-days: 14

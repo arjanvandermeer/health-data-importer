@@ -10,8 +10,26 @@ Run:
 
 It treats warnings as errors, runs the Swift suite with coverage, enforces
 coverage thresholds, runs Worker and OpenRouter PR reviewer tests, scans tracked
-files for credentials, checks diff whitespace, and builds the unsigned iOS
-simulator target.
+files for credentials, checks diff whitespace, and runs the complete iOS UI test
+scheme once on an available iPhone simulator. The newest installed iOS runtime
+is selected, with stable device-name/identifier ordering; `IOS_TEST_TEMPLATE_ID`
+can select a specific available iPhone as the template. A missing runtime fails
+the gate. Each run creates a fresh simulator with that device type/runtime and
+deletes only its own simulator on exit, preventing another checkout from
+replacing its app or test runner.
+
+Simulator tests use local ad-hoc signing to preserve the app’s CloudKit
+entitlements; no distribution certificate is required. Disabling signing makes
+CloudKit trap during startup and is not a valid substitute. Existing production
+root tests run against the real app, including unavailable-account handling.
+Failures propagate to the required `PR quality` status without automatic retries.
+The structured result must contain passed tests with no skips or expected failures;
+an empty or partially executed suite also fails the gate.
+
+Results are retained under `.build/quality-artifacts/ios-tests.*/results.xcresult`
+or `QUALITY_ARTIFACTS_DIR`. Apple PR and main workflows upload them even when a
+test fails, retaining artifacts for 14 days. These results contain synthetic UI
+test fixtures and screenshots. Device-only integration checks remain separate.
 
 Set `QUALITY_SKIP_IOS=1` only when Xcode is unavailable. Any handoff must report
 that the iOS check was skipped.
@@ -34,7 +52,7 @@ that the iOS check was skipped.
 | Golden corpus acceptance precision / recall | 100% / 100% |
 | Golden corpus false acceptance / rejection | 0 / 0 |
 | Golden corpus unsupported classification / traceability | 100% / 100% |
-| iOS simulator build | Passing |
+| Complete iOS simulator UI suite | 100% passing |
 | Mutation score | 40% |
 
 Thresholds represent the measured baseline and may only move upward unless an

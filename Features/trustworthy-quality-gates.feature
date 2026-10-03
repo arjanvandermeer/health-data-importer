@@ -25,3 +25,33 @@ Feature: Trustworthy quality gates
     Given no exact reviewed mutation-runner artifact is pinned
     Then installation and execution remain disabled
     And the workflow reports the check as unavailable
+
+  Scenario: iOS checks execute the complete app test scheme
+    Given an available iPhone simulator
+    When the authoritative Apple quality gate runs
+    Then the complete iOS UI test scheme runs once with local ad-hoc signing
+    And each run owns a fresh simulator so concurrent checkouts cannot replace its test runner
+    And CloudKit entitlements remain available to the production root
+    And test failure fails the required PR quality status
+    And the test result bundle is retained on success or failure
+
+  Scenario: Missing or incomplete iOS execution is not success
+    Given no available iPhone runtime or an empty or skipped test result
+    When the authoritative Apple quality gate runs
+    Then it fails without falling back to a build-only check or retrying to green
+
+  Scenario: Release proxy configuration is parsed before shipping
+    Given a release endpoint and a synthetic proxy token
+    When app environment generation validates the release
+    Then a valid HTTPS proxy URL ending in /v1/chat/completions is accepted
+    And equivalent direct OpenRouter hosts and malformed URLs are rejected
+    And embedded credentials, queries, and fragments are rejected
+    And errors contain neither the supplied endpoint nor token
+
+  Scenario: Settings UI regressions reflect the current controls
+    Given Settings can scroll beyond the first screen
+    Then Face ID checks reveal the security section before asserting enabled and unavailable states
+    And Developer Tools controls sample installation and its feedback
+    And turning processing debug buttons off does not hide sample installation
+    And turning Developer Tools off hides sample installation, feedback, export, and the debug toggle
+    And re-enabling Developer Tools preserves the saved debug preference
