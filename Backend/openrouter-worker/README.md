@@ -49,7 +49,7 @@ Optional non-secret settings live in `wrangler.jsonc`:
 {
   "vars": {
     "OPENROUTER_MODEL": "google/gemini-2.5-flash-lite",
-    "ALLOWED_MODELS": "google/gemini-2.5-flash-lite"
+    "ALLOWED_MODELS": "google/gemini-2.5-flash-lite,google/gemini-3.8-flash,anthropic/claude-sonnet-5,anthropic/claude-sonnet-5.5,openai/gpt-5.4,openai/gpt-6-luna,openai/gpt-6.1-sol,openai/o3-mini"
   }
 }
 ```

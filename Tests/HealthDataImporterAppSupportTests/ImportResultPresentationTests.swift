@@ -214,9 +214,8 @@ func measurementDateDescriptionPreservesSourceDatesWithoutInventingPrecision(dat
             category: nil, appleHealthKey: nil, canonicalValue: nil, canonicalUnit: nil,
             sourceText: "Weight 72 kg", decision: decision, reasons: []
         )
-        let trimmed = date?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        #expect(observation.measurementDateDescription == (trimmed.isEmpty
-            ? "Measurement date unavailable" : "Measured: \(trimmed)"))
+        #expect(observation.measurementDateDescription == MeasurementDatePresentation.description(for: date))
+        #expect(!observation.measurementDateDescription.contains("Measured:"))
         #expect(observation.date == date)
     }
 }

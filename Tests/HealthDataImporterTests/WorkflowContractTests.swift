@@ -1,6 +1,21 @@
 import Foundation
 import Testing
 
+@Test func reviewSelectionReplacesTheAcceptedStatusIcon() throws {
+    let source = try String(
+        contentsOf: workflowRepositoryRoot().appendingPathComponent("iOS/HealthDataImporterIOS/ImportHomeView.swift"),
+        encoding: .utf8
+    )
+    let start = try #require(source.range(of: "private var validationResults: some View"))
+    let end = try #require(source.range(of: "private var decisionActions: some View", range: start.upperBound..<source.endIndex))
+    let rows = source[start.lowerBound..<end.lowerBound]
+    #expect(rows.contains(".tint(.green)"))
+    #expect(rows.contains("showsStatusIcon: observation.decision != .accepted || result.alreadySavedIndices.contains(observation.index)"))
+    let rowStart = try #require(source.range(of: "private struct ImportObservationRow: View"))
+    let rowEnd = try #require(source.range(of: "private struct WorkflowStageContext: View", range: rowStart.upperBound..<source.endIndex))
+    #expect(source[rowStart.lowerBound..<rowEnd.lowerBound].contains("if showsStatusIcon {"))
+}
+
 @Test func liveModelCanaryRunsFullOpenRouterAndSelectableProviderParityTests() throws {
     let repositoryRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
@@ -139,7 +154,7 @@ import Testing
     #expect(appSource.contains("Analyze Document"))
     #expect(appSource.contains("PROCESSING DATA · DEBUG ENABLED"))
     #expect(appSource.contains("Apple Health compatibility check"))
-    #expect(appSource.contains("Remove Imported Health Data"))
+    #expect(appSource.contains("Delete Document and Values"))
     #expect(appSource.contains("OCR text"))
     #expect(appSource.contains("Model input"))
     #expect(appSource.contains("Model response"))
@@ -156,6 +171,7 @@ import Testing
     #expect(appSource.contains("review-filter-rejected"))
     #expect(appSource.contains("review-filter-unsupported"))
     #expect(appSource.contains("showProcessingDebugButtons"))
+    #expect(appSource.contains("settings.snapshot.processingDebugButtonsEnabled"))
     #expect(appSource.contains("viewModel.acceptReview()"))
     #expect(appSource.contains("viewModel.rejectReview()"))
     #expect(appSource.contains("completionNoticePresentation"))
@@ -194,9 +210,10 @@ import Testing
         encoding: .utf8
     )
 
-    #expect(appSource.contains("Remove Imported Health Data"))
-    #expect(appSource.contains("Remove original"))
-    #expect(appSource.contains("Removing the original file keeps imported health data."))
+    #expect(appSource.contains("Delete Document and Values"))
+    #expect(appSource.contains("Delete Original Document"))
+    #expect(appSource.contains("Delete Analyzed Values"))
+    #expect(appSource.contains("The original document will remain available."))
     #expect(appSource.contains("Imported health data is kept."))
     #expect(appSource.contains("Removes the archived original file, extracted data, and health samples added to Apple Health."))
     #expect(!appSource.contains("Remove All Health Data"))
@@ -240,8 +257,7 @@ import Testing
     #expect(appSource.contains(".navigationTitle(state.failure?.documentRecovery == nil ? \"Analyzing\" : \"Before Analysis\")"))
     for contextIdentifier in [
         "before-analysis-document-context",
-        "processing-model-metadata",
-        "review-document-context"
+        "processing-model-metadata"
     ] {
         #expect(appSource.contains("accessibilityIdentifier: \"\(contextIdentifier)\""))
     }
@@ -251,7 +267,8 @@ import Testing
     #expect(appSource.contains("if available"))
     #expect(appSource.contains("badge: context.completeness.isPartial ? \"Partial\" : \"Ready\""))
     #expect(appSource.contains("badge: state.failure?.documentRecovery == nil ? \"Analyzing\" : \"Not analyzed\""))
-    #expect(appSource.contains("badge: result.completeness.isPartial ? \"Partial\" : \"Processed\""))
+    #expect(appSource.contains(".accessibilityIdentifier(\"review-document-context\")"))
+    #expect(!appSource.contains("badge: result.completeness.isPartial ? \"Partial\" : \"Processed\""))
     #expect(uiTests.contains("testDocumentProcessingStagesUseApprovedTitlesContextsAndStatuses"))
     #expect(uiTests.contains("testDiagnosticTerminologyMatchesAcrossWorkflowScreens"))
     #expect(uiTests.contains("rows.map(\\.frame.minY).sorted()"))
@@ -361,13 +378,18 @@ import Testing
     #expect(appSource.contains("settings: settings"))
     #expect(appSource.contains("faceIDLockController: faceIDLockController"))
     #expect(settingsSource.contains("struct SettingsScreen"))
-    #expect(settingsSource.contains("DEVELOPER OPTIONS"))
+    // #227 replaces the old single debug toggle section with a master-gated group.
+    #expect(settingsSource.contains("DEVELOPER TOOLS"))
+    #expect(settingsSource.contains("enable-developer-tools"))
+    #expect(settingsSource.contains("export-apple-health-data"))
     #expect(settingsSource.contains("Install Sample Files"))
     #expect(settingsSource.contains("Copies bundled fictional reports to this device for testing."))
     #expect(settingsSource.contains("exclamationmark.triangle.fill"))
     #expect(settingsSource.contains("sample-files-installed"))
     #expect(settingsSource.contains("sample-files-install-error"))
-    #expect(installer.contains("pathExtension.lowercased() == \"pdf\""))
+    // #210 makes the bundled workbook and HTML samples available alongside PDFs.
+    #expect(installer.contains("[\"pdf\", \"html\", \"htm\", \"xlsx\"].contains(url.pathExtension.lowercased())"))
+    #expect(installer.contains("values.isRegularFile == true && values.isSymbolicLink != true"))
     #expect(installer.contains("for: .documentDirectory"))
     #expect(installer.contains("FileProtectionType.complete"))
     #expect(installer.contains("isExcludedFromBackup = true"))
@@ -642,7 +664,8 @@ import Testing
 
     #expect(healthDocument["CFBundleTypeRole"] as? String == "Viewer")
     #expect(healthDocument["LSHandlerRank"] as? String == "Alternate")
-    #expect(Set(contentTypes) == ["com.adobe.pdf", "public.html"])
+    #expect(Set(contentTypes) == ["com.adobe.pdf", "public.html", "org.openxmlformats.spreadsheetml.sheet"])
+    #expect(home.contains("UTType(filenameExtension: \"xlsx\")"))
     #expect(infoPlist["LSSupportsOpeningDocumentsInPlace"] as? Bool == true)
     #expect(home.contains(".onOpenURL { url in"))
     #expect(home.contains("path = []"))

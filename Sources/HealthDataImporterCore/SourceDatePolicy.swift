@@ -111,6 +111,7 @@ enum SourceDatePolicy {
                 .filter { !usedOccurrences.contains($0.occurrenceID) }
             let selected = candidates.first
             fields["date"] = .null
+            fields["time"] = .null
             fields.removeValue(forKey: "sourceEvidence")
             guard var evidence = selected else {
                 fields["sourceDateStatus"] = .string("unverifiedOrDuplicateSource")
@@ -118,6 +119,10 @@ enum SourceDatePolicy {
             }
             usedOccurrences.insert(evidence.occurrenceID)
             evidence.dateEvidence = dates.date(at: evidence.sourceOffset)
+            if let date = evidence.dateEvidence {
+                evidence.timeEvidence = SourceTimeResolver.time(in: source, at: evidence.sourceOffset, date: date)
+                fields["time"] = evidence.timeEvidence.map { .string($0.originalText) } ?? .null
+            }
             fields["value"] = .string(evidence.originalValue)
             fields["unit"] = evidence.originalUnit.map(JSONValue.string) ?? .null
             fields["sourceEvidence"] = evidence.jsonValue
@@ -146,7 +151,8 @@ extension ObservationSourceEvidence {
             "occurrenceID": .string(occurrenceID), "sourceOffset": .number(Double(sourceOffset)),
             "sourceLength": .number(Double(sourceLength)), "originalValue": .string(originalValue),
             "originalUnit": originalUnit.map(JSONValue.string) ?? .null,
-            "dateEvidence": dateEvidence?.jsonValue ?? .null
+            "dateEvidence": dateEvidence?.jsonValue ?? .null,
+            "timeEvidence": timeEvidence?.jsonValue ?? .null
         ])
     }
 }

@@ -3,6 +3,105 @@ import HealthDataImporterCore
 import Testing
 @testable import HealthDataImporterAppSupport
 
+@Test func unavailableAnalysisDeletionFailsBeforeTouchingHealthKit() async {
+    let coordinator = ImportedDocumentDeletionCoordinator(
+        deleteHealthData: { _ in Issue.record("Unavailable operation must not delete HealthKit data") },
+        deleteDocument: { _ in Issue.record("Unavailable operation must not delete the archive") }
+    )
+    do {
+        _ = try await coordinator.deleteAnalysis(storedFile(receipt: .init(objects: [])))
+        Issue.record("Expected unavailable deletion")
+    } catch {
+        #expect(error.localizedDescription == "Deleting analyzed values is unavailable. Nothing was deleted.")
+    }
+}
+
+@Test func analysisOnlyDeletionNeverDeletesTheDocumentAndPreservesIdentity() async throws {
+    let file = storedFile(receipt: HealthKitImportReceipt(objects: []))
+    let coordinator = ImportedDocumentDeletionCoordinator(
+        deleteHealthData: { #expect($0 == file.healthKitImportReceipt) },
+        deleteDocument: { _ in Issue.record("Analysis-only deletion must not delete the original") },
+        clearAnalysis: { original in
+            #expect(original == file)
+            return StoredImportedFile(id: original.id, fileName: original.fileName,
+                documentDate: original.documentDate, uploadedAt: original.uploadedAt,
+                storedFileName: original.storedFileName, processedOutput: "{}",
+                healthKitImportReceipt: HealthKitImportReceipt(objects: [], measurementKeys: []))
+        }
+    )
+    let updated = try await coordinator.deleteAnalysis(file)
+    #expect(updated.id == file.id)
+    #expect(updated.hasOriginal)
+    #expect(updated.healthKitImportReceipt?.objects.isEmpty == true)
+    #expect(try ReanalysisPolicy.savedKeys(in: updated).isEmpty)
+}
+
+@Test func analysisOnlyDeletionKeepsAnalysisOnHealthFailureOrCancellation() async throws {
+    let file = storedFile(receipt: HealthKitImportReceipt(objects: []))
+    for cancelled in [false, true] {
+        let coordinator = ImportedDocumentDeletionCoordinator(
+            deleteHealthData: { _ in
+                if cancelled { throw CancellationError() }
+                throw DeletionTestError.simulatedFailure
+            },
+            deleteDocument: { _ in Issue.record("Must keep the document") },
+            clearAnalysis: { _ in Issue.record("Must keep analysis and receipt on failure"); return file }
+        )
+        await #expect(throws: (any Error).self) { try await coordinator.deleteAnalysis(file) }
+    }
+}
+
+@Test func analysisOnlyCloudFailureCanBeRetriedAndLegacyReceiptIsNotInvented() async throws {
+    let file = storedFile(receipt: nil)
+    let coordinator = ImportedDocumentDeletionCoordinator(
+        deleteHealthData: { _ in Issue.record("No HealthKit receipt exists") },
+        deleteDocument: { _ in Issue.record("Must keep original") },
+        clearAnalysis: { _ in throw DeletionTestError.simulatedFailure }
+    )
+    for _ in 0..<2 {
+        await #expect(throws: DeletionTestError.self) { try await coordinator.deleteAnalysis(file) }
+    }
+}
+
+@Test func analysisDeletionRetriesCloudFailureAfterHealthDeletion() async throws {
+    let file = storedFile(receipt: HealthKitImportReceipt(objects: []))
+    let probe = AnalysisClearProbe()
+    let coordinator = ImportedDocumentDeletionCoordinator(
+        deleteHealthData: { _ in await probe.recordHealthDeletion() },
+        deleteDocument: { _ in Issue.record("Must not delete the original") },
+        clearAnalysis: { try await probe.clear($0) }
+    )
+    await #expect(throws: DeletionTestError.self) { try await coordinator.deleteAnalysis(file) }
+    _ = try await coordinator.deleteAnalysis(file)
+    #expect(await probe.events == ["health", "cloud", "health", "cloud"])
+}
+
+@Test func cancelledDeletionNeverStartsEitherDestructiveScope() async throws {
+    let file = storedFile(receipt: nil)
+    let coordinator = ImportedDocumentDeletionCoordinator(
+        deleteHealthData: { _ in Issue.record("Must not touch HealthKit") },
+        deleteDocument: { _ in Issue.record("Must not delete a record") },
+        clearAnalysis: { _ in Issue.record("Must not clear analysis"); return file }
+    )
+    let task = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        await #expect(throws: CancellationError.self) { try await coordinator.deleteAnalysis(file) }
+        await #expect(throws: CancellationError.self) { try await coordinator.delete(file) }
+    }
+    await task.value
+}
+
+private actor AnalysisClearProbe {
+    var events: [String] = []
+    private var firstAttempt = true
+    func recordHealthDeletion() { events.append("health") }
+    func clear(_ file: StoredImportedFile) throws -> StoredImportedFile {
+        events.append("cloud")
+        if firstAttempt { firstAttempt = false; throw DeletionTestError.simulatedFailure }
+        return file
+    }
+}
+
 @Test func healthKitDeletionTreatsAlreadyAbsentObjectsAsSuccessful() async throws {
     let first = HealthKitImportedObjectReference(externalUUID: UUID(), typeIdentifier: "type.first")
     let second = HealthKitImportedObjectReference(externalUUID: UUID(), typeIdentifier: "type.second")

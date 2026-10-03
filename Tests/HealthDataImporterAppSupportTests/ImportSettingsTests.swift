@@ -37,7 +37,16 @@ import Testing
 }
 
 @Test func hostedImportModelsExposeStableDisplayNames() {
-    #expect(HostedImportModel.allCases.map(\.displayName) == ["Gemini 2.5 Flash-Lite", "Claude Sonnet 5", "GPT-5.4"])
+    #expect(HostedImportModel.allCases.map(\.displayName) == [
+        "Gemini 2.5 Flash-Lite",
+        "Gemini 3.8 Flash",
+        "Claude Sonnet 5",
+        "Claude Sonnet 5.5",
+        "GPT-5.4",
+        "GPT-6 Luna",
+        "GPT-6.1 Sol",
+        "o3 Mini"
+    ])
 }
 
 @Test func providerDisclosureUsesConfiguredModelAndNeverEndpointSecrets() {
@@ -93,7 +102,9 @@ import Testing
     #expect(settings.modelSelection == .appleFoundation)
     #expect(settings.enableIntermediateScreen)
     #expect(settings.requireImportReview)
+    #expect(!settings.enableDeveloperTools)
     #expect(!settings.showProcessingDebugButtons)
+    #expect(!settings.snapshot.processingDebugButtonsEnabled)
     #expect(!settings.requireFaceID)
 }
 
@@ -109,6 +120,7 @@ import Testing
     settings.hostedModel = .gemini
     settings.enableIntermediateScreen = false
     settings.requireImportReview = false
+    settings.enableDeveloperTools = true
     settings.showProcessingDebugButtons = true
     settings.requireFaceID = true
 
@@ -119,10 +131,27 @@ import Testing
             hostedModel: .gemini,
             enableIntermediateScreen: false,
             requireImportReview: false,
+            enableDeveloperTools: true,
             showProcessingDebugButtons: true,
             requireFaceID: true
         )
     )
+}
+
+@MainActor
+@Test func developerToolsMasterSwitchGatesDebugControlsWithoutForgettingPreference() {
+    let suiteName = "ImportSettingsTests.developerTools.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let settings = ImportSettingsStore(defaults: defaults)
+    settings.showProcessingDebugButtons = true
+
+    #expect(!settings.snapshot.processingDebugButtonsEnabled)
+    settings.enableDeveloperTools = true
+    #expect(settings.snapshot.processingDebugButtonsEnabled)
+    settings.enableDeveloperTools = false
+    #expect(!settings.snapshot.processingDebugButtonsEnabled)
+    #expect(settings.showProcessingDebugButtons)
 }
 
 @MainActor

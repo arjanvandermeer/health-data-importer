@@ -2,7 +2,7 @@ import Foundation
 
 struct ImportedDocument: Sendable {
     private static let safeModelFileExtensions: Set<String> = [
-        "doc", "docx", "htm", "html", "odt", "pdf", "pptx", "rtf", "rtfd"
+        "doc", "docx", "htm", "html", "odt", "pdf", "pptx", "rtf", "rtfd", "xlsx"
     ]
 
     let url: URL

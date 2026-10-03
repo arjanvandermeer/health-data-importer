@@ -24,6 +24,7 @@ struct ImportHomeView: View {
     @State private var previewAccess = DocumentPreviewAccess()
     @State private var portraitAssetName: String
     @State private var settings: ImportSettingsStore
+    @State private var ownModel: OwnModelSelectionStore
     @State private var faceIDLockController: FaceIDLockController
 
     @MainActor
@@ -44,18 +45,21 @@ struct ImportHomeView: View {
             settings: settings,
             authenticator: faceIDAuthenticator
         )
-        let configuration = Self.configuration(for: settings.snapshot)
+        let ownModel = OwnModelSelectionStore()
+        let resolution = Self.configuration(for: settings.snapshot, ownModel: ownModel)
         let dependencies = dependencies.recordingTelemetry(
             with: SentryImportTelemetry.recorder
         )
         _viewModel = State(
             initialValue: ImportViewModel(
-                configuration: configuration,
+                configuration: resolution.configuration,
+                configurationFailure: resolution.failure,
                 workflowOptions: Self.workflowOptions(for: settings.snapshot),
                 dependencies: dependencies
             )
         )
         _settings = State(initialValue: settings)
+        _ownModel = State(initialValue: ownModel)
         _faceIDLockController = State(initialValue: faceIDLockController)
         _portraitAssetName = State(
             initialValue: DoctorPortrait.assetNames.randomElement() ?? DoctorPortrait.assetNames[0]
@@ -75,6 +79,7 @@ struct ImportHomeView: View {
                     },
                     selectDocument: {
                         SentryImportTelemetry.recordAction("select_health_document")
+                        refreshModelConfiguration()
                         viewModel.beginSelection()
                     },
                     viewDocuments: {
@@ -117,6 +122,7 @@ struct ImportHomeView: View {
             SentryImportTelemetry.recordAppState(telemetryName(for: phase))
             switch phase {
             case .active:
+                refreshModelConfiguration()
                 Task { await faceIDLockController.unlockIfNeeded() }
             case .inactive:
                 faceIDLockController.lockForPrivacy()
@@ -126,11 +132,8 @@ struct ImportHomeView: View {
                 faceIDLockController.lockForPrivacy()
             }
         }
-        .onChange(of: settings.snapshot) { _, snapshot in
-            viewModel.apply(
-                configuration: Self.configuration(for: snapshot),
-                workflowOptions: Self.workflowOptions(for: snapshot)
-            )
+        .onChange(of: settings.snapshot) { _, _ in
+            refreshModelConfiguration()
         }
         .quickLookPreview($originalPreviewURL)
         .onChange(of: originalPreviewURL) { _, newValue in
@@ -143,10 +146,11 @@ struct ImportHomeView: View {
         }
         .fileImporter(
             isPresented: filePickerPresentation,
-            allowedContentTypes: [.pdf, .html],
+            allowedContentTypes: [.pdf, .html, UTType(filenameExtension: "xlsx")!],
             allowsMultipleSelection: false
         ) { result in
             SentryImportTelemetry.recordAction("file_picker_completed")
+            refreshModelConfiguration()
             viewModel.handleFileSelection(result)
         }
         .alert(
@@ -162,6 +166,7 @@ struct ImportHomeView: View {
         .onOpenURL { url in
             SentryImportTelemetry.recordAction("external_document_opened")
             path = []
+            refreshModelConfiguration()
             viewModel.handleExternalDocument(url)
             updateNavigation(for: viewModel.state)
         }
@@ -175,13 +180,14 @@ struct ImportHomeView: View {
             if let context = viewModel.activePreparationContext {
                 BeforeAnalysisScreen(
                     context: context,
-                    showProcessingDebugButtons: settings.showProcessingDebugButtons,
+                    showProcessingDebugButtons: settings.snapshot.processingDebugButtonsEnabled,
                     openSettings: {
                         SentryImportTelemetry.recordAction("open_settings_from_before_analysis")
                         path.append(.settings)
                     },
                     analyze: {
                         SentryImportTelemetry.recordAction("analyze_prepared_document")
+                        refreshModelConfiguration(pending: true)
                         viewModel.continueAnalysis()
                     },
                     cancel: cancelProcessing,
@@ -200,18 +206,20 @@ struct ImportHomeView: View {
                 state: viewModel.state,
                 context: viewModel.activePreparationContext,
                 selectedFileName: viewModel.selectedFileName,
-                backToPreparation: settings.enableIntermediateScreen ? { viewModel.retryImport() } : nil,
+                backToPreparation: settings.enableIntermediateScreen ? { refreshModelConfiguration(); viewModel.retryImport() } : nil,
                 usesHostedModel: viewModel.providerCapability.isHosted,
                 tokenizeModelData: viewModel.providerCapability.tokenizeModelData,
                 hostedModelDisplayName: viewModel.providerCapability.modelName,
+                hostedPrivacyDisclosure: viewModel.providerCapability.privacyDisclosure,
                 requiresImportReview: settings.requireImportReview,
-                showProcessingDebugButtons: settings.showProcessingDebugButtons,
+                showProcessingDebugButtons: settings.snapshot.processingDebugButtonsEnabled,
                 processingData: viewModel.state.reviewResult?.processingData,
                 canRetry: viewModel.canRetry,
                 chooseAnother: chooseAnotherDocument,
                 viewOriginal: previewOriginalDocument,
                 retry: {
                     SentryImportTelemetry.recordAction("retry_import")
+                    refreshModelConfiguration()
                     viewModel.retryImport()
                 },
                 cancel: cancelProcessing,
@@ -228,7 +236,7 @@ struct ImportHomeView: View {
                     isSubmitting: viewModel.state.isImportingReviewedMetrics,
                     failure: viewModel.reviewFailure,
                     providerCapability: viewModel.providerCapability,
-                    showProcessingDebugButtons: settings.showProcessingDebugButtons,
+                    showProcessingDebugButtons: settings.snapshot.processingDebugButtonsEnabled,
                     viewOriginal: previewOriginalDocument,
                     accept: {
                         SentryImportTelemetry.recordAction("accept_import_review")
@@ -262,13 +270,11 @@ struct ImportHomeView: View {
         case .settings:
             SettingsScreen(
                 settings: settings,
-                faceIDLockController: faceIDLockController
+                faceIDLockController: faceIDLockController,
+                ownModel: ownModel
             )
                 .onDisappear {
-                    viewModel.applyPendingPreparationSettings(
-                        configuration: Self.configuration(for: settings.snapshot),
-                        workflowOptions: Self.workflowOptions(for: settings.snapshot)
-                    )
+                    refreshModelConfiguration(pending: true)
                 }
         case .summary(let id):
             if let file = viewModel.storedFiles.first(where: { $0.id == id }) {
@@ -285,10 +291,7 @@ struct ImportHomeView: View {
                     },
                     reanalyse: { file in
                         viewModel.dismissResult()
-                        viewModel.applyPendingPreparationSettings(
-                            configuration: Self.configuration(for: settings.snapshot),
-                            workflowOptions: Self.workflowOptions(for: settings.snapshot)
-                        )
+                        refreshModelConfiguration(pending: true)
                         path = []
                         viewModel.reanalyse(file)
                     }
@@ -303,8 +306,21 @@ struct ImportHomeView: View {
         }
     }
 
-    private static func configuration(for settings: ImportSettingsSnapshot) -> LLMConfiguration {
-        settings.configuration(environment: EnvLoader.loadLLMConfiguration())
+    private static func configuration(for settings: ImportSettingsSnapshot, ownModel: OwnModelSelectionStore) -> OwnModelSelectionStore.Resolution {
+        ownModel.resolve(tokenizeModelData: settings.tokenizeModelData) {
+            settings.configuration(environment: EnvLoader.loadLLMConfiguration())
+        }
+    }
+
+    private func refreshModelConfiguration(pending: Bool = false) {
+        let resolution = Self.configuration(for: settings.snapshot, ownModel: ownModel)
+        if pending {
+            viewModel.applyPendingPreparationSettings(configuration: resolution.configuration,
+                configurationFailure: resolution.failure, workflowOptions: Self.workflowOptions(for: settings.snapshot))
+        } else {
+            viewModel.apply(configuration: resolution.configuration,
+                configurationFailure: resolution.failure, workflowOptions: Self.workflowOptions(for: settings.snapshot))
+        }
     }
 
     private static func workflowOptions(for settings: ImportSettingsSnapshot) -> ImportWorkflowOptions {
@@ -317,7 +333,7 @@ struct ImportHomeView: View {
     private func updateNavigation(for state: ImportWorkflowState) {
         if state.isAwaitingAnalysis {
             path = [.beforeAnalysis]
-        } else if state.isProcessing {
+        } else if state.isProcessing || state.failure != nil {
             if path.last != .processing {
                 path.append(.processing)
             }
@@ -342,6 +358,7 @@ struct ImportHomeView: View {
         viewModel.cancelImport()
         viewModel.dismissFailure()
         path = []
+        refreshModelConfiguration()
         viewModel.beginSelection()
     }
 
@@ -521,7 +538,7 @@ struct BeforeAnalysisScreen: View {
                 documentDisclosure
                 if !context.completeness.isPartial { modelDisclosure }
                 if context.providerCapability.isHosted {
-                    HostedModelDisclosure(selectedModelDisplayName: context.providerCapability.modelName, tokenizeModelData: context.providerCapability.tokenizeModelData)
+                    HostedModelDisclosure(selectedModelDisplayName: context.providerCapability.modelName, tokenizeModelData: context.providerCapability.tokenizeModelData, message: context.providerCapability.privacyDisclosure)
                 } else if !context.providerCapability.tokenizeModelData {
                     TokenizationOffDisclosure()
                 }
@@ -709,6 +726,7 @@ struct ProcessingScreen: View {
     let usesHostedModel: Bool
     var tokenizeModelData: Bool = true
     let hostedModelDisplayName: String
+    var hostedPrivacyDisclosure: String? = nil
     let requiresImportReview: Bool
     let showProcessingDebugButtons: Bool
     let processingData: ProcessingDataRepresentations?
@@ -728,7 +746,7 @@ struct ProcessingScreen: View {
                 }
 
                 if usesHostedModel {
-                    HostedModelDisclosure(selectedModelDisplayName: modelName, tokenizeModelData: tokenizeModelData)
+                    HostedModelDisclosure(selectedModelDisplayName: modelName, tokenizeModelData: tokenizeModelData, message: hostedPrivacyDisclosure)
                 } else if !tokenizeModelData {
                     TokenizationOffDisclosure()
                 }
@@ -1100,11 +1118,6 @@ struct ImportReviewScreen: View {
                 VStack(alignment: .leading, spacing: 10) {
                     documentContext
                         .id("review-document-context")
-                    if providerCapability.isHosted {
-                        HostedModelDisclosure(selectedModelDisplayName: providerCapability.modelName, tokenizeModelData: providerCapability.tokenizeModelData)
-                    } else if !providerCapability.tokenizeModelData {
-                        TokenizationOffDisclosure()
-                    }
                     if result.completeness.isPartial {
                         DocumentCoverageCard(completeness: result.completeness, title: "Partial document", viewOriginal: viewOriginal)
                     }
@@ -1126,12 +1139,17 @@ struct ImportReviewScreen: View {
                         .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
 
-                    decisionActions
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
             }
             .accessibilityIdentifier("import-review-screen")
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                decisionActions
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Color(uiColor: .systemGroupedBackground))
+            }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Import Review")
             .navigationBarTitleDisplayMode(.inline)
@@ -1152,12 +1170,11 @@ struct ImportReviewScreen: View {
     }
 
     private var documentContext: some View {
-        WorkflowStageContext(
-            title: result.documentTitle,
-            detail: "\(providerCapability.modelName) · \(providerCapability.processingDetail)",
-            badge: result.completeness.isPartial ? "Partial" : "Processed",
-            accessibilityIdentifier: "review-document-context"
-        )
+        Text(result.documentTitle)
+            .font(.headline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .accessibilityIdentifier("review-document-context")
     }
 
     private var outcomeCounts: some View {
@@ -1199,15 +1216,17 @@ struct ImportReviewScreen: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(filteredObservations) { observation in
                 HStack {
-                    if result.isReanalysis, observation.decision == .accepted,
+                    if observation.decision == .accepted,
                        !result.alreadySavedIndices.contains(observation.index) {
                         Button {
                             if deselectedIndices.contains(observation.index) { deselectedIndices.remove(observation.index) }
                             else { deselectedIndices.insert(observation.index) }
                         } label: {
                             Image(systemName: selectedIndices.contains(observation.index) ? "checkmark.square.fill" : "square")
+                                .frame(minWidth: 44, minHeight: 44)
                         }
                         .buttonStyle(.borderless)
+                        .tint(.green)
                         .disabled(isSubmitting)
                         .accessibilityLabel("Select \(observation.name)")
                         .accessibilityValue(selectedIndices.contains(observation.index) ? "Selected" : "Not selected")
@@ -1218,7 +1237,8 @@ struct ImportReviewScreen: View {
                         outcomeTitle: result.alreadySavedIndices.contains(observation.index) ? "Already saved" : selectedFilter.title,
                         color: selectedFilter.color,
                         systemImage: selectedFilter.systemImage,
-                        alreadySaved: result.alreadySavedIndices.contains(observation.index)
+                        alreadySaved: result.alreadySavedIndices.contains(observation.index),
+                        showsStatusIcon: observation.decision != .accepted || result.alreadySavedIndices.contains(observation.index)
                     )
                 }
             }
@@ -1241,7 +1261,7 @@ struct ImportReviewScreen: View {
     private var decisionActions: some View {
         VStack(spacing: 10) {
             Button {
-                if result.isReanalysis, let acceptSelection { acceptSelection(selectedIndices) }
+                if let acceptSelection { acceptSelection(selectedIndices) }
                 else { accept() }
             } label: {
                 if isSubmitting {
@@ -1254,7 +1274,7 @@ struct ImportReviewScreen: View {
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
-            .disabled((ready.isEmpty && !result.isReanalysis) || isSubmitting)
+            .disabled((selectedIndices.isEmpty && !result.isReanalysis) || isSubmitting)
             .accessibilityIdentifier("accept-ready-metrics")
 
             Button(role: .destructive, action: reject) {
@@ -1287,11 +1307,7 @@ struct ImportReviewScreen: View {
     }
 
     private var acceptButtonTitle: String {
-        if ready.isEmpty {
-            return "No Ready Metrics"
-        }
-        if result.completeness.isPartial { return "Accept \(ready.count) Available Results" }
-        return "Accept \(ready.count) Ready \(ready.count == 1 ? "Metric" : "Metrics")"
+        "Import \(selectedIndices.count) \(selectedIndices.count == 1 ? "Metric" : "Metrics")"
     }
 
     private var reanalysisAcceptButtonTitle: String {
@@ -1367,6 +1383,7 @@ private struct ImportObservationRow: View {
     let color: Color
     let systemImage: String
     var alreadySaved = false
+    var showsStatusIcon = true
 
     private var reason: String? {
         observation.decision == .accepted ? nil : observation.reasons.first
@@ -1374,13 +1391,17 @@ private struct ImportObservationRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: systemImage)
-                .foregroundStyle(color)
-                .frame(width: 20, height: 20)
-                .accessibilityHidden(true)
+            if showsStatusIcon {
+                Image(systemName: systemImage)
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(color)
+                    .frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
+            }
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(metricDescription)
+                Text(observation.name)
                     .font(observation.decision == .accepted ? .subheadline : .subheadline.weight(.semibold))
                 if alreadySaved {
                     Text("Already saved")
@@ -1391,6 +1412,11 @@ private struct ImportObservationRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let value = observation.displayValue {
+                    Text(value)
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let reason {
                     Text(reason)
                         .font(.caption)
@@ -1405,14 +1431,8 @@ private struct ImportObservationRow: View {
         .accessibilityIdentifier("review-observation-\(observation.index)")
     }
 
-    private var metricDescription: String {
-        [observation.name, observation.displayValue]
-            .compactMap { $0 }
-            .joined(separator: " · ")
-    }
-
     private var accessibilityDescription: String {
-        [outcomeTitle, observation.name, observation.displayValue, observation.measurementDateDescription, reason]
+        [outcomeTitle, observation.name, observation.measurementDateDescription, observation.displayValue, reason]
             .compactMap { $0 }
             .joined(separator: ", ")
     }
@@ -1941,6 +1961,7 @@ private struct DocumentRow: View {
 }
 
 struct SummaryScreen: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var file: StoredImportedFile
     @State private var previewURL: URL?
     @State private var errorMessage: String?
@@ -1980,7 +2001,7 @@ struct SummaryScreen: View {
                             .frame(maxWidth: .infinity, minHeight: 50)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!file.hasOriginal)
+                    .disabled(!file.hasOriginal || isPerformingDocumentAction)
                     .accessibilityIdentifier("reanalyse-document")
                 }
                 if let coverage = presentation?.completeness, coverage.isPartial {
@@ -1989,7 +2010,9 @@ struct SummaryScreen: View {
 
                 if let presentation, !presentation.observationsForHealthSummary.isEmpty {
                     LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())],
+                        columns: dynamicTypeSize.isAccessibilitySize
+                            ? [GridItem(.flexible())]
+                            : [GridItem(.flexible(), spacing: 12), GridItem(.flexible())],
                         spacing: 12
                     ) {
                         ForEach(presentation.observationsForHealthSummary) { observation in
@@ -2005,18 +2028,17 @@ struct SummaryScreen: View {
                     .frame(minHeight: 220)
                 }
 
-                Button(role: .destructive) {
-                    confirmation = .healthData
-                } label: {
-                    Text("Remove Imported Health Data")
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                ForEach(RemovalConfirmation.allCases, id: \.self) { action in
+                    Button(role: .destructive) { confirmation = action } label: {
+                        Text(action.buttonTitle)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .disabled(isPerformingDocumentAction || (action == .original && !file.hasOriginal))
+                    .accessibilityHint(action.message)
+                    .accessibilityIdentifier(action.identifier)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .accessibilityHint(
-                    "Removes the archived original file, extracted data, and health samples added to Apple Health."
-                )
-                .accessibilityIdentifier("remove-imported-health-data")
 
                 if let errorMessage {
                     StatusMessageView(
@@ -2042,19 +2064,20 @@ struct SummaryScreen: View {
             removePreview(at: previewURL)
             previewURL = nil
         }
-        .confirmationDialog(
+        .alert(
             confirmation?.title ?? "",
             isPresented: Binding(
                 get: { confirmation != nil },
                 set: { if !$0 { confirmation = nil } }
-            ),
-            titleVisibility: .visible
+            )
         ) {
             if confirmation == .original {
-                Button("Remove original", role: .destructive, action: removeOriginal)
+                Button("Delete Original Document", role: .destructive, action: removeOriginal)
                     .accessibilityHint("Removes the archived original file. Imported health data is kept.")
+            } else if confirmation == .analysis {
+                Button("Delete Analyzed Values", role: .destructive, action: removeAnalysis)
             } else if confirmation == .healthData {
-                Button("Remove Imported Health Data", role: .destructive, action: removeHealthData)
+                Button("Delete Document and Values", role: .destructive, action: removeHealthData)
                     .accessibilityHint(
                         "Removes the archived original file, extracted data, and health samples added to Apple Health."
                     )
@@ -2078,7 +2101,7 @@ struct SummaryScreen: View {
                     HStack(spacing: 20) { documentActionButtons }
                     VStack(alignment: .leading, spacing: 10) { documentActionButtons }
                 }
-                Text("Removing the original file keeps imported health data.")
+                Text("Original document available")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -2102,16 +2125,6 @@ struct SummaryScreen: View {
         .frame(minHeight: 44)
         .disabled(isPerformingDocumentAction)
 
-        Button(role: .destructive) {
-            confirmation = .original
-        } label: {
-            Label("Remove original", systemImage: "trash")
-        }
-        .buttonStyle(.plain)
-        .frame(minHeight: 44)
-        .disabled(isPerformingDocumentAction)
-        .accessibilityHint("Removes the archived original file. Imported health data is kept.")
-        .accessibilityIdentifier("remove-original")
     }
 
     private var documentDetails: String {
@@ -2141,6 +2154,7 @@ struct SummaryScreen: View {
     }
 
     private func removeOriginal() {
+        guard !isPerformingDocumentAction else { return }
         SentryImportTelemetry.recordAction("remove_original_document")
         isPerformingDocumentAction = true
         errorMessage = nil
@@ -2157,6 +2171,7 @@ struct SummaryScreen: View {
     }
 
     private func removeHealthData() {
+        guard !isPerformingDocumentAction else { return }
         SentryImportTelemetry.recordAction("delete_imported_file")
         isPerformingDocumentAction = true
         errorMessage = nil
@@ -2166,6 +2181,22 @@ struct SummaryScreen: View {
                 try await deletionCoordinator.delete(file)
                 confirmation = nil
                 recordDeleted()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func removeAnalysis() {
+        guard !isPerformingDocumentAction else { return }
+        isPerformingDocumentAction = true
+        errorMessage = nil
+        confirmation = nil
+        Task {
+            defer { isPerformingDocumentAction = false }
+            do {
+                file = try await deletionCoordinator.deleteAnalysis(file)
+                recordChanged()
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -2188,7 +2219,11 @@ private struct HealthMetricCard: View {
             Text(observation.name)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(observation.measurementDateDescription)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Text(observation.value ?? observation.canonicalValue ?? "—")
                 .font(.title.bold())
                 .minimumScaleFactor(0.65)
@@ -2196,13 +2231,14 @@ private struct HealthMetricCard: View {
             Text(unitAndStatus)
                 .font(.caption)
                 .foregroundStyle(.green)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
         .padding(16)
         .background(.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityValue(observation.displayValue ?? "Validated")
+        .accessibilityIdentifier("summary-measurement-\(observation.index)")
     }
 
     private var unitAndStatus: String {
@@ -2233,14 +2269,32 @@ private struct StatusMessageView: View {
     }
 }
 
-private enum RemovalConfirmation: Hashable {
+private enum RemovalConfirmation: Hashable, CaseIterable {
     case original
+    case analysis
     case healthData
+
+    var buttonTitle: String {
+        switch self {
+        case .original: "Delete Original Document"
+        case .analysis: "Delete Analyzed Values"
+        case .healthData: "Delete Document and Values"
+        }
+    }
+
+    var identifier: String {
+        switch self {
+        case .original: "remove-original"
+        case .analysis: "remove-analyzed-values"
+        case .healthData: "remove-imported-health-data"
+        }
+    }
 
     var title: String {
         switch self {
-        case .original: "Remove the original document?"
-        case .healthData: "Remove imported health data?"
+        case .original: "Delete original document?"
+        case .analysis: "Delete analyzed values?"
+        case .healthData: "Delete both?"
         }
     }
 
@@ -2248,6 +2302,8 @@ private enum RemovalConfirmation: Hashable {
         switch self {
         case .original:
             "This removes the archived original file. Imported health data is kept, and the validated summary remains available."
+        case .analysis:
+            "Analyzed values and Apple Health samples will be deleted. The original document will remain available."
         case .healthData:
             "This permanently removes the archived original file, extracted data, and health samples this import added to Apple Health. The document stays available if any part cannot be removed."
         }

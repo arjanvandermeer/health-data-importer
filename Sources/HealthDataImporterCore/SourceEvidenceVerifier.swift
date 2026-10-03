@@ -9,6 +9,7 @@ struct ObservationSourceEvidence: Encodable, Equatable, Sendable {
 
     let occurrenceID: String
     var dateEvidence: ObservationDateEvidence? = nil
+    var timeEvidence: ObservationTimeEvidence? = nil
 
     init(sourceOffset: Int, sourceLength: Int, originalValue: String, originalUnit: String?) {
         self.sourceOffset = sourceOffset
@@ -101,6 +102,8 @@ struct SourceEvidenceVerifier {
                 )
             }
             var verified = result
+            evidence.timeEvidence = SourceTimeResolver.time(in: source, at: evidence.sourceOffset, date: date)
+            verified.time = evidence.timeEvidence?.originalText
             verified.sourceEvidence = evidence
             return verified
         }

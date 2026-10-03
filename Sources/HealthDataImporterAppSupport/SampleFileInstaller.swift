@@ -14,14 +14,14 @@ public struct SampleFileInstallResult: Equatable, Sendable {
 
 public enum SampleFileInstallerError: LocalizedError, Equatable, Sendable {
     case bundledSamplesUnavailable
-    case noSamplePDFs
+    case noSupportedSamples
 
     public var errorDescription: String? {
         switch self {
         case .bundledSamplesUnavailable:
             "The bundled sample files are unavailable. Reinstall the app and try again."
-        case .noSamplePDFs:
-            "No sample PDF files were found in this version of the app."
+        case .noSupportedSamples:
+            "No sample PDF, HTML or XLSX files were found in this version of the app."
         }
     }
 }
@@ -77,9 +77,9 @@ public struct SampleFileInstaller {
     }
 
     public func install() throws -> SampleFileInstallResult {
-        let samples = try samplePDFs()
+        let samples = try supportedSamples()
         guard !samples.isEmpty else {
-            throw SampleFileInstallerError.noSamplePDFs
+            throw SampleFileInstallerError.noSupportedSamples
         }
 
         let parentDirectory = destinationDirectory.deletingLastPathComponent()
@@ -123,7 +123,7 @@ public struct SampleFileInstaller {
         )
     }
 
-    private func samplePDFs() throws -> [URL] {
+    private func supportedSamples() throws -> [URL] {
         let resourceKeys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
         return try fileManager.contentsOfDirectory(
             at: sourceDirectory,
@@ -131,7 +131,7 @@ public struct SampleFileInstaller {
             options: [.skipsHiddenFiles]
         )
         .filter { url in
-            guard url.pathExtension.lowercased() == "pdf",
+            guard ["pdf", "html", "htm", "xlsx"].contains(url.pathExtension.lowercased()),
                   let values = try? url.resourceValues(forKeys: resourceKeys) else {
                 return false
             }
