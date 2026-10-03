@@ -84,3 +84,39 @@ tests and exposed the nested activation defect. That score is **provisional and
 not release evidence**. It must not be substituted for a run using the corrected
 activation fixture and patch. Both the failed qualification evidence and the
 corrected result are retained separately; no test or threshold is weakened.
+
+
+### Local qualification, 3 October 2026
+
+| Scope | Assertion kills | Survivors | Timeouts | Score |
+| --- | ---: | ---: | ---: | ---: |
+| HealthDataImporterEngine.swift | 2 | 1 | 0 | 66.67% |
+| DocumentTokenizer.swift | 26 | 18 | 0 | 59.09% |
+| HealthKitValidation.swift | 1 | 0 | 0 | 100.00% |
+| PromptInjectionValidator.swift | 23 | 1 | 0 | 95.83% |
+| ImportedFileStore.swift | 17 | 6 | 1 | 70.83% |
+
+All five meet the unchanged 40% floor; none reports a crash or compile-error
+outcome. The storage timeout remains in the denominator and is not a kill.
+The engine and validation-entry-point denominators are small; these are scoped
+results, not whole-platform or whole-application qualification.
+
+The prompt-validator run used the checked-in wrapper end to end. The remaining
+runs reused the locally built, checksum-recorded tool in independent temporary
+copies, with the same cleared environment, all offline package tests and report
+adapter. This was a sequential local qualification, not a single remote workflow
+run. Engine/tokenizer/validation used source commit `0bc2d67`; storage used that
+same application/test source plus the recorded ternary-tool patch. The prompt
+run records its earlier base and working-tree diff separately. Rebase onto
+`cef727f` changes only the already-merged UI regression and README, not package
+application/test source. Exact commit, patch/diff/binary hashes where applicable,
+raw results, generated reports and logs are retained with each local run.
+
+The initial storage attempt failed baseline compilation due to the partial
+ternary swap; it has no score. The corrected run is separate evidence, with a
+synthetic regression that fails before the patch and passes afterward. The
+26 surviving mutants remain follow-up work: engine partial-input acceptance,
+tokenizer boundaries/side effects, prompt finding aggregation, and storage
+listing/order/cleanup behavior. A survivor must be assessed for observable
+behavior and an appropriate regression; equivalent mutations must be justified,
+not silently deleted or excluded.
