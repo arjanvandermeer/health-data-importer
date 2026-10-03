@@ -20,27 +20,88 @@ import Testing
     #expect(ImportedDocumentsSortOrder.oldestFirst.label == "Oldest first")
 }
 
-@Test func importedDateOmitsTimeButPreservesLocalDayAndTimestampSorting() {
+@Test func importedDateIncludesNativeTimeAndPreservesLocalDayAndTimestampSorting() {
     let timestamp = Date(timeIntervalSince1970: 1_704_069_000) // 1 Jan 2024, 00:30 UTC.
     let first = makeStoredFile(id: UUID(), uploadedAt: timestamp)
     let later = makeStoredFile(id: UUID(), uploadedAt: timestamp.addingTimeInterval(60))
     let utc = TimeZone(secondsFromGMT: 0)!
-    for (locale, zone, expected) in [
-        ("en_GB", utc, "1 Jan 2024"),
-        ("en_US", utc, "Jan 1, 2024"),
-        ("en_GB", TimeZone(secondsFromGMT: -3_600)!, "31 Dec 2023")
+    for (locale, zone) in [
+        ("en_GB", utc),
+        ("en_US", utc),
+        ("en_GB", TimeZone(secondsFromGMT: -3_600)!)
     ] {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: locale)
+        formatter.timeZone = zone
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
         #expect(ImportedDocumentsPresentation.displayImportedDate(
             for: first, locale: Locale(identifier: locale), timeZone: zone
-        ) == expected)
+        ) == formatter.string(from: timestamp))
         #expect(ImportedDocumentsPresentation.displayImportedDate(
             for: later, locale: Locale(identifier: locale), timeZone: zone
-        ) == expected)
+        ) == formatter.string(from: later.uploadedAt))
+        #expect(ImportedDocumentsPresentation.displayImportedDate(
+            for: first, locale: Locale(identifier: locale), timeZone: zone
+        ) != ImportedDocumentsPresentation.displayImportedDate(
+            for: later, locale: Locale(identifier: locale), timeZone: zone
+        ))
     }
     #expect(first.uploadedAt == timestamp)
     #expect(later.uploadedAt.timeIntervalSince(first.uploadedAt) == 60)
     #expect(ImportedDocumentsPresentation.sorted([first, later], by: .newestFirst).map(\.id) == [later.id, first.id])
     #expect(ImportedDocumentsPresentation.sorted([later, first], by: .oldestFirst).map(\.id) == [first.id, later.id])
+}
+
+@Test func importProvenancePersistsSelectedConfigurationWithoutCredentials() throws {
+    for provider in [LLMProvider.openRouter, .appleFoundation] {
+        for tokenized in [true, false] {
+            let configuration = LLMConfiguration(provider: provider, apiKey: "secret-key",
+                proxyAuthToken: "secret-proxy", model: "vendor/model-version", apiKeySource: "private-path",
+                tokenizeModelData: tokenized)
+            let provenance = ImportProvenance(configuration: configuration)
+            let encoded = try JSONEncoder().encode(provenance)
+            let object = try JSONSerialization.jsonObject(with: encoded)
+            let output = try JSONSerialization.data(withJSONObject: ["importProvenance": object])
+            let file = StoredImportedFile(id: UUID(), fileName: "report.pdf", documentDate: nil,
+                uploadedAt: Date(), storedFileName: "stored", processedOutput: String(decoding: output, as: UTF8.self))
+            let roundTrip = try JSONDecoder().decode(StoredImportedFile.self, from: JSONEncoder().encode(file))
+            #expect(roundTrip.importProvenance == provenance)
+            #expect(ImportedDocumentsPresentation.importModel(for: roundTrip) ==
+                (provider == .appleFoundation ? "Apple Foundation Models" : "vendor/model-version"))
+            #expect(ImportedDocumentsPresentation.importProcessing(for: roundTrip) ==
+                "\(provider == .appleFoundation ? "On-device" : "Hosted") · \(tokenized ? "Tokenized" : "Not tokenized")")
+            let serialized = String(decoding: output, as: UTF8.self)
+            for secret in ["secret-key", "secret-proxy", "private-path", "endpoint"] {
+                #expect(!serialized.contains(secret))
+            }
+        }
+    }
+}
+
+@Test func legacyAndUnknownImportProvenanceNeverGuessesFromCurrentSettings() {
+    for output in [nil, "{}", "invalid", "{\"importProvenance\":null}",
+        "{\"importProvenance\":{\"version\":2,\"provider\":\"openrouter\",\"model\":\"future\",\"onDevice\":false,\"tokenized\":true}}"] as [String?] {
+        let file = StoredImportedFile(id: UUID(), fileName: "report.pdf", documentDate: nil,
+            uploadedAt: Date(), storedFileName: "stored", processedOutput: output)
+        #expect(file.importProvenance == nil)
+        #expect(ImportedDocumentsPresentation.importModel(for: file) == "Analysis details not recorded")
+        #expect(ImportedDocumentsPresentation.importProcessing(for: file) == nil)
+    }
+}
+
+@Test func measurementDisplayHonorsNativeCalendarWithoutChangingSourceDay() {
+    let locale = Locale(identifier: "th_TH@calendar=buddhist")
+    let zone = TimeZone(secondsFromGMT: 0)!
+    let formatter = DateFormatter()
+    formatter.locale = locale
+    formatter.timeZone = zone
+    formatter.dateStyle = .medium
+    formatter.timeStyle = .none
+    let date = Date(timeIntervalSince1970: 1_704_067_200)
+    #expect(MeasurementDatePresentation.description(for: "2024-01-01", locale: locale,
+        timeZone: TimeZone(secondsFromGMT: -43_200)!) == formatter.string(from: date))
+    #expect(MeasurementDatePresentation.description(for: "2024-01-01", locale: locale).contains("2567"))
 }
 
 @Test func importedDocumentPresentationLabelsLocaleDatesAndMissingValues() {

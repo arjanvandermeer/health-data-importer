@@ -57,7 +57,25 @@ public enum ImportedDocumentsPresentation {
         locale: Locale = .current,
         timeZone: TimeZone = .current
     ) -> String {
-        displayDate(file.uploadedAt, locale: locale, timeZone: timeZone)
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: file.uploadedAt)
+    }
+
+    public static func importModel(for file: StoredImportedFile) -> String {
+        guard let provenance = file.importProvenance else { return "Analysis details not recorded" }
+        if provenance.onDevice { return "Apple Foundation Models" }
+        return provenance.model ?? "Hosted model"
+    }
+
+    public static func importProcessing(for file: StoredImportedFile) -> String? {
+        guard let provenance = file.importProvenance else { return nil }
+        let location = provenance.onDevice ? "On-device" : "Hosted"
+        let privacy = provenance.tokenized ? "Tokenized" : "Not tokenized"
+        return "\(location) · \(privacy)"
     }
 
     private static func parseDocumentDate(_ value: String, timeZone: TimeZone) -> Date? {

@@ -37,6 +37,8 @@ enum ImportUITestScenario: String {
     case startupStorageFailure
     case workbookPicker
     case summary
+    case summaryPartial
+    case summaryWithoutOriginal
     case reanalysisReview
 
     static var current: Self? {
@@ -315,8 +317,8 @@ struct ImportUITestScenarioView: View {
                     failureMessage: nil,
                     unlock: {}
                 )
-            case .summary:
-                SummaryScreen(file: Self.sampleFile, recordChanged: {}, recordDeleted: {}, reanalyse: { _ in partialAction = "Re-analysis requested" })
+            case .summary, .summaryPartial, .summaryWithoutOriginal:
+                SummaryScreen(file: summaryFile, recordChanged: {}, recordDeleted: {}, reanalyse: { _ in partialAction = "Re-analysis requested" })
                     .alert(partialAction ?? "", isPresented: Binding(get: { partialAction != nil }, set: { if !$0 { partialAction = nil } })) {
                         Button("OK") { partialAction = nil }
                     }
@@ -425,6 +427,14 @@ struct ImportUITestScenarioView: View {
         modelInput: "Weight TOKEN_AAAA TOKEN_AAAB"
     )
 
+    private var summaryFile: StoredImportedFile {
+        switch scenario {
+        case .summaryPartial: Self.partialDatedFile
+        case .summaryWithoutOriginal: Self.sampleFileWithoutOriginal
+        default: Self.sampleFile
+        }
+    }
+
     private static let sampleFile = StoredImportedFile(
         id: UUID(uuidString: "8F7367B4-8B8F-4C2C-A2D3-1CC0B71A3210")!,
         fileName: "Health Check - June 2025.pdf",
@@ -445,6 +455,7 @@ struct ImportUITestScenarioView: View {
         }
         validation["observations"] = observations
         root["validation"] = validation
+        root["importProvenance"] = ["version": 1, "provider": "openrouter", "model": "vendor/test-model-v1", "onDevice": false, "tokenized": true]
         return StoredImportedFile(
             id: UUID(), fileName: "Multi-date report.pdf", documentDate: nil,
             uploadedAt: sampleFile.uploadedAt, storedFileName: "fixture",
