@@ -745,6 +745,9 @@ prepared analysis if its configuration becomes unavailable. Applying a resolved
 configuration restores selection. Import entry points resolve the selection
 before file access and analysis. Retries preserve the failed model/input choices,
 but refresh matching credentials and honor revoked/unavailable keys.
+The home upload action remains label-only even for an invalid saved selection.
+Tapping it shows the model-unavailable setup guidance instead of opening the
+document picker; the missing home subtitle is not a fallback to another model.
 
 `OwnModelSelectionStore` provides persistence/resolution for that integration.
 Saving requires the setup controller's verified draft; only endpoint,
