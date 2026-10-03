@@ -155,8 +155,9 @@ backend check does not replace verifying the new TestFlight app build.
 The import flow is Upload, optional Before Analysis, Processing, optional Import
 Review, Documents, and Summary.
 Upload shows one of seven approved doctor portraits for the current app session.
-The Upload Health Document button includes the selected model and on-device or
-remote processing description beneath its title, also available to VoiceOver.
+The Upload Health Document button shows only its action label, including for
+VoiceOver, and remains larger than View Uploaded Documents. Model and processing
+details belong in Settings and the before-analysis/import-detail screens.
 View Uploaded Documents opens the archive. The picker offers PDF, HTML and XLSX,
 which can be extracted locally on iOS. OCR and prompt-injection
 validation happen locally first. When **Before analysis** is on under Settings >
