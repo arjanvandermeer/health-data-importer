@@ -35,7 +35,7 @@ public struct AnalysisFailureDescription: Hashable, Sendable {
         case LLMClientError.outputTruncated, LLMClientError.outputIncomplete:
             message = "The model couldn’t finish reading this document. Try again with a smaller document."
             technicalDetails = "Model output incomplete."
-        case LLMClientError.emptyCompletion, LLMClientError.invalidResponse:
+        case LLMClientError.unusableCompletion, LLMClientError.invalidResponse:
             message = "The model returned an unusable response. Try again."
             technicalDetails = "Invalid model response."
         case is URLError:

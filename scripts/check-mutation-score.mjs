@@ -3,16 +3,24 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export function evaluateMutations(report, minimum = 40) {
-  const mutants = Object.entries(report.files ?? {}).flatMap(([file, value]) =>
-    (value.mutants ?? []).map(mutant => ({ file, ...mutant })),
-  );
+  if (!Number.isFinite(minimum) || minimum < 40 || minimum > 100) {
+    throw new Error("Mutation minimum must be a number from 40 to 100.");
+  }
+  if (!report?.files || Array.isArray(report.files) || typeof report.files !== "object") {
+    throw new Error("Mutation report must contain a files object.");
+  }
+  const mutants = Object.entries(report.files).flatMap(([file, value]) => {
+    if (!Array.isArray(value?.mutants)) throw new Error("Mutation report must contain mutants arrays.");
+    return value.mutants.map(mutant => ({ ...mutant, file }));
+  });
   const counts = { Killed: 0, Survived: 0, Timeout: 0, NoCoverage: 0, CompileError: 0, InfrastructureCrash: 0 };
   const survivors = [];
   for (const mutant of mutants) {
     const status = ["Killed", "TestFailure", "AssertionFailure"].includes(mutant.status)
       ? "Killed"
       : mutant.status === "Crash" ? "InfrastructureCrash" : mutant.status;
-    counts[status] = (counts[status] ?? 0) + 1;
+    if (!Object.hasOwn(counts, status)) throw new Error("Mutation report contains an unknown status.");
+    counts[status] += 1;
     if (status === "Survived") survivors.push(mutant);
   }
   const denominator = counts.Killed + counts.Survived + counts.Timeout + counts.NoCoverage;
@@ -30,7 +38,7 @@ export function survivorMarkdown(result) {
     const mutation = mutant.mutatorName ?? mutant.mutator ?? mutant.replacement ?? "unknown mutation";
     return `| \`${mutant.file}\` | ${location} | ${String(mutation).replaceAll("|", "\\|")} |`;
   });
-  return ["# Surviving mutants", "", "Each row is an actionable missing assertion or coverage gap.", "",
+  return ["# Surviving mutants", "", "Review each survivor for a missing assertion, uncovered behavior, or an equivalent mutation.", "",
     "| File | Line | Mutation |", "| --- | ---: | --- |", ...(rows.length ? rows : ["| — | — | None |"]), ""].join("\n");
 }
 

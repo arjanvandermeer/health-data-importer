@@ -100,20 +100,60 @@ leaving ten minutes within the job limit to upload partial evidence on timeout.
 A timeout remains a failed, incomplete matrix. This does not run Apple Foundation or change
 the scheduled canary's scope.
 
+## Safe hosted failure diagnostics
+
+Unusable chat completions fail before extraction. Offline transport regressions
+cover absent choices/messages/content, empty or whitespace-only content, and
+`finish_reason=error` even when partial content exists. Live failure reports
+contain only allowlisted reason and finish categories; unknown provider strings
+become `other`. Provider text, document content, URLs and credentials are not
+included. Successful output is preserved verbatim and token-limit handling is
+unchanged. There is no automatic retry or model fallback.
+
+This improves evidence for future failures; it does not identify or erase the
+Gemini 3.8 Flash workbook failure recorded in run `37128569001` (39/40 passed).
+That run did not retain the new metadata and must not be described as fully passing.
+
 ## Mutation testing
 
-Mutation execution is currently unavailable. The former workflow installed and
-trusted a moving third-party Homebrew tap, so installation and the schedule are
-disabled until an exact reviewed artifact and digest are pinned and the runner
-is isolated. Dispatching `.github/workflows/mutation.yml` deliberately fails
-with this reason instead of producing a false green check.
+The manual `Mutation testing` workflow builds a reviewed source archive with
+SHA-256 verification, an independently checked dependency lockfile, and
+`--force-resolved-versions`. It runs on disposable GitHub-hosted macOS runners,
+without repository write permission, persisted checkout credentials or model
+secrets. The tool receives a cleared environment and a separate copy of tracked
+project files. Local execution uses the same disposable copy and cleared environment.
 
-`scripts/check-mutation-score.mjs` remains the report contract for a future
-pinned runner. It keeps assertion/test failures separate from infrastructure
-crashes and timeouts, fails on infrastructure crashes, enforces the 40% score,
-and writes `mutation-survivors.md` with actionable file/line entries. When a
-pinned runner is restored, JSON, HTML, and survivor Markdown must be uploaded by
-an action pinned to a full commit SHA.
+The initial scope is the five existing critical coverage files, with Muter's four
+operators (relational replacement, side-effect removal, logical connector change
+and ternary swap). Each file must independently reach **40%**. All offline package
+tests run; uncovered mutation points are included rather than filtered out.
+This scoped result is not a whole-application mutation score. The older inactive
+`.swift-mutation-testing.yml` belongs to the previous installer and is not read
+by this runner; broader operator/platform coverage remains follow-up work.
+
+Before project execution, an activation fixture must produce three assertion kills
+(including nested blocks) and one survivor. This catches a verified upstream defect that discovered
+mutations without inserting them. The selected revision and the small
+Swift Testing diagnostic and nested-activation compatibility patch are documented in
+[`Docs/MUTATION_RUNNER_REVIEW.md`](Docs/MUTATION_RUNNER_REVIEW.md).
+
+`scripts/adapt-muter-report.mjs` recalculates the score from individual outcomes,
+ignoring Muter's crash-inclusive aggregate. `scripts/check-mutation-score.mjs`
+keeps assertion/test failures separate from infrastructure crashes and timeouts;
+crashes fail the run, while timeouts and uncovered mutations lower the score.
+Unknown outcomes, malformed/incomplete/duplicate/out-of-scope reports and
+non-finite/below-floor thresholds fail. JSON, escaped HTML, survivor Markdown,
+tool provenance and logs are retained for 14 days even when the workflow fails.
+Reports are retained when produced; setup failures retain logs without inventing
+a score. Survivors require review because equivalent mutations can also survive.
+A timed-out or failed runner never becomes a passing score. The job reserves
+15 minutes after the mutation step deadline for artifact upload.
+
+Local example (choose a fresh artifact directory):
+
+```sh
+python3 scripts/run-mutation-tests.py --file PromptInjectionValidator.swift --artifacts /tmp/hdi-mutation-prompt
+```
 
 ## Skipped and unavailable checks
 
@@ -121,7 +161,9 @@ an action pinned to a full commit SHA.
   runs. They are non-deterministic and only execute when
   `LIVE_MODEL_REGRESSION_TESTS=1`. Select providers with
   `LIVE_MODEL_PROVIDERS=openrouter,apple-foundation`.
-- Mutation execution is unavailable for the security reason above.
+- Mutation execution is manual, uses the explicit five-file/four-operator scope above,
+  and is not part of the ordinary offline gate. A passing parser or activation
+  self-test is not application mutation evidence.
 - `QUALITY_SKIP_IOS=1` prints an explicit skip and is allowed only when Xcode is
   unavailable; handoffs must repeat that skip.
 - Signed-device iCloud validation remains a manual release check because the

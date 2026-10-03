@@ -400,6 +400,45 @@ private actor CapturingPreparedTransport: OpenRouterTransport {
     }
 }
 
+@Test func hostedResponseFailuresRetainOnlyAllowlistedDiagnostics() async throws {
+    let cases: [(String, String)] = [
+        (#"{"choices":[]}"#, "unusable_completion reason=missing_choice finish=missing"),
+        (#"{"choices":[{"finish_reason":"stop"}]}"#, "unusable_completion reason=missing_message finish=stop"),
+        (#"{"choices":[{"message":{},"finish_reason":"stop"}]}"#, "unusable_completion reason=missing_content finish=stop"),
+        (#"{"choices":[{"message":{"content":null},"finish_reason":"error"}]}"#, "unusable_completion reason=provider_error finish=error"),
+        (#"{"choices":[{"message":{"content":"private response"},"finish_reason":"error"}]}"#, "unusable_completion reason=provider_error finish=error"),
+        (#"{"choices":[{"message":{"content":""},"finish_reason":"stop"}]}"#, "unusable_completion reason=empty_content finish=stop"),
+        (#"{"choices":[{"message":{"content":" \n\t"}}]}"#, "unusable_completion reason=empty_content finish=missing"),
+        (#"{"choices":[{"message":{"content":null},"finish_reason":"content_filter"}]}"#, "unusable_completion reason=missing_content finish=content_filter"),
+        (#"{"choices":[{"message":{"content":null},"finish_reason":"tool_calls"}]}"#, "unusable_completion reason=missing_content finish=tool_calls"),
+        (#"{"choices":[{"message":{"content":null},"finish_reason":"private response https://secret.invalid?key=private"}]}"#, "unusable_completion reason=missing_content finish=other"),
+        (#"{"choices":[{"message":{"content":"{}"},"finish_reason":"length"}]}"#, "output_token_limit")
+    ]
+    for (body, expected) in cases {
+        let provider = OpenRouterModelProvider(transport: StubOpenRouterTransport(
+            data: Data(body.utf8), response: testHTTPResponse(statusCode: 200)
+        ))
+        do {
+            _ = try await provider.extractAppleHealthData(
+                from: testModelDocument(text: "private document"),
+                configuration: testOpenRouterConfiguration(),
+                prompt: ResolvedPrompt(content: "private instructions", source: .builtInDefault)
+            )
+            Issue.record("An unusable completion must fail, never return partial output.")
+        } catch {
+            #expect(LiveModelFailureDiagnostic(error).message == expected)
+            let presentation = AnalysisFailureDescription(error: error)
+            for text in [error.localizedDescription, presentation.message, presentation.technicalDetails] {
+                #expect(!text.contains("private"))
+                #expect(!text.contains("secret"))
+            }
+            if expected != "output_token_limit" {
+                #expect(presentation.message == "The model returned an unusable response. Try again.")
+            }
+        }
+    }
+}
+
 @Test func responseNormalizerRejectsValuelessObservations() throws {
     let document = testModelDocument(text: "Activity note")
     let normalized = try ModelResponseNormalizer().normalize(
@@ -442,7 +481,7 @@ private actor CapturingPreparedTransport: OpenRouterTransport {
     let errors: [LLMClientError] = [
         .appleFoundationGenerationFailed("generation detail"),
         .appleFoundationModelsUnavailable("availability detail"),
-        .emptyCompletion,
+        .unusableCompletion(.init(reason: .emptyContent, finish: .stop)),
         .invalidResponse,
         .outputIncomplete("preview"),
         .outputTruncated,

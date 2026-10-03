@@ -11,7 +11,7 @@ import Testing
         LLMClientError.appleFoundationGenerationFailed(sensitive),
         LLMClientError.appleFoundationModelsUnavailable(sensitive),
         LLMClientError.outputIncomplete(sensitive), LLMClientError.outputTruncated,
-        LLMClientError.emptyCompletion, LLMClientError.invalidResponse,
+        LLMClientError.unusableCompletion(.init(reason: .emptyContent, finish: .stop)), LLMClientError.invalidResponse,
         URLError(.notConnectedToInternet, userInfo: [NSLocalizedDescriptionKey: sensitive]),
         URLError(.userAuthenticationRequired, userInfo: [NSLocalizedDescriptionKey: sensitive]),
         NSError(domain: sensitive, code: 1, userInfo: [NSLocalizedDescriptionKey: sensitive])

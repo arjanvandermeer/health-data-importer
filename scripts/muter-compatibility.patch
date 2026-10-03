@@ -1,0 +1,21 @@
+--- a/Sources/muterCore/TestReporting/TestSuiteOutcome.swift
++++ b/Sources/muterCore/TestReporting/TestSuiteOutcome.swift
+@@ -69 +69 @@
+-        NSRegularExpression.regexWithPattern(#"test\(s\)? failed|with ([1-9][0-9]*) failure|with ([1-9][0-9]*) tests? failed"#)
++        NSRegularExpression.regexWithPattern(#"test\(s\)? failed|with ([1-9][0-9]*) (failure|issue)|with ([1-9][0-9]*) tests? failed"#)
+--- a/Sources/muterCore/Rewriters/MuterRewriter.swift
++++ b/Sources/muterCore/Rewriters/MuterRewriter.swift
+@@ -10,0 +11 @@
++        let rewrittenChildren = super.visit(node)
+@@ -12 +13 @@
+-            return super.visit(node)
++            return rewrittenChildren
+@@ -15 +16 @@
+-        let newNode = MutationSwitch.apply(
++        return MutationSwitch.apply(
+@@ -17 +18 @@
+-            with: node
++            with: rewrittenChildren
+@@ -19,2 +19,0 @@
+-
+-        return super.visit(newNode)
