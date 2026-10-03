@@ -142,7 +142,7 @@ public actor CloudKitImportedDocumentStore {
     }
 
     private let database: any CloudKitDocumentDatabase
-    private let stagingRootURL: URL
+    private let staging: ProtectedDocumentStaging
     private let fileManager: FileManager
     private let startSecurityScopedAccess: @Sendable (URL) -> Bool
     private let stopSecurityScopedAccess: @Sendable (URL) -> Void
@@ -157,7 +157,9 @@ public actor CloudKitImportedDocumentStore {
     ) {
         self.database = CloudKitPrivateDatabaseClient(containerIdentifier: containerIdentifier)
         self.fileManager = fileManager
-        self.stagingRootURL = Self.defaultStagingRoot(fileManager: fileManager)
+        self.staging = ProtectedDocumentStaging(root: Self.defaultStagingRoot(fileManager: fileManager), fileManager: fileManager) {
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: $0.path)
+        }
         self.startSecurityScopedAccess = { $0.startAccessingSecurityScopedResource() }
         self.stopSecurityScopedAccess = { $0.stopAccessingSecurityScopedResource() }
         self.fileCopier = { source, destination in
@@ -181,7 +183,7 @@ public actor CloudKitImportedDocumentStore {
         applyCompleteFileProtection: @escaping @Sendable (URL) throws -> Void
     ) {
         self.database = database
-        self.stagingRootURL = stagingRootURL
+        self.staging = ProtectedDocumentStaging(root: stagingRootURL, fileManager: fileManager, protect: applyCompleteFileProtection)
         self.fileManager = fileManager
         self.startSecurityScopedAccess = startSecurityScopedAccess
         self.stopSecurityScopedAccess = stopSecurityScopedAccess
@@ -198,7 +200,7 @@ public actor CloudKitImportedDocumentStore {
         try Task.checkCancellation()
         let id = UUID()
         let stagedURL = try makeProtectedStagingCopy(of: sourceURL, id: id)
-        defer { try? fileManager.removeItem(at: stagedURL) }
+        defer { staging.release(stagedURL) }
 
         let fingerprint = try DocumentFingerprint.read(from: stagedURL)
         guard fingerprintsBeingStored.insert(fingerprint).inserted else {
@@ -260,7 +262,7 @@ public actor CloudKitImportedDocumentStore {
     public func assertNotDuplicate(fileAt sourceURL: URL) async throws {
         try Task.checkCancellation()
         let stagedURL = try makeProtectedStagingCopy(of: sourceURL, id: UUID())
-        defer { try? fileManager.removeItem(at: stagedURL) }
+        defer { staging.release(stagedURL) }
         let fingerprint = try DocumentFingerprint.read(from: stagedURL)
         try Task.checkCancellation()
         if let duplicate = try await existingDocument(matching: fingerprint) {
@@ -466,21 +468,13 @@ public actor CloudKitImportedDocumentStore {
     }
 
     private func makeProtectedStagingCopy(of sourceURL: URL, id: UUID) throws -> URL {
-        try fileManager.createDirectory(at: stagingRootURL, withIntermediateDirectories: true)
-        try applyCompleteFileProtection(stagingRootURL)
-        let fileExtension = sourceURL.pathExtension.lowercased()
-        let stagedFileName = fileExtension.isEmpty ? id.uuidString : "\(id.uuidString).\(fileExtension)"
-        let destination = stagingRootURL.appendingPathComponent(stagedFileName, isDirectory: false)
-
         let accessGranted = startSecurityScopedAccess(sourceURL)
         defer {
             if accessGranted {
                 stopSecurityScopedAccess(sourceURL)
             }
         }
-        try fileCopier(sourceURL, destination)
-        try applyCompleteFileProtection(destination)
-        return destination
+        return try staging.prepare(source: sourceURL, id: id, copy: fileCopier)
     }
 
     private func existingDocument(matching fingerprint: DocumentFingerprint) async throws -> DuplicateDocumentMatch? {

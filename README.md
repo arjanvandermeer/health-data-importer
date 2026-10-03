@@ -429,6 +429,25 @@ database. Advanced Data Protection, when enabled by the user for their Apple
 Account, provides Apple's strongest iCloud protection; the app cannot enable
 that account setting itself.
 
+CloudKit upload staging is explicitly excluded from device backup before copying
+document bytes. Directory and file protection/exclusion failures stop the upload;
+partial copies are cleaned up without replacing the original error. Staging
+leases remain active through CloudKit completion, including duplicate checks,
+errors and cancellation. Store instances in the app share a synchronized lease
+registry so recovery cannot remove an active upload.
+
+On each new staging operation, cleanup retries up to 100 previously failed
+removals and examines at most 200 direct entries for abandoned UUID-named regular
+files older than 24 hours. Recent files, active leases, unrelated names, nested
+directories and symlink targets are not removed. This bounds recovery work after
+an interrupted process; additional passes may be needed for a large backlog.
+Cleanup failures emit only a fixed diagnostic, never filenames, document content
+or paths. Originals and cloud/HealthKit records are untouched. Ordinary file
+deletion is not a guarantee of secure erasure, and a failed deletion may retain
+protected temporary bytes until recovery succeeds. This registry covers the app
+process; a future extension sharing this staging directory would require a
+cross-process lease mechanism before adoption.
+
 Before extraction, the app computes the selected file's byte length and
 SHA-256 digest locally from a protected staging copy. It compares both values
 with encrypted metadata in the user's private CloudKit database and rejects an

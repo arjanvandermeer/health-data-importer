@@ -515,6 +515,8 @@ func archiveReacquiresSourceAccessAfterPreparationEnds(requireReview: Bool) asyn
     let snapshot = await database.snapshot()
     #expect(snapshot.savedRecordName != nil)
     #expect(snapshot.deletedRecordNames == [snapshot.savedRecordName].compactMap { $0 })
+    #expect(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("staging").path).isEmpty)
+    #expect(FileManager.default.fileExists(atPath: source.path))
 }
 
 @Test func cloudKitArchiveCoordinatorDoesNotStartStorageForAnAlreadyCancelledImport() async throws {
