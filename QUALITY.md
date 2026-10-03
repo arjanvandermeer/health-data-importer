@@ -95,7 +95,9 @@ predeclared count from 1 through 10, and applies that count to each suite. Use
 five repetitions for release evidence. A failed suite does not stop the other
 suites, failures are never retried or replaced, and the job fails if any suite
 fails or its log cannot be retained. Synthetic-only logs and a suite exit-status
-summary are retained for 14 days. This does not run Apple Foundation or change
+summary are retained for 14 days. The inference step has a 110-minute deadline,
+leaving ten minutes within the job limit to upload partial evidence on timeout.
+A timeout remains a failed, incomplete matrix. This does not run Apple Foundation or change
 the scheduled canary's scope.
 
 ## Mutation testing

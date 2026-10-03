@@ -75,6 +75,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run additional synthetic live suites
+        timeout-minutes: 110
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_GITHUBPR_APIKEY }}
           LIVE_MODEL_PROVIDERS: ${{ inputs.providers || 'openrouter' }}

@@ -87,3 +87,12 @@ test("failure to retain evidence fails the job even when all suites succeed", ()
   assert.equal(result.calls.length, 3);
   assert.match(result.stderr, /Failed to retain live evidence/);
 });
+
+test("matrix execution times out before the job so failed-run artifacts can still upload", () => {
+  const workflow = readFileSync(path.join(root, ".github/workflows/live-model-canary.yml"), "utf8");
+  const matrix = workflow.slice(workflow.indexOf("  full-matrix:"));
+  const jobMinutes = Number(matrix.match(/    timeout-minutes: (\d+)/)?.[1]);
+  const stepMinutes = Number(matrix.match(/name: Run additional synthetic live suites\n\s+timeout-minutes: (\d+)/)?.[1]);
+  assert.ok(Number.isFinite(stepMinutes) && stepMinutes > 0, "The inference step needs its own bounded deadline");
+  assert.ok(jobMinutes - stepMinutes >= 10, "Leave at least ten minutes to retain evidence after a timeout");
+});

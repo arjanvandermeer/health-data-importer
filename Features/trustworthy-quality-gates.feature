@@ -63,5 +63,6 @@ Feature: Trustworthy quality gates
     And failure in one suite does not prevent the other suites from executing
     And any suite failure or failure to retain its log fails the job
     And synthetic logs and suite exit statuses are retained for 14 days
+    And the inference deadline leaves time to retain partial evidence before the job deadline
     And invalid counts or missing credentials fail before any provider request
     And the scheduled canary scope is unchanged
