@@ -732,7 +732,11 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         let picker = app.buttons["hosted-model-picker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 3))
         picker.tap()
-        for name in ["Gemini 2.5 Flash-Lite", "Claude Sonnet 5", "GPT-5.4"] {
+        for name in [
+            "Gemini 2.5 Flash-Lite", "Gemini 3.8 Flash",
+            "Claude Sonnet 5", "Claude Sonnet 5.5",
+            "GPT-5.4", "GPT-6 Luna", "GPT-6.1 Sol", "o3 Mini"
+        ] {
             XCTAssertTrue(app.buttons[name].waitForExistence(timeout: 3), app.debugDescription)
         }
         let screenshot = XCTAttachment(screenshot: app.screenshot())

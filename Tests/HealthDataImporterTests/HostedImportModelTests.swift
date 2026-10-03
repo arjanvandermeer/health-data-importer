@@ -4,9 +4,16 @@ import Testing
 
 @Test func hostedCatalogHasExactVersionedIDs() {
     #expect(HostedImportModel.allCases.compactMap(\.modelID) == [
-        "google/gemini-2.5-flash-lite", "anthropic/claude-sonnet-5", "openai/gpt-5.4"
+        "google/gemini-2.5-flash-lite",
+        "google/gemini-3.8-flash",
+        "anthropic/claude-sonnet-5",
+        "anthropic/claude-sonnet-5.5",
+        "openai/gpt-5.4",
+        "openai/gpt-6-luna",
+        "openai/gpt-6.1-sol",
+        "openai/o3-mini"
     ])
-    #expect(HostedImportModel.allCases.compactMap(\.version) == ["2.5", "5", "5.4"])
+    #expect(HostedImportModel.allCases.compactMap(\.version) == ["2.5", "3.8", "5", "5.5", "5.4", "6", "6.1", "o3"])
     for model in HostedImportModel.allCases {
         #expect(model.stability == "versioned")
         #expect(!model.intendedUse.isEmpty)
@@ -35,9 +42,11 @@ func hostedRequestsUseSupportedParametersAndSameStrictSchema(_ model: HostedImpo
     let data = try #require(request.httpBody)
     let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     #expect(body["model"] as? String == model.modelID)
-    #expect((body["temperature"] != nil) == (model == .gemini))
-    #expect((body["top_p"] != nil) == (model == .gemini))
-    #expect((body["seed"] != nil) == (model != .claudeSonnet5))
+    let samples = model == .gemini || model == .gemini38Flash
+    let seeds = [HostedImportModel.gemini, .gemini38Flash, .gpt54, .gpt6Luna, .gpt61Sol]
+    #expect((body["temperature"] != nil) == samples)
+    #expect((body["top_p"] != nil) == samples)
+    #expect((body["seed"] != nil) == seeds.contains(model))
     #expect(body["models"] == nil)
     #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer proxy-token")
     let format = try #require(body["response_format"] as? [String: Any])
