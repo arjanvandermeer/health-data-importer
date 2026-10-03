@@ -13,7 +13,8 @@ the whole quality audit or establish a whole-application score.
 - `scripts/muter-compatibility.patch` backports the one-line assertion-log fix from
   [upstream `7f1f258`](https://github.com/muter-mutation-testing/muter/commit/7f1f2584e0a27fc05c952a5c8cdd52b10cc9513f).
   It also rewrites child blocks before wrapping their parent, preserving nested
-  mutation activation. Both changes have a failing-before/passing-after probe.
+  mutation activation. It also swaps the complete else-expression of an unresolved ternary, rather
+  than its first operand. Each change has a failing-before/passing-after probe.
   Applying them requires an exact patch with zero fuzz. The patch checksum is
   included in each run's provenance. Runtime crashes remain distinct.
 
@@ -32,9 +33,14 @@ was reported as surviving without being activated. The compatibility patch
 visits children first and uses that instrumented body as the unmutated branch.
 The mutated parent branch still contains its single requested mutation.
 
-Every run must execute the same three-function probe and produce exactly three
-assertion kills (including nested relation/side-effect mutations) and one
-survivor. A missing kill, crash, missing result or extra result prevents project
+A third probe reproduces invalid generated Swift for a ternary whose branches
+contain comparisons. The upstream swap moved only the first else operand,
+leaving its operator behind. The patch moves the entire else-expression and
+replaces its complete range with the original then-expression.
+
+Every run must execute the same four-function probe and produce exactly six
+assertion kills (including nested relation/side-effect mutations and the complete
+ternary branches) and one survivor. A missing kill, crash, missing result or extra result prevents project
 execution. Changing the pin requires rerunning
 this probe; a successful build or an upstream aggregate score is insufficient.
 

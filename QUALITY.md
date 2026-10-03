@@ -131,10 +131,10 @@ This scoped result is not a whole-application mutation score. The older inactive
 `.swift-mutation-testing.yml` belongs to the previous installer and is not read
 by this runner; broader operator/platform coverage remains follow-up work.
 
-Before project execution, an activation fixture must produce three assertion kills
-(including nested blocks) and one survivor. This catches a verified upstream defect that discovered
+Before project execution, an activation fixture must produce six assertion kills
+(including nested blocks and ternary comparisons) and one survivor. This catches a verified upstream defect that discovered
 mutations without inserting them. The selected revision and the small
-Swift Testing diagnostic and nested-activation compatibility patch are documented in
+Swift Testing diagnostic, nested-activation and ternary-branch compatibility patch are documented in
 [`Docs/MUTATION_RUNNER_REVIEW.md`](Docs/MUTATION_RUNNER_REVIEW.md).
 
 `scripts/adapt-muter-report.mjs` recalculates the score from individual outcomes,

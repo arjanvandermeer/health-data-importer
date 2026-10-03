@@ -14,15 +14,16 @@ def rejected(operation):
     raise AssertionError("Unsafe operation was accepted")
 def smoke(outcomes):
     return {"fileReports": [{"appliedOperators": [
-        {"mutationPoint": {"position": {"line": min(index+1, 3)},
-         "mutationOperatorId": "RemoveSideEffects" if index == 3 else "RelationalOperatorReplacement"},
+        {"mutationPoint": {"position": {"line": [1, 2, 3, 3, 4, 4, 4][index]},
+         "mutationOperatorId": "RemoveSideEffects" if index == 3 else "SwapTernary" if index == 6 else "RelationalOperatorReplacement"},
          "testSuiteOutcome": outcome}
         for index,outcome in enumerate(outcomes)]}]}
-runner.check_smoke_report(smoke(["failed", "passed", "failed", "failed"]))
+runner.check_smoke_report(smoke(["failed", "passed", "failed", "failed", "failed", "failed", "failed"]))
 rejected(lambda: runner.check_smoke_report(smoke(["failed", "passed", "failed", "passed"])))
 rejected(lambda: runner.check_smoke_report(smoke(["passed", "passed"])))
 rejected(lambda: runner.check_smoke_report(smoke(["runtimeError", "passed"])))
 rejected(lambda: runner.check_smoke_report(smoke([])))
+rejected(lambda: runner.check_smoke_report(smoke(["failed", "passed", "failed", "failed", "failed", "failed", "passed"])))
 runner.verify_digest(b"reviewed", hashlib.sha256(b"reviewed").hexdigest())
 rejected(lambda: runner.verify_digest(b"changed", hashlib.sha256(b"reviewed").hexdigest()))
 with tempfile.TemporaryDirectory() as directory:

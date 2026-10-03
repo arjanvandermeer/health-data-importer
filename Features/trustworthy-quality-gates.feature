@@ -25,7 +25,8 @@ Feature: Trustworthy quality gates
     Given an immutable reviewed source archive and dependency lockfile
     When mutation testing is dispatched
     Then both checksums are verified before building the tool
-    And a known assertion kill and survivor are required before testing the project
+    And known assertion kills and a survivor are required before testing the project
+    And nested mutations and complete ternary branches must activate correctly
     And the tool runs in a disposable copy without inherited credentials
     And missing, unknown or incomplete outcomes fail instead of producing a score
     And JSON, HTML, survivor Markdown and failure logs are retained

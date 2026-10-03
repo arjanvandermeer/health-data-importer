@@ -63,7 +63,10 @@ def check_smoke_report(report):
     expected = [(1, "RelationalOperatorReplacement", "failed"),
                 (2, "RelationalOperatorReplacement", "passed"),
                 (3, "RelationalOperatorReplacement", "failed"),
-                (3, "RemoveSideEffects", "failed")]
+                (3, "RemoveSideEffects", "failed"),
+                (4, "RelationalOperatorReplacement", "failed"),
+                (4, "RelationalOperatorReplacement", "failed"),
+                (4, "SwapTernary", "failed")]
     if sorted(outcomes) != expected:
         raise ValueError("Mutation tool activation self-test failed; no project score is trustworthy")
 
@@ -104,7 +107,7 @@ def main():
         source_directory.mkdir()
         source = unpack(archive, source_directory)
         verify_digest((source / "Package.resolved").read_bytes(), pin["resolvedSHA256"])
-        # Reviewed assertion-log and nested-activation fixes; no change to crash handling.
+        # Reviewed assertion-log, nested-activation and complete ternary-branch fixes; no change to crash handling.
         patch = ROOT / "scripts/muter-compatibility.patch"
         run(["/usr/bin/patch", "--fuzz=0", "--forward", "-p1", "-i", str(patch)],
             source, environment, output / "tool-patch.log", 30)

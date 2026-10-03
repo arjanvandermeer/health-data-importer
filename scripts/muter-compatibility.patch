@@ -19,3 +19,11 @@
 @@ -19,2 +19,0 @@
 -
 -        return super.visit(newNode)
+--- a/Sources/muterCore/MutationOperators/SwapTernaryOperator.swift
++++ b/Sources/muterCore/MutationOperators/SwapTernaryOperator.swift
+@@ -91 +91 @@
+-            let secondChoice = children[index + 1]
++            let secondChoice = ExprSyntax(SequenceExprSyntax(elements: ExprListSyntax(children[(index + 1)...])))
+@@ -103 +103 @@
+-            children[index + 1] = firstChoice
++            children.replaceSubrange((index + 1)..., with: [firstChoice])
