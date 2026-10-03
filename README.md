@@ -645,13 +645,23 @@ requests require HTTPS, refuse proxy-required configurations, and omit
 OpenRouter-specific routing preferences when targeting another server. The
 shared extraction schema, source validation and redirect protections remain in
 place. In iOS Settings, **Your Model > Configure Your Model** offers an OpenRouter
-preset or a custom OpenAI-compatible HTTPS chat-completions endpoint. Enter the
-model identifier manually and an API key, confirm the destination and billing,
+preset or a custom OpenAI-compatible HTTPS chat-completions endpoint. Enter an
+API key and a model identifier, confirm the destination and billing,
 and pass **Test Connection** before saving. Saving activates this selection;
 choosing Apple/managed hosting or disabling **Use Your Model** explicitly restores
 the existing choice. **Remove Configuration** removes its selected Keychain key.
-Arbitrary custom servers are not certified compatible; model discovery and
-physical-device acceptance remain outstanding in #178.
+For the OpenRouter preset, **Find Models** offers discovery after a separate
+confirmation to send the draft key to OpenRouter's `/api/v1/models/user` endpoint.
+This account-filtered catalog respects provider preferences/privacy/guardrails;
+the app lists only entries advertising text input/output and structured outputs.
+Names and exact model identifiers appear together. Discovery sends no documents,
+does not activate a model, and does not replace the fictional connection test.
+Responses are limited to 4 MiB/10,000 entries and a 30-second resource timeout,
+with redirects, cookies, cache and shared credentials disabled. Draft changes or
+dismissal invalidate pending results. Manual entry remains available for custom
+servers, empty catalogs and discovery failures. See the [OpenRouter catalog API](https://openrouter.ai/docs/api/api-reference/models/list-models-filtered-by-user-provider-preferences-privacy-settings-and-guardrails).
+Arbitrary custom servers are not certified compatible; physical-device and live
+user-owned acceptance remain outstanding in #178.
 
 The internal `OwnModelConnectionTester` tests a user-owned configuration against
 two fixed fictional measurements using shared tokenization, extraction, date

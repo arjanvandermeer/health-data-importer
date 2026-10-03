@@ -548,6 +548,9 @@ private struct OwnModelConfigurationScreen: View {
     @State private var provider: Provider
     @State private var consent: OwnModelSetupController.DestinationConsent?
     @State private var showsConsent = false
+    @State private var catalogConsent: OwnModelSetupController.CatalogConsent?
+    @State private var showsCatalogConsent = false
+    @State private var discoveryTask: Task<Void, Never>?
     @State private var showsRemoval = false
     @State private var failure: String?
     @State private var testTask: Task<Void, Never>?
@@ -592,6 +595,31 @@ private struct OwnModelConfigurationScreen: View {
                     .submitLabel(.done)
                     .onSubmit { focusedField = nil }
                     .accessibilityIdentifier("own-model-id")
+                if setup.supportsDiscovery {
+                    Button("Find Models", systemImage: "magnifyingglass") {
+                        focusedField = nil
+                        do {
+                            catalogConsent = try setup.catalogConsentRequest()
+                            failure = nil
+                            showsCatalogConsent = true
+                        } catch { failure = safeMessage(error) }
+                    }
+                    .disabled(setup.isDiscovering || setup.state == .testing)
+                    .accessibilityIdentifier("own-find-models")
+                }
+                if setup.isDiscovering {
+                    ProgressView("Loading models")
+                    Button("Cancel Discovery", role: .cancel) { discoveryTask?.cancel() }
+                }
+                if !setup.discoveredModels.isEmpty {
+                    Menu("Choose Model") {
+                        ForEach(setup.discoveredModels) { entry in
+                            Button("\(entry.name) (\(entry.id))") { setup.model = entry.id }
+                        }
+                    }
+                    .accessibilityIdentifier("own-discovered-models")
+                }
+                if let message = setup.discoveryFailure { Text(message).foregroundStyle(.secondary) }
             }
             Section {
                 Text(setup.disclosure).font(.footnote)
@@ -602,7 +630,7 @@ private struct OwnModelConfigurationScreen: View {
                         showsConsent = true
                     } catch { failure = safeMessage(error) }
                 }
-                .disabled(setup.state == .testing)
+                .disabled(setup.state == .testing || setup.isDiscovering)
                 .accessibilityIdentifier("own-test-connection")
                 if setup.state == .testing {
                     ProgressView("Testing connection")
@@ -647,13 +675,24 @@ private struct OwnModelConfigurationScreen: View {
             }
             Button("Cancel", role: .cancel) { consent = nil }
         } message: { Text(consent?.message ?? "") }
+        .alert("List your OpenRouter models?", isPresented: $showsCatalogConsent) {
+            Button("Find Models") {
+                guard let catalogConsent else { return }
+                discoveryTask = Task {
+                    do { try await setup.discoverModels(after: catalogConsent) }
+                    catch is CancellationError { }
+                    catch { failure = safeMessage(error) }
+                }
+            }
+            Button("Cancel", role: .cancel) { catalogConsent = nil }
+        } message: { Text(catalogConsent?.message ?? "") }
         .confirmationDialog("Remove your model and its saved API key?", isPresented: $showsRemoval, titleVisibility: .visible) {
             Button("Remove Configuration", role: .destructive) {
                 do { try selection.remove(); dismiss() }
                 catch { failure = safeMessage(error) }
             }
         }
-        .onDisappear { testTask?.cancel(); setup.cancel() }
+        .onDisappear { testTask?.cancel(); discoveryTask?.cancel(); setup.cancel() }
     }
 
     private func safeMessage(_ error: Error) -> String {

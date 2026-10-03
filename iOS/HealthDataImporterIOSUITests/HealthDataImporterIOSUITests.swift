@@ -5,6 +5,39 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testOwnModelDiscoveryRequiresSeparateConsentWithoutModelSelection() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        defer { app.terminate() }
+        let configure = app.buttons["configure-own-model"]
+        XCTAssertTrue(configure.waitForExistence(timeout: 10))
+        configure.tap()
+        let find = app.buttons["own-find-models"]
+        XCTAssertTrue(reveal(find, in: app))
+        find.tap()
+        XCTAssertFalse(app.alerts["List your OpenRouter models?"].exists)
+        let key = app.secureTextFields["own-api-key"]
+        XCTAssertTrue(reveal(key, in: app))
+        key.tap()
+        key.typeText("fictional-ui-key")
+        XCTAssertTrue(reveal(find, in: app))
+        find.tap()
+        let consent = app.alerts["List your OpenRouter models?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 3))
+        XCTAssertTrue(consent.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "/models/user")).firstMatch.exists)
+        XCTAssertTrue(consent.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "No documents")).firstMatch.exists)
+        consent.buttons["Cancel"].tap()
+        XCTAssertFalse(app.buttons["own-discovered-models"].exists)
+        let save = app.buttons["own-save-configuration"]
+        XCTAssertTrue(reveal(save, in: app))
+        XCTAssertFalse(save.isEnabled)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "own-model-discovery-consent-cancelled"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testOwnModelSetupRequiresConsentAndClearsDraftOnBack() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"

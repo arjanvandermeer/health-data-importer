@@ -17,6 +17,14 @@ public final class OwnModelSetupController {
     public var apiKey = "" { didSet { if apiKey != oldValue { invalidate() } } }
     public private(set) var hasDestinationAndBillingConsent = false
     public private(set) var state: State = .idle
+    public private(set) var discoveredModels: [OwnModelCatalog.Entry] = []
+    public private(set) var isDiscovering = false
+    public private(set) var discoveryFailure: String?
+
+    public struct CatalogConsent: Equatable, Sendable {
+        public let message: String
+        fileprivate let revision: UUID
+    }
 
     public enum State: Equatable {
         case idle, testing, verified
@@ -32,6 +40,8 @@ public final class OwnModelSetupController {
     @ObservationIgnored private let tester: @Sendable (LLMConfiguration) async throws -> Void
     @ObservationIgnored private var revision = UUID()
     @ObservationIgnored private var activeTest: Task<Void, Error>?
+    @ObservationIgnored private var activeDiscovery: Task<[OwnModelCatalog.Entry], Error>?
+    @ObservationIgnored private let fetchCatalog: @Sendable (String) async throws -> [OwnModelCatalog.Entry]
 
     public convenience init() {
         self.init(credentials: OwnModelCredentialStore()) {
@@ -41,15 +51,67 @@ public final class OwnModelSetupController {
 
     init(
         credentials: OwnModelCredentialStore,
+        fetchCatalog: @escaping @Sendable (String) async throws -> [OwnModelCatalog.Entry] = {
+            try await OwnModelCatalog().fetch(apiKey: $0)
+        },
         tester: @escaping @Sendable (LLMConfiguration) async throws -> Void
     ) {
         self.credentials = credentials
         self.tester = tester
+        self.fetchCatalog = fetchCatalog
         endpoint = "https://openrouter.ai/api/v1/chat/completions"
         model = ""
     }
 
     public var canSave: Bool { hasDestinationAndBillingConsent && state == .verified }
+
+    public var supportsDiscovery: Bool {
+        endpoint == "https://openrouter.ai/api/v1/chat/completions"
+    }
+
+    public func catalogConsentRequest() throws -> CatalogConsent {
+        guard supportsDiscovery else { throw OwnModelSetupError.discoveryUnsupported }
+        _ = try OwnModelCredentialStore.validatedAPIKey(apiKey)
+        return CatalogConsent(
+            message: "Send this API key directly to https://openrouter.ai/api/v1/models/user to list models allowed by your account. No documents or measurements are sent. Choosing a model still requires a separate connection test and billing confirmation.",
+            revision: revision
+        )
+    }
+
+    public func discoverModels(after consent: CatalogConsent) async throws {
+        guard consent.revision == revision else { throw OwnModelSetupError.consentRequired }
+        guard supportsDiscovery else { throw OwnModelSetupError.discoveryUnsupported }
+        guard activeDiscovery == nil, activeTest == nil else { throw OwnModelSetupError.testInProgress }
+        try Task.checkCancellation()
+        let key = try OwnModelCredentialStore.validatedAPIKey(apiKey)
+        let currentRevision = revision
+        let fetchCatalog = fetchCatalog
+        let task = Task { try await fetchCatalog(key) }
+        activeDiscovery = task
+        isDiscovering = true
+        discoveryFailure = nil
+        discoveredModels = []
+        do {
+            let models = try await withTaskCancellationHandler {
+                let models = try await task.value
+                try Task.checkCancellation()
+                return models
+            } onCancel: { task.cancel() }
+            guard revision == currentRevision else { throw CancellationError() }
+            activeDiscovery = nil
+            isDiscovering = false
+            discoveredModels = models
+            if models.isEmpty { discoveryFailure = "No compatible models were listed. Enter a model identifier manually." }
+        } catch {
+            guard revision == currentRevision else { throw CancellationError() }
+            activeDiscovery = nil
+            isDiscovering = false
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            discoveryFailure = (error as? OwnModelCatalogError)?.localizedDescription
+                ?? OwnModelCatalogError.unavailable.localizedDescription
+            throw OwnModelSetupError.discoveryFailed
+        }
+    }
 
     public var disclosure: String {
         "Requests go directly to \(endpoint) using your provider account and its billing. "
@@ -71,7 +133,7 @@ public final class OwnModelSetupController {
 
     public func testConnection() async throws {
         guard hasDestinationAndBillingConsent else { throw OwnModelSetupError.consentRequired }
-        guard activeTest == nil else { throw OwnModelSetupError.testInProgress }
+        guard activeTest == nil, activeDiscovery == nil else { throw OwnModelSetupError.testInProgress }
         try Task.checkCancellation()
         let configuration = try configuration()
         let key = try OwnModelCredentialStore.validatedAPIKey(apiKey)
@@ -128,6 +190,11 @@ public final class OwnModelSetupController {
 
     private func invalidate() {
         revision = UUID()
+        activeDiscovery?.cancel()
+        activeDiscovery = nil
+        isDiscovering = false
+        discoveredModels = []
+        discoveryFailure = nil
         activeTest?.cancel()
         activeTest = nil
         hasDestinationAndBillingConsent = false
@@ -136,7 +203,7 @@ public final class OwnModelSetupController {
 }
 
 public enum OwnModelSetupError: Error, LocalizedError {
-    case consentRequired, testInProgress, testRequired, testFailed
+    case consentRequired, testInProgress, testRequired, testFailed, discoveryUnsupported, discoveryFailed
 
     public var errorDescription: String? {
         switch self {
@@ -144,6 +211,8 @@ public enum OwnModelSetupError: Error, LocalizedError {
         case .testInProgress: "A connection test is already running."
         case .testRequired: "Test the current settings successfully before saving."
         case .testFailed: "The connection test did not pass."
+        case .discoveryUnsupported: "Model discovery is available for the OpenRouter preset. Enter a model identifier for this server."
+        case .discoveryFailed: "Model discovery did not complete. You can enter a model identifier manually."
         }
     }
 }
