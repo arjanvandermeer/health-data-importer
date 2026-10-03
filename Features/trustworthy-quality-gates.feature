@@ -55,3 +55,13 @@ Feature: Trustworthy quality gates
     And turning processing debug buttons off does not hide sample installation
     And turning Developer Tools off hides sample installation, feedback, export, and the debug toggle
     And re-enabling Developer Tools preserves the saved debug preference
+
+  Scenario: Additional hosted live validation preserves all outcomes
+    Given an explicitly requested full matrix with five repetitions and an OpenRouter credential
+    When multiple-date, hosted catalog, and workbook validation run
+    Then each suite receives the predeclared repetition count and executes once
+    And failure in one suite does not prevent the other suites from executing
+    And any suite failure or failure to retain its log fails the job
+    And synthetic logs and suite exit statuses are retained for 14 days
+    And invalid counts or missing credentials fail before any provider request
+    And the scheduled canary scope is unchanged

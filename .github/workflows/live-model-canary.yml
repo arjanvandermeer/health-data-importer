@@ -3,8 +3,15 @@ name: Live model canary
 on:
   workflow_dispatch:
     inputs:
+      suite:
+        description: Standard canary or the additional paid hosted matrix
+        type: choice
+        default: canary
+        options:
+          - canary
+          - full-matrix
       runs:
-        description: Number of repeated provider-parity extractions
+        description: Repetitions per case (1 through 10 for the full matrix)
         required: false
         default: "5"
       providers:
@@ -19,6 +26,7 @@ permissions:
 
 jobs:
   provider-parity:
+    if: inputs.suite != 'full-matrix'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -57,3 +65,27 @@ jobs:
           fi
           LIVE_MODEL_REGRESSION_TESTS=1 \
             swift test --filter liveModelProviderParityRegression
+
+  full-matrix:
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'full-matrix'
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run additional synthetic live suites
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_GITHUBPR_APIKEY }}
+          LIVE_MODEL_PROVIDERS: ${{ inputs.providers || 'openrouter' }}
+          LIVE_MODEL_RUNS: ${{ inputs.runs || '5' }}
+          LIVE_MATRIX_ARTIFACTS_DIR: ${{ runner.temp }}/live-matrix
+        run: bash scripts/run-live-validation-matrix.sh
+      - name: Retain live matrix evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: live-matrix-${{ github.sha }}
+          path: ${{ runner.temp }}/live-matrix
+          retention-days: 14
+          if-no-files-found: error

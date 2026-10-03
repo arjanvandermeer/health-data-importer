@@ -575,6 +575,16 @@ ignored `.env` (for example, its `Package.swift`); the test uses the existing
 environment loader without copying credentials. Authentication failures remain
 failures and must not be replaced with successful reruns in the same report.
 
+To run the remaining live release checks in GitHub Actions, dispatch **Live
+model canary** with `suite=full-matrix`, `providers=openrouter`, and `runs=5`.
+This opt-in mode uses the same repository credential as the standard canary.
+It runs the multiple-date regression five times, then 80 synthetic report trials
+(two documents × eight models × five repetitions) and 40 fictional workbook
+trials. Each suite runs once; a failed suite does not prevent the other suites
+from running, and any failure fails the job. Logs and exit statuses are retained
+as an artifact for 14 days, including failed runs. The scheduled canary remains
+unchanged. Apple Foundation requires a separate run on compatible hardware.
+
 For repeated reliability evaluation, set `LIVE_HOSTED_CATALOG_RUNS=3` before
 starting (default 1, strict range 1 through 10). The harness prints the complete
 model/document/trial plan before requests, executes every planned trial once,

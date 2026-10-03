@@ -88,6 +88,16 @@ workflow prints `RUNNING` or `SKIPPED` for each provider and fails when selected
 credentials or model availability are missing; missing configuration must never
 become a successful skip.
 
+The optional `suite=full-matrix` dispatch runs the additional multiple-date,
+all-hosted-model report, and 30-row workbook checks through
+`scripts/run-live-validation-matrix.sh`. It requires OpenRouter, validates a
+predeclared count from 1 through 10, and applies that count to each suite. Use
+five repetitions for release evidence. A failed suite does not stop the other
+suites, failures are never retried or replaced, and the job fails if any suite
+fails or its log cannot be retained. Synthetic-only logs and a suite exit-status
+summary are retained for 14 days. This does not run Apple Foundation or change
+the scheduled canary's scope.
+
 ## Mutation testing
 
 Mutation execution is currently unavailable. The former workflow installed and
