@@ -181,8 +181,10 @@ Turning **Before analysis** off starts model analysis immediately after local pr
 The same **Import Workflow** section contains **After analysis**, which controls
 review before writing extracted values to Apple Health. Disabling review retains
 the explicit automatic-import confirmation and warning. **Install Sample Files**
-and its success/error feedback appear only while **Show processing/debug buttons**
-is enabled. Removing the Settings storage reminder does not change automatic
+and its success/error feedback appear while **Enable developer tools** is on,
+independently of **Show processing/debug buttons**. Turning the master switch off
+hides sample installation, feedback, export and the debug toggle; it preserves
+the saved debug preference. Removing the Settings storage reminder does not change automatic
 original-document storage or temporary-data cleanup.
 
 For partially readable documents, Before Analysis prioritizes **Analyze Readable
@@ -623,8 +625,8 @@ All app paths prepare before execution. Complete documents pause only when Befor
 Sample PDF, HTML and XLSX inputs live in `Samples/`. The iOS target includes that directory as
 a folder resource rather than listing individual files. Add or remove a supported sample in
 `Samples/` and the next app build picks it up without a Swift or Xcode project
-edit. In the app, open **Home → Settings → Developer Options** and choose
-**Install Sample Files**. The app copies every bundled PDF, HTML (`.html`/`.htm`) and XLSX byte-for-byte to the
+edit. In the app, enable **Home → Settings → Developer Tools → Enable developer tools**,
+then choose **Install Sample Files**. The processing/debug toggle is independent. The app copies every bundled PDF, HTML (`.html`/`.htm`) and XLSX byte-for-byte to the
 on-device **Health Importer Samples** folder, replaces the folder safely when
 run again, applies complete file protection, and excludes the copies from
 backup. The folder is available in Files under **On My iPhone → Health Importer**.

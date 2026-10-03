@@ -47,3 +47,11 @@ Feature: Trustworthy quality gates
     And equivalent direct OpenRouter hosts and malformed URLs are rejected
     And embedded credentials, queries, and fragments are rejected
     And errors contain neither the supplied endpoint nor token
+
+  Scenario: Settings UI regressions reflect the current controls
+    Given Settings can scroll beyond the first screen
+    Then Face ID checks reveal the security section before asserting enabled and unavailable states
+    And Developer Tools controls sample installation and its feedback
+    And turning processing debug buttons off does not hide sample installation
+    And turning Developer Tools off hides sample installation, feedback, export, and the debug toggle
+    And re-enabling Developer Tools preserves the saved debug preference

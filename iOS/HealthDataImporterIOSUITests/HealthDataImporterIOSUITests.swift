@@ -798,6 +798,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     func testFaceIDSettingMatchesApprovedEnabledAndUnavailableStates() throws {
         try assertVisualState("settingsFaceIDEnabled", rootIdentifier: "settings-screen") { app in
             let toggle = app.switches["require-face-id"]
+            XCTAssertTrue(reveal(toggle, in: app))
             XCTAssertTrue(toggle.exists)
             XCTAssertEqual(toggle.value as? String, "1")
             XCTAssertTrue(
@@ -809,6 +810,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
         try assertVisualState("settingsFaceIDUnavailable", rootIdentifier: "settings-screen") { app in
             let toggle = app.switches["require-face-id"]
+            // A disabled switch is not a scroll target; reveal its explanatory footer.
+            XCTAssertTrue(reveal(app.staticTexts["face-id-availability"], in: app))
             XCTAssertTrue(toggle.exists)
             XCTAssertFalse(toggle.isEnabled)
             XCTAssertTrue(app.staticTexts["Face ID isn't available on this device."].exists)
@@ -1452,6 +1455,14 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["3 sample files installed on this device."].exists)
         tapSwitchControl(debug)
         XCTAssertTrue(waitForSwitch(debug, value: "0"))
+        // Diagnostic buttons do not own sample installation or its feedback.
+        XCTAssertTrue(install.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["sample-files-installed"].exists)
+        let developerTools = app.switches["enable-developer-tools"]
+        XCTAssertTrue(reveal(developerTools, in: app))
+        tapSwitchControl(developerTools)
+        XCTAssertTrue(waitForSwitch(developerTools, value: "0"))
+        XCTAssertFalse(debug.exists)
         XCTAssertFalse(install.exists)
         XCTAssertFalse(app.descendants(matching: .any)["sample-files-installed"].exists)
     }
@@ -1475,7 +1486,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Try again."].exists)
     }
 
-    func testSettingsGroupsWorkflowAndHidesSamplesWithoutDebug() throws {
+    func testSettingsGroupsWorkflowAndHidesSamplesWithoutDeveloperTools() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
         app.launch()
@@ -1496,7 +1507,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(reveal(debug, in: app))
         app.swipeUp()
         XCTAssertEqual(debug.value as? String, "0")
-        XCTAssertFalse(app.buttons["install-sample-files"].exists)
+        XCTAssertTrue(app.buttons["install-sample-files"].exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Originals are stored automatically")).firstMatch.exists)
         tapSwitchControl(debug)
         XCTAssertTrue(waitForSwitch(debug, value: "1"))
@@ -1507,7 +1518,19 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         add(debugScreenshot)
         tapSwitchControl(debug)
         XCTAssertTrue(waitForSwitch(debug, value: "0"))
+        XCTAssertTrue(app.buttons["install-sample-files"].exists)
+        let developerTools = app.switches["enable-developer-tools"]
+        XCTAssertTrue(reveal(developerTools, in: app))
+        tapSwitchControl(developerTools)
+        XCTAssertTrue(waitForSwitch(developerTools, value: "0"))
+        XCTAssertFalse(debug.exists)
         XCTAssertFalse(app.buttons["install-sample-files"].exists)
+        XCTAssertFalse(app.buttons["export-apple-health-data"].exists)
+        tapSwitchControl(developerTools)
+        XCTAssertTrue(waitForSwitch(developerTools, value: "1"))
+        XCTAssertTrue(reveal(debug, in: app))
+        XCTAssertEqual(debug.value as? String, "0")
+        XCTAssertTrue(reveal(app.buttons["install-sample-files"], in: app))
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
