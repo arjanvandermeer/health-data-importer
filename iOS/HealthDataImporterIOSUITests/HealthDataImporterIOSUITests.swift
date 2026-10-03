@@ -540,8 +540,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         )
     }
 
-    func testUploadButtonIncludesSelectedModelAndProcessingLocation() throws {
-        for (scenario, expected) in [
+    func testUploadButtonOmitsModelDetailsAndRemainsPrimaryAction() throws {
+        for (scenario, modelDetails) in [
             ("upload", "Apple Foundation Models · On-device extraction"),
             ("uploadHosted", "Gemini 2.5 Flash-Lite · Remote extraction through OpenRouter")
         ] {
@@ -552,12 +552,16 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             let upload = app.buttons["upload-health-document"]
             XCTAssertTrue(reveal(upload, in: app))
             XCTAssertEqual(upload.label, "Upload Health Document")
-            XCTAssertEqual(upload.value as? String, expected)
+            XCTAssertTrue((upload.value as? String ?? "").isEmpty)
+            XCTAssertFalse(app.staticTexts[modelDetails].exists)
             XCTAssertGreaterThanOrEqual(upload.frame.height, 66)
+            let documents = app.buttons["view-uploaded-documents"]
+            XCTAssertEqual(documents.label, "View Uploaded Documents")
+            XCTAssertGreaterThan(upload.frame.height, documents.frame.height)
             XCTAssertFalse(app.staticTexts["On-device extraction"].exists)
             XCTAssertFalse(app.staticTexts["Remote extraction through OpenRouter"].exists)
             let screenshot = XCTAttachment(screenshot: app.screenshot())
-            screenshot.name = "\(scenario)-model-in-upload-action"
+            screenshot.name = "\(scenario)-label-only-upload-action"
             screenshot.lifetime = .keepAlways
             add(screenshot)
             upload.tap()

@@ -457,19 +457,12 @@ struct UploadScreen: View {
                 }
 
                 Button(action: selectDocument) {
-                    VStack(spacing: 6) {
-                        Label("Upload Health Document", systemImage: "doc.badge.plus")
-                        Text(uploadModelDescription)
-                            .font(.caption)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 66)
+                    Label("Upload Health Document", systemImage: "doc.badge.plus")
+                        .frame(maxWidth: .infinity, minHeight: 66)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .accessibilityLabel("Upload Health Document")
-                .accessibilityValue(uploadModelDescription)
                 .accessibilityIdentifier("upload-health-document")
 
                 Button(action: viewDocuments) {
@@ -512,9 +505,6 @@ struct UploadScreen: View {
         }
     }
 
-    private var uploadModelDescription: String {
-        "\(providerCapability.modelName) · \(providerCapability.detail)"
-    }
 }
 
 struct BeforeAnalysisScreen: View {

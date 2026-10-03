@@ -148,6 +148,13 @@ import Testing
     for screen in ["UploadScreen", "BeforeAnalysisScreen", "ProcessingScreen", "ImportReviewScreen", "DocumentsScreen", "SummaryScreen"] {
         #expect(appSource.contains("struct \(screen)"))
     }
+    let uploadScreen = try #require(appSource.components(separatedBy: "struct UploadScreen").last?
+        .components(separatedBy: "struct BeforeAnalysisScreen").first)
+    #expect(!uploadScreen.contains("uploadModelDescription"))
+    #expect(!uploadScreen.contains(".accessibilityValue("))
+    #expect(uploadScreen.contains("minHeight: 66"))
+    #expect(uploadScreen.contains("minHeight: 44"))
+    #expect(uiTests.contains("testUploadButtonOmitsModelDetailsAndRemainsPrimaryAction"))
     #expect(appSource.contains("Upload Health Document"))
     #expect(appSource.contains("View Uploaded Documents"))
     #expect(appSource.contains("Analyzing health data"))
