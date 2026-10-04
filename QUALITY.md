@@ -82,6 +82,20 @@ The central extraction invariant is:
 
 ## Live-model canary
 
+For a bounded investigation of one workbook model, manually dispatch
+`suite=workbook-only`, `workbook_model=<exact app catalog model ID>`, and
+`runs=1` through `10`. This runs only the synthetic thirty-row workbook test
+for that model, retaining every outcome without retries or replacements.
+Unknown, empty, multiple, or whitespace-padded model IDs fail before inference.
+The default full matrix still evaluates every model and explicitly discards an
+inherited workbook filter. Scheduled canaries are unchanged.
+
+Before paid diagnostics, record the trial count and approved cost budget in the
+issue. Trial counts are bounded, but this runner does not enforce a dollar cap;
+use a provider-side spending limit when a hard cap is required. Reported cost
+remains unavailable unless separately verified. A passing follow-up does not
+erase a historical failure or establish that an intermittent defect is fixed.
+
 `.github/workflows/live-model-canary.yml` runs repeated real extractions nightly
 and on demand. Its `providers` input accepts `openrouter`, `apple-foundation`, or
 both. OpenRouter uses the `OPENROUTER_GITHUBPR_APIKEY` repository secret; Apple
