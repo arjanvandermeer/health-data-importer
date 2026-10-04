@@ -635,7 +635,7 @@ private struct OwnModelConfigurationScreen: View {
             }
             Section {
                 Text(setup.disclosure).font(.footnote)
-                Button("Test Connection", systemImage: "network") {
+                OwnModelActionButton("Test Connection") {
                     do {
                         consent = try setup.consentRequest()
                         failure = nil
@@ -655,7 +655,7 @@ private struct OwnModelConfigurationScreen: View {
                 if let failure { Text(failure).foregroundStyle(.red).accessibilityIdentifier("own-setup-error") }
             }
             Section {
-                Button("Save Configuration", systemImage: "checkmark") {
+                OwnModelActionButton("Save Configuration") {
                     do { try selection.save(using: setup); dismiss() }
                     catch { failure = safeMessage(error) }
                 }
@@ -745,6 +745,31 @@ struct HostedModelDisclosure: View {
         .font(.footnote)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("hosted-model-disclosure")
+    }
+}
+
+private struct OwnModelActionButton: View {
+    let title: String
+    let action: () -> Void
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .lineLimit(2)
+                .minimumScaleFactor(0.5)
+                .frame(maxWidth: .infinity)
+        }
+        .font(.body)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .frame(minHeight: 50)
+        .listRowBackground(Color.clear)
     }
 }
 
