@@ -10,6 +10,8 @@ The older tinted Save design at 144:444 is not the target.
 The two actions share `OwnModelActionButton`, using the native iOS 26 glass style,
 capsule shape, large control size, body typography and available row width.
 The minimum height is 50 points; accessibility text can increase the height.
+Labels allow two lines and scale only when necessary to avoid splitting a word
+at the largest accessibility sizes; their full accessible names are preserved.
 Native disabled appearance and the existing verified-connection requirement
 remain intact. API-key storage, connection testing, consent and removal behavior
 are unchanged. Other differences between the full Figma proposal and the

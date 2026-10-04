@@ -760,6 +760,8 @@ private struct OwnModelActionButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
+                .lineLimit(2)
+                .minimumScaleFactor(0.5)
                 .frame(maxWidth: .infinity)
         }
         .font(.body)

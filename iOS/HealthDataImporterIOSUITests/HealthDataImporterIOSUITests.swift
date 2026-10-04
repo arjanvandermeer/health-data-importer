@@ -180,10 +180,12 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         test.tap()
         XCTAssertTrue(app.staticTexts["own-setup-error"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.alerts["Test this provider?"].exists)
+        let twoLineHeight = test.frame.height
         let save = app.buttons["own-save-configuration"]
-        for _ in 0..<6 where !save.exists { app.swipeUp() }
-        XCTAssertTrue(save.exists)
+        XCTAssertTrue(revealFully(save, in: app))
         XCTAssertFalse(save.isEnabled)
+        XCTAssertEqual(save.label, "Save Configuration")
+        XCTAssertLessThanOrEqual(save.frame.height, twoLineHeight + 1)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "own-model-setup-dark-accessibility"
         screenshot.lifetime = .keepAlways
