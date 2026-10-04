@@ -109,6 +109,36 @@ OPENROUTER_PROXY_AUTH_TOKEN=...
 npm run deploy
 ```
 
+### Verify the active model catalog
+
+Updating the app catalog or repository configuration does not update a running
+Worker. After every model-catalog change or Worker deployment, run this read-only
+check from the repository root, with `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN` supplied securely through the environment:
+
+```bash
+node scripts/check-deployed-models.mjs
+```
+
+Use a token with Workers Scripts Read access. The check compares the exact
+`ALLOWED_MODELS` set from `wrangler.jsonc` against **every version receiving
+traffic**, then confirms the deployment did not change while being inspected.
+Missing models, extra models, invalid evidence and API failures all fail the
+check. It never writes configuration or calls a model, and does not print
+credentials or raw API error bodies. Ordinary quality tests use fixtures; they
+do not establish that production is synchronized.
+
+For an allowlist-only repair, retain the active version and configuration for
+rollback. Use Cloudflare's settings update to change only `ALLOWED_MODELS`,
+preserving all other bindings (including secrets), script settings and code.
+Do not replace production code with a local checkout just to change a binding.
+Read back the active version and verify its code hash, runtime and unrelated
+bindings/settings are unchanged. Rerun the catalog check, then use fixed
+synthetic requests through the managed proxy to validate the affected models
+and rejection of an unlisted model. A successful direct OpenRouter probe does
+not validate the proxy. Record separately which live inference probes passed;
+catalog synchronization alone is not proof of inference quality.
+
 After deploy, update the iOS app endpoint constant to:
 
 ```text
