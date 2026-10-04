@@ -11,6 +11,14 @@ struct HostedCatalogTrialPlan {
     enum InvalidPlan: Error { case invalidRuns, invalidCatalog }
     let trials: [HostedCatalogTrial]
 
+    static func selectedModels(_ requested: String?, catalog: [String]) throws -> [String] {
+        guard let requested else { return catalog }
+        guard !requested.isEmpty, catalog.contains(requested) else {
+            throw InvalidPlan.invalidCatalog
+        }
+        return [requested]
+    }
+
     init(runs rawRuns: String?, models: [String], documents: [String]) throws {
         let raw = rawRuns ?? "1"
         guard raw.range(of: #"^(?:[1-9]|10)$"#, options: .regularExpression) != nil,

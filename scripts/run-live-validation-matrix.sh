@@ -2,6 +2,22 @@
 set -euo pipefail
 
 matrix_runs="${LIVE_MODEL_RUNS:-5}"
+matrix_scope="${LIVE_MATRIX_SCOPE:-full-matrix}"
+case "$matrix_scope" in
+  full-matrix)
+    # Full-matrix evidence must never silently omit catalog members.
+    unset LIVE_WORKBOOK_MODEL
+    matrix_suites=(liveModelMultipleMeasurementDates liveHostedCatalogRegression liveHostedWorkbookCatalogRegression)
+    ;;
+  workbook-only)
+    if [[ -z "${LIVE_WORKBOOK_MODEL:-}" ]]; then
+      echo 'workbook-only requires one exact LIVE_WORKBOOK_MODEL from the app catalog.' >&2
+      exit 2
+    fi
+    matrix_suites=(liveHostedWorkbookCatalogRegression)
+    ;;
+  *) echo 'LIVE_MATRIX_SCOPE must be full-matrix or workbook-only.' >&2; exit 2 ;;
+esac
 if [[ ! "$matrix_runs" =~ ^([1-9]|10)$ ]]; then
   echo 'LIVE_MODEL_RUNS must be an integer from 1 through 10.' >&2
   exit 2
@@ -28,10 +44,10 @@ export LIVE_HOSTED_CATALOG_DIAGNOSTICS=0
 matrix_artifacts="${LIVE_MATRIX_ARTIFACTS_DIR:-${TMPDIR:-/tmp}/health-data-importer-live-matrix}"
 mkdir -p "$matrix_artifacts"
 printf 'suite\texit_code\n' > "$matrix_artifacts/summary.tsv"
-printf 'Full hosted matrix: %s repetitions; synthetic documents only; no retries or replacement trials.\n' "$matrix_runs"
+printf 'Hosted validation %s: %s repetitions; synthetic documents only; no retries or replacement trials.\n' "$matrix_scope" "$matrix_runs"
 
 matrix_failed=0
-for matrix_suite in liveModelMultipleMeasurementDates liveHostedCatalogRegression liveHostedWorkbookCatalogRegression; do
+for matrix_suite in "${matrix_suites[@]}"; do
   echo "RUNNING: $matrix_suite"
   # Preserve every suite outcome and still execute the other predeclared suites.
   set +e

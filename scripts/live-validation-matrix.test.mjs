@@ -14,6 +14,7 @@ function run(overrides = {}) {
   writeFileSync(path.join(bin, "swift"), `#!/bin/bash
 printf '%s|%s|%s|%s|%s|%s|%s\\n' "$*" "$LIVE_MODEL_RUNS" "$LIVE_HOSTED_CATALOG_RUNS" "$LIVE_MODEL_PROVIDERS" "$LIVE_MODEL_REGRESSION_TESTS" "$LIVE_HOSTED_CATALOG_TESTS" "$LIVE_HOSTED_WORKBOOK_TESTS" >> "$MATRIX_CALLS"
 echo "synthetic result: $3"
+echo "selected model: $LIVE_WORKBOOK_MODEL"
 if [[ "$3" == "$MATRIX_FAIL_SUITE" ]]; then exit 17; fi
 `, { mode: 0o755 });
   writeFileSync(path.join(bin, "tee"), `#!/bin/bash
@@ -86,6 +87,38 @@ test("failure to retain evidence fails the job even when all suites succeed", ()
   assert.equal(result.status, 1);
   assert.equal(result.calls.length, 3);
   assert.match(result.stderr, /Failed to retain live evidence/);
+});
+
+test("workbook-only executes only the predeclared model suite once and retains failure", () => {
+  const result = run({ LIVE_MATRIX_SCOPE: "workbook-only", LIVE_WORKBOOK_MODEL: "google/gemini", MATRIX_FAIL_SUITE: suites[2] });
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.calls, [`test --filter ${suites[2]}|5|5|openrouter|1|1|1`]);
+  assert.equal(result.logs[0], null);
+  assert.equal(result.logs[1], null);
+  assert.match(result.logs[2], /selected model: google\/gemini/);
+});
+
+test("full matrix clears inherited model filtering", () => {
+  const result = run({ LIVE_WORKBOOK_MODEL: "google/gemini" });
+  assert.equal(result.status, 0);
+  assert.equal(result.calls.length, 3);
+  assert.ok(result.logs.every(log => !log.includes("google/gemini")));
+});
+
+for (const overrides of [{ LIVE_MATRIX_SCOPE: "unknown" }, { LIVE_MATRIX_SCOPE: "workbook-only" }]) {
+  test(`invalid diagnostic scope fails before Swift: ${JSON.stringify(overrides)}`, () => {
+    const result = run(overrides);
+    assert.equal(result.status, 2);
+    assert.deepEqual(result.calls, []);
+  });
+}
+
+test("workbook-only dispatch passes model input through environment, not shell interpolation", () => {
+  const workflow = readFileSync(path.join(root, ".github/workflows/live-model-canary.yml"), "utf8");
+  assert.match(workflow, /inputs.suite != 'full-matrix' && inputs.suite != 'workbook-only'/);
+  assert.match(workflow, /LIVE_MATRIX_SCOPE: \$\{\{ inputs.suite \}\}/);
+  assert.match(workflow, /LIVE_WORKBOOK_MODEL: \$\{\{ inputs.workbook_model \}\}/);
+  assert.doesNotMatch(workflow, /run:.*inputs.workbook_model/);
 });
 
 test("matrix execution times out before the job so failed-run artifacts can still upload", () => {
