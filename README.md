@@ -705,12 +705,15 @@ proxy credentials, environment keys or another server. Explicit direct-key
 requests require HTTPS, refuse proxy-required configurations, and omit
 OpenRouter-specific routing preferences when targeting another server. The
 shared extraction schema, source validation and redirect protections remain in
-place. In iOS Settings, **Your Model > Configure Your Model** offers an OpenRouter
+place. In iOS Settings, select **Configure Model**, then its configuration button for an OpenRouter
 preset or a custom OpenAI-compatible HTTPS chat-completions endpoint. Enter an
 API key and a model identifier, confirm the destination and billing,
 and pass **Test Connection** before saving. Saving activates this selection;
-choosing Apple/managed hosting or disabling **Use Your Model** explicitly restores
-the existing choice. **Remove Configuration** removes its selected Keychain key.
+choosing Apple or managed hosting explicitly restores that provider. The hosted
+picker appears only with Hosted selected. Configure Model reveals setup controls
+without changing the active provider until setup succeeds. An active custom
+configuration replaces that choice with **Your Model** and **Manage Model**;
+it is not a fourth option. **Remove Configuration** removes its selected Keychain key.
 For the OpenRouter preset, **Find Models** offers discovery after a separate
 confirmation to send the draft key to OpenRouter's `/api/v1/models/user` endpoint.
 This account-filtered catalog respects provider preferences/privacy/guardrails;

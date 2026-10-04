@@ -8,6 +8,7 @@ struct SettingsScreen: View {
     @Bindable var faceIDLockController: FaceIDLockController
     @Bindable var ownModel: OwnModelSelectionStore
     @State private var ownModelFailure: String?
+    @State private var isConfiguringModel = false
     @State private var confirmation: Confirmation?
     @State private var installFeedback: InstallFeedback?
     @State private var exportFeedback: ExportFeedback?
@@ -54,7 +55,30 @@ struct SettingsScreen: View {
                     subtitle: settings.tokenizeModelData ? "Tokenized data leaves this device" : "Untokenized data leaves this device",
                     value: .hosted
                 )
-                if settings.modelSelection == .hosted && !ownModel.isEnabled {
+                Button {
+                    isConfiguringModel = true
+                } label: {
+                    HStack {
+                        settingLabel(
+                            ownModel.isEnabled && ownModel.configuration != nil ? "Your Model" : "Configure Model",
+                            subtitle: ownModel.isEnabled
+                                ? (ownModel.configuration?.model ?? "Model unavailable")
+                                : "Connect your own provider"
+                        )
+                        Spacer()
+                        Image(systemName: ownModel.isEnabled || isConfiguringModel ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(ownModel.isEnabled || isConfiguringModel ? Color.accentColor : .secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("model-configure")
+                .accessibilityValue(ownModel.isEnabled || isConfiguringModel ? "Selected" : "Not selected")
+                .accessibilityAddTraits(ownModel.isEnabled || isConfiguringModel ? .isSelected : [])
+
+                if settings.modelSelection == .hosted && !ownModel.isEnabled && !isConfiguringModel {
                     Picker("Hosted model", selection: $settings.hostedModel) {
                         if settings.hostedModel.modelID == nil {
                             Text("Unavailable model").tag(settings.hostedModel)
@@ -69,26 +93,13 @@ struct SettingsScreen: View {
                         tokenizeModelData: settings.tokenizeModelData
                     )
                 }
-            }
-
-            Section("YOUR MODEL") {
-                NavigationLink {
-                    OwnModelConfigurationScreen(selection: ownModel)
-                } label: {
-                    settingLabel("Configure Your Model", subtitle: ownModel.configuration?.model ?? "Your server and API key")
-                }
-                .accessibilityIdentifier("configure-own-model")
-                if ownModel.configuration != nil || ownModel.isEnabled {
-                    Toggle("Use Your Model", isOn: Binding(
-                        get: { ownModel.isEnabled },
-                        set: { enabled in
-                            do {
-                                if enabled { try ownModel.enable() } else { try ownModel.disable() }
-                                ownModelFailure = nil
-                            } catch { ownModelFailure = "The model could not be accessed securely. Unlock this device or configure it again." }
-                        }
-                    ))
-                    .accessibilityIdentifier("use-own-model")
+                if ownModel.isEnabled || isConfiguringModel {
+                    NavigationLink {
+                        OwnModelConfigurationScreen(selection: ownModel)
+                    } label: {
+                        Text(ownModel.isEnabled ? "Manage Model" : "Configure Model")
+                    }
+                    .accessibilityIdentifier("configure-own-model")
                 }
                 if ownModel.isEnabled {
                     Text(ownModel.resolve(tokenizeModelData: settings.tokenizeModelData) {
@@ -392,9 +403,9 @@ struct SettingsScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 12)
-                Image(systemName: settings.modelSelection == value && !ownModel.isEnabled ? "checkmark.circle.fill" : "circle")
+                Image(systemName: settings.modelSelection == value && !ownModel.isEnabled && !isConfiguringModel ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(settings.modelSelection == value && !ownModel.isEnabled ? Color.accentColor : .secondary)
+                    .foregroundStyle(settings.modelSelection == value && !ownModel.isEnabled && !isConfiguringModel ? Color.accentColor : .secondary)
                     .accessibilityHidden(true)
             }
             .frame(minHeight: 44)
@@ -402,8 +413,8 @@ struct SettingsScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title), \(subtitle)")
-        .accessibilityValue(settings.modelSelection == value && !ownModel.isEnabled ? "Selected" : "Not selected")
-        .accessibilityAddTraits(settings.modelSelection == value && !ownModel.isEnabled ? .isSelected : [])
+        .accessibilityValue(settings.modelSelection == value && !ownModel.isEnabled && !isConfiguringModel ? "Selected" : "Not selected")
+        .accessibilityAddTraits(settings.modelSelection == value && !ownModel.isEnabled && !isConfiguringModel ? .isSelected : [])
         .accessibilityIdentifier("model-\(value.rawValue)")
     }
 
@@ -420,6 +431,7 @@ struct SettingsScreen: View {
         do {
             try ownModel.disable()
             settings.modelSelection = value
+            isConfiguringModel = false
             ownModelFailure = nil
         } catch { ownModelFailure = "The model selection could not be saved. Try again." }
     }
