@@ -206,8 +206,10 @@ review: provider failures can leave the job green without approving the PR.
 For owner-authored PRs, the independent automated reviewer may supply the formal
 approval only when GitHub recognizes it as satisfying the rules for the current
 head. Otherwise obtain a qualifying independent review; do not lower the review
-count or bypass the rules. The separate administrator-only update ruleset remains
-disabled pending the maintainer's separate decision in #267.
+count or bypass the rules. The maintainer explicitly chose in #267 to leave the
+separate administrator-only update ruleset disabled: authorized collaborators
+may merge only after the active approval, check and resolved-thread requirements
+are satisfied.
 
 The separate **OpenRouter PR review** workflow can submit an automated formal
 review after its isolated quality run succeeds. Its setup and security model are
