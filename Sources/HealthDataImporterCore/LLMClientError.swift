@@ -3,7 +3,7 @@ import Foundation
 enum LLMClientError: LocalizedError {
     case appleFoundationGenerationFailed(String)
     case appleFoundationModelsUnavailable(String)
-    case emptyCompletion
+    case unusableCompletion(CompletionFailure)
     case invalidResponse
     case outputIncomplete(String)
     case outputTruncated
@@ -17,8 +17,8 @@ enum LLMClientError: LocalizedError {
             return "Apple Foundation Models generation failed: \(detail)"
         case .appleFoundationModelsUnavailable(let detail):
             return "Apple Foundation Models are not available: \(detail) Choose the OpenRouter provider or run on a supported Apple Intelligence device."
-        case .emptyCompletion:
-            return "The model provider returned an empty completion."
+        case .unusableCompletion:
+            return "The model provider returned an unusable completion."
         case .invalidResponse:
             return "The model provider returned an invalid HTTP response."
         case .outputIncomplete(let preview):
@@ -32,5 +32,33 @@ enum LLMClientError: LocalizedError {
         case .requestFailed(let statusCode, let message):
             return "Model provider request failed with HTTP \(statusCode): \(message)"
         }
+    }
+}
+
+/// Contains only fixed categories; never stores provider text, URLs or credentials.
+struct CompletionFailure: Sendable {
+    enum Reason: String, Sendable {
+        case missingChoice = "missing_choice"
+        case missingMessage = "missing_message"
+        case missingContent = "missing_content"
+        case emptyContent = "empty_content"
+        case providerError = "provider_error"
+    }
+
+    enum Finish: String, Sendable {
+        case missing, stop, error, other
+        case contentFilter = "content_filter"
+        case toolCalls = "tool_calls"
+
+        init(_ value: String?) {
+            self = value.map { Self(rawValue: $0) ?? .other } ?? .missing
+        }
+    }
+
+    let reason: Reason
+    let finish: Finish
+
+    var diagnostic: String {
+        "unusable_completion reason=\(reason.rawValue) finish=\(finish.rawValue)"
     }
 }

@@ -24,7 +24,7 @@ import Testing
     let cases: [(LLMClientError, String)] = [
         (.appleFoundationGenerationFailed("private detail"), "apple_generation_failed"),
         (.appleFoundationModelsUnavailable("private detail"), "apple_model_unavailable"),
-        (.emptyCompletion, "empty_completion"),
+        (.unusableCompletion(.init(reason: .emptyContent, finish: .stop)), "unusable_completion reason=empty_content finish=stop"),
         (.invalidResponse, "invalid_http_response"),
         (.outputIncomplete("private detail"), "incomplete_json"),
         (.outputTruncated, "output_token_limit"),

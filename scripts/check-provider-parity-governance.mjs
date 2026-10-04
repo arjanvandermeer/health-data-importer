@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { resolveQualityDiffBase } from "./quality-diff-base.mjs";
 
 export function paritySHA256(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
@@ -155,13 +156,6 @@ function git(projectRoot, args, { allowFailure = false } = {}) {
   return result;
 }
 
-function resolveDiffBase(projectRoot) {
-  const configured = process.env.PARITY_DIFF_BASE ?? process.env.COVERAGE_DIFF_BASE;
-  if (configured) return configured;
-  const dirty = git(projectRoot, ["diff", "--quiet", "HEAD", "--", "TestCorpus/provider-parity"], { allowFailure: true });
-  return dirty.status === 1 ? "HEAD" : "HEAD^";
-}
-
 function readBaseManifest(projectRoot, base) {
   const result = git(
     projectRoot,
@@ -189,7 +183,7 @@ function main() {
     }
   }
 
-  const base = resolveDiffBase(projectRoot);
+  const base = resolveQualityDiffBase(projectRoot);
   const changedGoldenFiles = git(projectRoot, [
     "diff", "--name-only", "--diff-filter=ACMRD", base, "--",
     "TestCorpus/provider-parity/v1/expectations",

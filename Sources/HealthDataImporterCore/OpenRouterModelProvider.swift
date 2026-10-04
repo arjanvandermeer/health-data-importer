@@ -167,8 +167,21 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
             throw LLMClientError.outputTruncated
         }
 
-        guard let content = decoded.choices.first?.message.content, !content.isEmpty else {
-            throw LLMClientError.emptyCompletion
+        guard let choice = decoded.choices.first else {
+            throw LLMClientError.unusableCompletion(.init(reason: .missingChoice, finish: .missing))
+        }
+        let finish = CompletionFailure.Finish(choice.finishReason)
+        if finish == .error {
+            throw LLMClientError.unusableCompletion(.init(reason: .providerError, finish: finish))
+        }
+        guard let message = choice.message else {
+            throw LLMClientError.unusableCompletion(.init(reason: .missingMessage, finish: finish))
+        }
+        guard let content = message.content else {
+            throw LLMClientError.unusableCompletion(.init(reason: .missingContent, finish: finish))
+        }
+        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw LLMClientError.unusableCompletion(.init(reason: .emptyContent, finish: finish))
         }
 
         return content
@@ -193,7 +206,7 @@ private struct OpenRouterResponse: Decodable {
     let choices: [Choice]
 
     struct Choice: Decodable {
-        let message: Message
+        let message: Message?
         let finishReason: String?
 
         enum CodingKeys: String, CodingKey {

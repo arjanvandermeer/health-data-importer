@@ -21,10 +21,15 @@ Feature: Trustworthy quality gates
     Then the mutant is not counted as killed
     And surviving mutants are written as actionable file and line output
 
-  Scenario: Mutation tooling is unreviewed
-    Given no exact reviewed mutation-runner artifact is pinned
-    Then installation and execution remain disabled
-    And the workflow reports the check as unavailable
+  Scenario: Mutation tooling must activate real mutations
+    Given an immutable reviewed source archive and dependency lockfile
+    When mutation testing is dispatched
+    Then both checksums are verified before building the tool
+    And known assertion kills and a survivor are required before testing the project
+    And nested mutations and complete ternary branches must activate correctly
+    And the tool runs in a disposable copy without inherited credentials
+    And missing, unknown or incomplete outcomes fail instead of producing a score
+    And JSON, HTML, survivor Markdown and failure logs are retained
 
   Scenario: iOS checks execute the complete app test scheme
     Given an available iPhone simulator
@@ -66,3 +71,9 @@ Feature: Trustworthy quality gates
     And the inference deadline leaves time to retain partial evidence before the job deadline
     And invalid counts or missing credentials fail before any provider request
     And the scheduled canary scope is unchanged
+
+  Scenario: Corrupt saved model selection blocks import on the current home screen
+    Given the persisted user-owned model selection is corrupt
+    When Upload Health Document is tapped
+    Then the blocking error screen shows Model unavailable and the setup instruction
+    And neither the document browser nor an analysis retry is available
