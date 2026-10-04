@@ -95,6 +95,33 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         add(screenshot)
     }
 
+    func testOwnModelSaveUsesStandardActionSizeAndRemainsDisabledWithoutVerification() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["model-configure"].waitForExistence(timeout: 10))
+        app.buttons["model-configure"].tap()
+        app.buttons["configure-own-model"].tap()
+
+        let testConnection = app.buttons["own-test-connection"]
+        XCTAssertTrue(revealFully(testConnection, in: app))
+        let standardWidth = testConnection.frame.width
+        let standardHeight = testConnection.frame.height
+        XCTAssertGreaterThanOrEqual(standardHeight, 50)
+        let save = app.buttons["own-save-configuration"]
+        XCTAssertTrue(revealFully(save, in: app))
+        XCTAssertEqual(save.label, "Save Configuration")
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertEqual(save.frame.width, standardWidth, accuracy: 1)
+        XCTAssertEqual(save.frame.height, standardHeight, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(save.frame.width, app.frame.width - 120)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "issue-255-standard-save-button"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testOwnModelSetupRequiresConsentAndClearsDraftOnBack() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
