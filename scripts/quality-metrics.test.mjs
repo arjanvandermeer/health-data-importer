@@ -54,7 +54,7 @@ test("timeouts lower mutation score instead of masquerading as killed", () => {
   assert.ok(result.failures.some(failure => failure.includes("below 40%")));
 });
 
-test("workflows pin actions, fail missing live configuration, and disable the unreviewed mutation installer", () => {
+test("workflows pin actions, fail missing live configuration, and isolate the pinned mutation runner", () => {
   const workflowDirectory = new URL("../.github/workflows/", import.meta.url);
   const workflows = fs.readdirSync(workflowDirectory)
     .filter(name => name.endsWith(".yml"))
@@ -86,5 +86,35 @@ test("workflows pin actions, fail missing live configuration, and disable the un
   const mutation = fs.readFileSync(new URL("mutation.yml", workflowDirectory), "utf8");
   assert.doesNotMatch(mutation, /^\s*brew\s+(?:tap|trust|install)/m);
   assert.doesNotMatch(mutation, /schedule:/);
-  assert.match(mutation, /no reviewed, immutable runner artifact is pinned/);
+  assert.match(mutation, /persist-credentials: false/);
+  assert.doesNotMatch(mutation, /secrets\./);
+  assert.match(mutation, /if: always\(\)/);
+  assert.match(mutation, /if-no-files-found: error/);
+  assert.match(mutation, /run-mutation-tests\.py/);
+  assert.match(mutation, /timeout-minutes: 150/);
+  assert.match(mutation, /timeout-minutes: 135/);
+  for (const file of criticalMinimums.keys()) assert.ok(mutation.includes(`- ${file}`));
+  const pin = JSON.parse(fs.readFileSync(new URL("./muter-pin.json", import.meta.url), "utf8"));
+  assert.match(pin.revision, /^[0-9a-f]{40}$/);
+  assert.match(pin.archiveSHA256, /^[0-9a-f]{64}$/);
+  assert.match(pin.resolvedSHA256, /^[0-9a-f]{64}$/);
+});
+
+
+test("mutation scoring rejects unrecognized and malformed outcomes instead of dropping them", () => {
+  for (const status of ["RuntimeError", "NotRun", "", undefined]) {
+    assert.throws(() => evaluateMutations({ files: { "A.swift": { mutants: [
+      { status: "Killed" }, { status },
+    ] } } }), /status/);
+  }
+  for (const files of [undefined, [], { "A.swift": {} }, { "A.swift": { mutants: null } }]) {
+    assert.throws(() => evaluateMutations({ files }), /report|mutants/);
+  }
+});
+
+test("mutation threshold must be finite and cannot weaken the 40 percent floor", () => {
+  const report = { files: { "A.swift": { mutants: [{ status: "Killed" }] } } };
+  for (const minimum of [NaN, Infinity, -1, 0, 39, 101, "40"]) {
+    assert.throws(() => evaluateMutations(report, minimum), /minimum/);
+  }
 });

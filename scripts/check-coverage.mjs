@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveQualityDiffBase } from "./quality-diff-base.mjs";
 
 export const overallMinimums = {
   lines: Number(process.env.COVERAGE_LINE_MINIMUM ?? "75"),
@@ -95,11 +96,7 @@ export function changedLineCoverage(files, changedLines) {
 }
 
 function resolveDiff(projectRoot) {
-  let base = process.env.COVERAGE_DIFF_BASE;
-  if (!base) {
-    const dirty = spawnSync("git", ["diff", "--quiet", "HEAD", "--", "Sources"], { cwd: projectRoot });
-    base = dirty.status === 1 ? "HEAD" : "HEAD^";
-  }
+  const base = resolveQualityDiffBase(projectRoot);
   const result = spawnSync("git", ["diff", "--unified=0", "--no-ext-diff", base, "--", "Sources/**/*.swift"], {
     cwd: projectRoot,
     encoding: "utf8",

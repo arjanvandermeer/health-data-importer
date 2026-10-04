@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { resolveQualityDiffBase } from "./quality-diff-base.mjs";
 
 export function sha256(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
@@ -175,13 +176,6 @@ function readBaseJSON(projectRoot, base, repositoryPath) {
   return JSON.parse(result.stdout);
 }
 
-function resolveDiffBase(projectRoot) {
-  const configured = process.env.CORPUS_DIFF_BASE ?? process.env.COVERAGE_DIFF_BASE;
-  if (configured) return configured;
-  const dirty = git(projectRoot, ["diff", "--quiet", "HEAD", "--", "TestCorpus"], { allowFailure: true });
-  return dirty.status === 1 ? "HEAD" : "HEAD^";
-}
-
 function main() {
   const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
   const gateRoot = path.resolve(scriptDirectory, "..");
@@ -201,7 +195,7 @@ function main() {
     }
   }
 
-  const base = resolveDiffBase(projectRoot);
+  const base = resolveQualityDiffBase(projectRoot);
   const changed = git(projectRoot, [
     "diff", "--name-only", "--diff-filter=ACMRD", base, "--", "TestCorpus/v2/expectations",
   ]).stdout.trim().split("\n").filter(Boolean);

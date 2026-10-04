@@ -1233,9 +1233,12 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.buttons["upload-health-document"].tap()
 
         let browse = app.buttons["Browse"].firstMatch
-        if browse.waitForExistence(timeout: 5) { browse.tap() }
         let location = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "On My iPhone")).firstMatch
-        XCTAssertTrue(location.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(Self.waitForFilesLocation(
+            locationReady: { location.exists && location.isHittable },
+            browseReady: { browse.exists && browse.isHittable },
+            openBrowse: { browse.tap() }
+        ), "Files picker did not expose On My iPhone after Browse navigation.\n\(app.debugDescription)")
         location.tap()
         for name in ["Health Importer", "Health Importer Samples"] {
             let item = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
@@ -1261,6 +1264,50 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         screenshot.name = "xlsx-files-picker-to-review"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    private static func waitForFilesLocation(
+        timeout: TimeInterval = 15,
+        now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        pause: () -> Void = { Thread.sleep(forTimeInterval: 0.1) },
+        locationReady: () -> Bool,
+        browseReady: () -> Bool,
+        openBrowse: () -> Void
+    ) -> Bool {
+        let deadline = now() + timeout
+        var openedBrowse = false
+        while now() < deadline {
+            if locationReady() { return true }
+            if !openedBrowse && browseReady() {
+                openBrowse()
+                openedBrowse = true
+            }
+            pause()
+        }
+        return false
+    }
+
+    func testFilesNavigationWaitsForDelayedBrowseTab() {
+        var elapsed: TimeInterval = 0
+        var taps = 0
+        XCTAssertTrue(Self.waitForFilesLocation(
+            now: { elapsed }, pause: { elapsed += 1 },
+            locationReady: { taps == 1 && elapsed >= 9 },
+            browseReady: { elapsed >= 7 }, openBrowse: { taps += 1 }
+        ))
+        XCTAssertEqual(taps, 1)
+        XCTAssertEqual(elapsed, 9)
+    }
+
+    func testFilesNavigationFailsWhenLocationNeverAppears() {
+        var elapsed: TimeInterval = 0
+        var taps = 0
+        XCTAssertFalse(Self.waitForFilesLocation(
+            now: { elapsed }, pause: { elapsed += 1 },
+            locationReady: { false }, browseReady: { true }, openBrowse: { taps += 1 }
+        ))
+        XCTAssertEqual(taps, 1)
+        XCTAssertEqual(elapsed, 15)
     }
 
     func testReviewEmptyFilterAndDebugVisibilityStates() throws {

@@ -5,6 +5,21 @@ gate_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 project_root="${QUALITY_PROJECT_ROOT:-$gate_root}"
 quality_scope="${QUALITY_SCOPE:-all}"
 cd "$project_root"
+case "$quality_scope" in
+  all|apple|portable) ;;
+  *)
+    echo "Unknown QUALITY_SCOPE '$quality_scope'; expected all, apple, or portable." >&2
+    exit 2
+    ;;
+esac
+
+QUALITY_DIFF_BASE="$(node "$gate_root/scripts/quality-diff-base.mjs")"
+export QUALITY_DIFF_BASE
+# Keep legacy consumers on the same validated commit throughout this run.
+export COVERAGE_DIFF_BASE="$QUALITY_DIFF_BASE"
+export CORPUS_DIFF_BASE="$QUALITY_DIFF_BASE"
+export PARITY_DIFF_BASE="$QUALITY_DIFF_BASE"
+echo "Quality comparison base: $QUALITY_DIFF_BASE"
 
 temporary_paths=()
 cleanup() {
@@ -61,7 +76,7 @@ run_portable_checks() {
   bash "$gate_root/scripts/credential-scan.sh"
 
   echo "==> Diff hygiene"
-  git diff --check
+  node "$gate_root/scripts/quality-diff-base.mjs" --check
 }
 
 case "$quality_scope" in
@@ -74,10 +89,6 @@ case "$quality_scope" in
     ;;
   portable)
     run_portable_checks
-    ;;
-  *)
-    echo "Unknown QUALITY_SCOPE '$quality_scope'; expected all, apple, or portable." >&2
-    exit 2
     ;;
 esac
 
