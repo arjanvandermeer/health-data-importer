@@ -709,6 +709,7 @@ private enum UITestScenarioError: LocalizedError {
 private struct SettingsTestScenarioView: View {
     @State private var settings: ImportSettingsStore
     @State private var faceIDLockController: FaceIDLockController
+    @State private var ownModel: OwnModelSelectionStore
     private let installSamples: () throws -> SampleFileInstallResult
 
     init(
@@ -722,11 +723,16 @@ private struct SettingsTestScenarioView: View {
             )
         }
     ) {
-        let settings = ImportSettingsStore(
-            defaults: UserDefaults(
-                suiteName: "HealthDataImporterIOSUITests.\(UUID().uuidString)"
-            )!
-        )
+        let defaults = UserDefaults(suiteName: "HealthDataImporterIOSUITests.\(UUID().uuidString)")!
+        let settings = ImportSettingsStore(defaults: defaults)
+        if ProcessInfo.processInfo.environment["UI_TEST_ACTIVE_OWN_MODEL"] == "1" {
+            let selection: [String: Any] = [
+                "isEnabled": true,
+                "configuration": ["endpoint": "https://example.invalid/v1/chat/completions", "model": "fictional/model"],
+            ]
+            defaults.set(try! JSONSerialization.data(withJSONObject: selection), forKey: "health-data-importer.own-model.selection.v1")
+        }
+        _ownModel = State(initialValue: OwnModelSelectionStore(defaults: defaults))
         settings.requireFaceID = requireFaceID
         settings.enableDeveloperTools = true
         _settings = State(initialValue: settings)
@@ -746,6 +752,7 @@ private struct SettingsTestScenarioView: View {
         SettingsScreen(
             settings: settings,
             faceIDLockController: faceIDLockController,
+            ownModel: ownModel,
             installSamples: installSamples
         )
     }

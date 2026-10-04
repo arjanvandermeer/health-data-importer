@@ -5,11 +5,68 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testModelSelectionOnlyShowsControlsForSelectedState() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        defer { app.terminate() }
+        let configureChoice = app.buttons["model-configure"]
+        XCTAssertTrue(configureChoice.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["configure-own-model"].exists)
+        XCTAssertFalse(app.buttons["hosted-model-picker"].exists)
+        XCTAssertFalse(app.switches["use-own-model"].exists)
+        configureChoice.tap()
+        XCTAssertEqual(configureChoice.value as? String, "Selected")
+        XCTAssertTrue(app.buttons["configure-own-model"].exists)
+        XCTAssertFalse(app.buttons["hosted-model-picker"].exists)
+        app.buttons["model-hosted"].tap()
+        let consent = app.alerts["Use Hosted Model?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 3))
+        consent.buttons["Cancel"].tap()
+        XCTAssertEqual(configureChoice.value as? String, "Selected")
+        app.buttons["model-hosted"].tap()
+        consent.buttons["Use Hosted Model"].tap()
+        XCTAssertTrue(app.buttons["hosted-model-picker"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["configure-own-model"].exists)
+        configureChoice.tap()
+        XCTAssertFalse(app.buttons["hosted-model-picker"].exists)
+        XCTAssertTrue(app.buttons["configure-own-model"].exists)
+        app.buttons["model-appleFoundation"].tap()
+        XCTAssertFalse(app.buttons["configure-own-model"].exists)
+        XCTAssertFalse(app.buttons["hosted-model-picker"].exists)
+    }
+
+    func testActiveOwnModelReplacesConfigureChoiceUntilExplicitProviderSwitch() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launchEnvironment["UI_TEST_ACTIVE_OWN_MODEL"] = "1"
+        app.launch()
+        defer { app.terminate() }
+        let choice = app.buttons["model-configure"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 10))
+        XCTAssertTrue(choice.label.contains("Your Model"))
+        XCTAssertEqual(choice.value as? String, "Selected")
+        XCTAssertTrue(app.buttons["configure-own-model"].label.contains("Manage Model"))
+        XCTAssertFalse(app.buttons["hosted-model-picker"].exists)
+        app.buttons["model-hosted"].tap()
+        let consent = app.alerts["Use Hosted Model?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 3))
+        consent.buttons["Cancel"].tap()
+        XCTAssertTrue(choice.label.contains("Your Model"))
+        app.buttons["model-appleFoundation"].tap()
+        XCTAssertTrue(choice.label.contains("Configure Model"))
+        XCTAssertFalse(choice.label.contains("Your Model"))
+        XCTAssertFalse(app.buttons["configure-own-model"].exists)
+        XCTAssertEqual(app.buttons["model-appleFoundation"].value as? String, "Selected")
+    }
+
     func testOwnModelDiscoveryRequiresSeparateConsentWithoutModelSelection() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
         app.launch()
         defer { app.terminate() }
+        XCTAssertTrue(app.buttons["model-configure"].waitForExistence(timeout: 10))
+        app.buttons["model-configure"].tap()
         let configure = app.buttons["configure-own-model"]
         XCTAssertTrue(configure.waitForExistence(timeout: 10))
         configure.tap()
@@ -43,6 +100,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
         app.launch()
         defer { app.terminate() }
+        XCTAssertTrue(app.buttons["model-configure"].waitForExistence(timeout: 10))
+        app.buttons["model-configure"].tap()
         let configure = app.buttons["configure-own-model"]
         XCTAssertTrue(configure.waitForExistence(timeout: 10))
         configure.tap()
@@ -83,6 +142,9 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = "dark"
         app.launch()
         defer { app.terminate() }
+        let configureChoice = app.buttons["model-configure"]
+        XCTAssertTrue(reveal(configureChoice, in: app))
+        configureChoice.tap()
         let configure = app.buttons["configure-own-model"]
         XCTAssertTrue(reveal(configure, in: app))
         configure.tap()
@@ -868,8 +930,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 3))
         XCTAssertTrue(disclosure.exists)
         XCTAssertGreaterThanOrEqual(picker.frame.minY, hosted.frame.maxY)
-        XCTAssertLessThan(picker.frame.minY - hosted.frame.maxY, 24,
-                          "The picker belongs directly beneath the hosted option in the same group.")
+        XCTAssertLessThan(picker.frame.minY - app.buttons["model-configure"].frame.maxY, 24,
+                          "The picker belongs directly beneath the three model choices in the same group.")
         XCTAssertGreaterThanOrEqual(disclosure.frame.minY, picker.frame.maxY)
         XCTAssertLessThan(disclosure.frame.minY - picker.frame.maxY, 24,
                           "The warning belongs directly beneath the picker in the same group.")
@@ -894,6 +956,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     func testFaceIDSettingMatchesApprovedEnabledAndUnavailableStates() throws {
         try assertVisualState("settingsFaceIDEnabled", rootIdentifier: "settings-screen") { app in
             let toggle = app.switches["require-face-id"]
+            XCTAssertTrue(reveal(app.staticTexts["face-id-availability"], in: app))
             XCTAssertTrue(reveal(toggle, in: app))
             XCTAssertTrue(toggle.exists)
             XCTAssertEqual(toggle.value as? String, "1")
@@ -922,6 +985,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             enabledApp.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10)
         )
         let enabledToggle = enabledApp.switches["require-face-id"]
+        XCTAssertTrue(reveal(enabledApp.staticTexts["face-id-availability"], in: enabledApp))
         XCTAssertTrue(reveal(enabledToggle, in: enabledApp))
         tapSwitchControl(enabledToggle)
         XCTAssertTrue(
@@ -937,6 +1001,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             failedApp.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10)
         )
         let failedToggle = failedApp.switches["require-face-id"]
+        XCTAssertTrue(reveal(failedApp.staticTexts["face-id-availability"], in: failedApp))
         XCTAssertTrue(reveal(failedToggle, in: failedApp))
         tapSwitchControl(failedToggle)
         XCTAssertTrue(
@@ -1549,6 +1614,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         install.tap()
         XCTAssertTrue(app.descendants(matching: .any)["sample-files-installed"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["3 sample files installed on this device."].exists)
+        XCTAssertTrue(revealFully(debug, in: app))
         tapSwitchControl(debug)
         XCTAssertTrue(waitForSwitch(debug, value: "0"))
         // Diagnostic buttons do not own sample installation or its feedback.
@@ -1638,6 +1704,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
     private func tapSwitchControl(_ element: XCUIElement) {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    }
+
+    private func revealFully(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        let top = app.navigationBars.firstMatch.frame.maxY
+        let bottom = app.frame.maxY - 40
+        for _ in 0..<6 {
+            if element.exists && element.isHittable && element.frame.minY >= top && element.frame.maxY <= bottom {
+                return true
+            }
+            if element.exists && element.frame.minY < top {
+                app.swipeDown()
+            } else {
+                app.swipeUp()
+            }
+        }
+        return element.exists && element.isHittable && element.frame.minY >= top && element.frame.maxY <= bottom
     }
 
     private func waitForSwitch(_ element: XCUIElement, value: String) -> Bool {
