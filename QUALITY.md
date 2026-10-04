@@ -196,7 +196,19 @@ persisted, and workflows declare least-privilege permissions.
 
 ## Pull-request and release procedure
 
-Configure the `main` branch to require the **Quality gate / quality** status.
+The active main-branch rules require **PR quality**, resolved review threads,
+and at least one approving review. New pushes dismiss stale approvals, and the
+latest reviewable push must be approved by someone other than its pusher.
+Deletion and force pushes remain prohibited; the active ruleset has no bypass
+actors. Do not confuse a successful review workflow with a formal approving
+review: provider failures can leave the job green without approving the PR.
+
+For owner-authored PRs, the independent automated reviewer may supply the formal
+approval only when GitHub recognizes it as satisfying the rules for the current
+head. Otherwise obtain a qualifying independent review; do not lower the review
+count or bypass the rules. The separate administrator-only update ruleset remains
+disabled pending the maintainer's separate decision in #267.
+
 The separate **OpenRouter PR review** workflow can submit an automated formal
 review after its isolated quality run succeeds. Its setup and security model are
 documented in [`Docs/OPENROUTER_PR_REVIEW.md`](Docs/OPENROUTER_PR_REVIEW.md).
