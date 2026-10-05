@@ -240,14 +240,19 @@ struct ImportUITestScenarioView: View {
                     .frame(maxWidth: ProcessInfo.processInfo.environment["UI_TEST_NARROW_LAYOUT"] == "1" ? 320 : .infinity)
             case .review, .reviewHosted, .reviewDebug, .reviewDebugOff, .reviewReadyOnly, .partialReview:
                 ImportReviewScreen(
-                    result: scenario == .partialReview ? Self.partialReview : (scenario == .reviewReadyOnly ? Self.sampleReadyOnlyReview : Self.sampleReview),
+                    result: ProcessInfo.processInfo.environment["UI_TEST_EMPTY_REVIEW"] == "1" ? Self.emptyReview :
+                        (scenario == .partialReview ? Self.partialReview : (scenario == .reviewReadyOnly ? Self.sampleReadyOnlyReview : Self.sampleReview)),
                     isSubmitting: false,
                     failure: nil,
                     providerCapability: scenario == .reviewHosted ? Self.hostedPreparation.providerCapability : Self.applePreparation.providerCapability,
                     showProcessingDebugButtons: scenario == .reviewDebug,
+                    viewOriginal: { partialAction = "Original file requested" },
                     accept: {},
                     reject: {}
                 )
+                .alert(partialAction ?? "", isPresented: Binding(
+                    get: { partialAction != nil }, set: { if !$0 { partialAction = nil } }
+                )) { Button("OK") { partialAction = nil } }
             case .reviewPushed, .startupStorageFailure, .workbookPicker:
                 EmptyView()
             case .documents:
@@ -500,6 +505,15 @@ struct ImportUITestScenarioView: View {
         ),
         sourceFileName: "Health Check - June 2025.pdf"
     )
+
+    private static let emptyReview: ImportResultPresentation = {
+        var output = try! JSONSerialization.jsonObject(with: Data(sampleOutput.utf8)) as! [String: Any]
+        output["validation"] = ["summary": ["totalObservations": 0, "accepted": 0, "rejected": 0, "unsupported": 0], "observations": []]
+        output["extraction"] = ["observations": []]
+        return try! ImportResultPresentation(processedImport: .init(
+            output: String(decoding: try! JSONSerialization.data(withJSONObject: output), as: UTF8.self), documentDate: nil
+        ), sourceFileName: "Health Check - June 2025.pdf")
+    }()
 
     private static let sampleWorkbookReview: ImportResultPresentation = {
         var output = try! JSONSerialization.jsonObject(with: Data(sampleOutput.utf8)) as! [String: Any]

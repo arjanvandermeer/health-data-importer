@@ -1212,6 +1212,33 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertEqual(accept.frame.width, reject.frame.width, accuracy: 1)
     }
 
+    func testOriginalFileActionIsIndependentOfReviewCategoryAndDebugSettings() throws {
+        for scenario in ["reviewDebugOff", "reviewHosted", "partialReview", "reviewReadyOnly"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+            app.launchEnvironment["UI_TEST_EMPTY_REVIEW"] = scenario == "reviewReadyOnly" ? "1" : "0"
+            app.launch()
+            let original = app.buttons["review-view-original-file"]
+            XCTAssertTrue(original.waitForExistence(timeout: 10))
+            XCTAssertEqual(original.label, "View Original File")
+            XCTAssertTrue(original.isHittable)
+            let selection = app.buttons["select-measurement-0"]
+            if selection.exists { selection.tap() }
+            let selectedValue = selection.exists ? selection.value as? String : nil
+            original.tap()
+            let alert = app.alerts["Original file requested"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 3))
+            alert.buttons["OK"].tap()
+            XCTAssertTrue(original.exists)
+            if selection.exists { XCTAssertEqual(selection.value as? String, selectedValue) }
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "original-preview-action-\(scenario)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
     func testWorkbookReviewShowsDistinctTimesAndSelection() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "reviewPushed"

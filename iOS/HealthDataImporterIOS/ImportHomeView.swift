@@ -21,6 +21,7 @@ struct ImportHomeView: View {
     @State private var viewModel: ImportViewModel
     @State private var path: [ImportRoute] = []
     @State private var originalPreviewURL: URL?
+    @State private var originalPreviewFailed = false
     @State private var previewAccess = DocumentPreviewAccess()
     @State private var portraitAssetName: String
     @State private var settings: ImportSettingsStore
@@ -136,6 +137,11 @@ struct ImportHomeView: View {
             refreshModelConfiguration()
         }
         .quickLookPreview($originalPreviewURL)
+        .alert("Original file unavailable", isPresented: $originalPreviewFailed) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("The original file could not be opened. Your review is unchanged. Make the file available in Files and try again.")
+        }
         .onChange(of: originalPreviewURL) { _, newValue in
             if newValue == nil {
                 previewAccess.close()
@@ -363,8 +369,10 @@ struct ImportHomeView: View {
     }
 
     private func previewOriginalDocument() {
-        guard let url = viewModel.originalDocumentURL else { return }
-        previewAccess.open(url)
+        guard let url = viewModel.originalDocumentURL, previewAccess.open(url) else {
+            originalPreviewFailed = true
+            return
+        }
         originalPreviewURL = url
     }
 
@@ -1108,6 +1116,13 @@ struct ImportReviewScreen: View {
                 VStack(alignment: .leading, spacing: 10) {
                     documentContext
                         .id("review-document-context")
+                    Button(action: viewOriginal) {
+                        Text("View Original File")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("review-view-original-file")
                     if result.completeness.isPartial {
                         DocumentCoverageCard(completeness: result.completeness, title: "Partial document", viewOriginal: viewOriginal)
                     }

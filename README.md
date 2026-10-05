@@ -298,6 +298,12 @@ times without offsets use the device's local time zone. Older archives without
 verified times remain date-only. HealthKit requires an instant for date-only
 samples, so the existing local-noon storage convention remains, without displaying
 that convention as an extracted time.
+Every Import Review includes `View Original File` immediately below the document
+title, independently of model, debug controls, or completeness warnings. Preview
+uses the selected source, not OCR/model text, and does not change measurement
+selection. An inaccessible original produces a retryable message without leaving
+review. Any granted file security scope is released when preview closes or the
+screen disappears; preview does not delete a saved original.
 Ready metrics have checkboxes, selected by default. The `Import N Metrics` button
 counts only selected rows. With no selected measurements, it becomes
 `Import Document Only`: the original is archived and appears in Documents without
