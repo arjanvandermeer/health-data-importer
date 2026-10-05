@@ -141,10 +141,17 @@ import HealthDataImporterCore
     model.acceptReview(selectedIndices: [])
     await model.waitForCurrentImport()
     #expect(submissions.values.isEmpty)
-    #expect(model.state.reviewResult != nil)
+    #expect(model.state.completedResult != nil)
+    model.dismissResult()
+    model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await model.waitForCurrentImport()
     model.acceptReview(selectedIndices: [1, 2, 999])
     await model.waitForCurrentImport()
     #expect(submissions.values.isEmpty)
+    #expect(model.state.completedResult != nil)
+    model.dismissResult()
+    model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await model.waitForCurrentImport()
     model.acceptReview(selectedIndices: [0, 1, 2, 999])
     await model.waitForCurrentImport()
     #expect(submissions.values.count == 1)
@@ -1712,24 +1719,43 @@ func staleStoredFileRefreshCannotOverwriteNewerListing(oldFailure: Int) async {
 }
 
 @MainActor
-@Test func reviewWithNoReadyMetricsCannotSubmit() async {
+@Test(arguments: [0, 1, 2])
+func documentOnlyImportArchivesWithoutWritingHealthData(scenario: Int) async {
+    let deselectReady = scenario == 1
     let importCalls = LockedCounter()
-    let dependencies = makeDependencies(
-        process: { _, _, _ in try makeReviewImport(decisions: [.rejected, .unsupported]) },
+    let receipts = LockedHealthKitReceipts()
+    let storedFile = StoredImportedFile(
+        id: UUID(), fileName: "report.pdf", documentDate: "2026-07-05",
+        uploadedAt: Date(timeIntervalSince1970: 1), storedFileName: "stored-report.pdf"
+    )
+    let dependencies = ImportViewModelDependencies(
+        process: { _, _, _ in
+            try makeReviewImport(decisions: scenario == 2 ? [] :
+                (deselectReady ? [.accepted] : [.rejected, .unsupported]))
+        },
+        archive: { processed, _, receipt in
+            receipts.append(receipt)
+            return ArchivedImportResult(processedImport: processed, storedFile: storedFile, archiveWarning: nil)
+        },
         importReadyMetrics: { _ in
             importCalls.increment()
             return HealthKitImportReceipt(objects: [])
-        }
+        },
+        scanStoredFiles: { ImportedFileListing(files: [storedFile], issues: []) },
+        startSecurityScopedAccess: { _ in true }, stopSecurityScopedAccess: { _ in }
     )
     let viewModel = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
 
     viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
     await viewModel.waitForCurrentImport()
-    viewModel.acceptReview()
+    viewModel.acceptReview(selectedIndices: deselectReady ? [] : nil)
+    await viewModel.waitForCurrentImport()
 
     #expect(importCalls.value == 0)
-    #expect(viewModel.reviewFailure?.title == "No metrics are ready")
-    #expect(viewModel.state.reviewResult?.readyObservations.isEmpty == true)
+    #expect(viewModel.reviewFailure == nil)
+    #expect(viewModel.state.completedResult != nil)
+    #expect(viewModel.storedFiles == [storedFile])
+    #expect(receipts.values == [HealthKitImportReceipt(objects: [], measurementKeys: [])])
 }
 
 @MainActor

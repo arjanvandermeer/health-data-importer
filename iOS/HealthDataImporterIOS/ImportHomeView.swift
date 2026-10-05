@@ -1264,8 +1264,16 @@ struct ImportReviewScreen: View {
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
-            .disabled((selectedIndices.isEmpty && !result.isReanalysis) || isSubmitting)
+            .disabled(isSubmitting)
             .accessibilityIdentifier("accept-ready-metrics")
+
+            if selectedIndices.isEmpty && !result.isReanalysis {
+                Text("The original will be saved in Documents. No measurements will be added to Apple Health.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("document-only-import-detail")
+            }
 
             Button(role: .destructive, action: reject) {
                 Text("Reject Import")
@@ -1297,7 +1305,8 @@ struct ImportReviewScreen: View {
     }
 
     private var acceptButtonTitle: String {
-        "Import \(selectedIndices.count) \(selectedIndices.count == 1 ? "Metric" : "Metrics")"
+        if selectedIndices.isEmpty { return "Import Document Only" }
+        return "Import \(selectedIndices.count) \(selectedIndices.count == 1 ? "Metric" : "Metrics")"
     }
 
     private var reanalysisAcceptButtonTitle: String {
