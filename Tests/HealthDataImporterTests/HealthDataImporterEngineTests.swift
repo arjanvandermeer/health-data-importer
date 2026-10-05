@@ -2,6 +2,41 @@ import Foundation
 import Testing
 @testable import HealthDataImporterCore
 
+@Test(arguments: ["", " \t\r\n", "\u{00A0}\u{2003}\n"])
+func emptySourceNeverReachesModelPreparationOrExecution(text: String) async throws {
+    let calls = ModelCallRecorder()
+    let stages = ImportStageRecorder()
+    var pipeline = makePipeline(
+        documentText: text,
+        inferDocumentDate: { _ in
+            Issue.record("Empty source must stop before date inference")
+            return nil
+        },
+        validateInput: { _ in
+            Issue.record("Empty source must stop before input validation")
+            return .allowed
+        }
+    )
+    pipeline.prepareModelRequest = { _, _ in
+        await calls.recordCall()
+        throw PipelineFailure(stage: .reader)
+    }
+    do {
+        _ = try await pipeline.processImport(
+            at: URL(fileURLWithPath: "/tmp/empty.pdf"),
+            configuration: testConfiguration,
+            progress: { await stages.append($0) }
+        )
+        Issue.record("An empty document must not produce an analyzed result")
+    } catch DocumentCompletenessError.noReadableText {
+        // The app distinguishes this recoverable case from access and safety failures.
+    } catch {
+        Issue.record("Expected noReadableText, received \(error)")
+    }
+    #expect(await calls.count == 0)
+    #expect(await stages.stages == [.reading])
+}
+
 @Test func importPipelineUsesModelDocumentDateAndFormatsValidatedOutput() async throws {
     let pipeline = makePipeline(
         modelResult: """

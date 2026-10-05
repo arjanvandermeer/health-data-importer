@@ -190,6 +190,9 @@ struct HealthDataImportPipeline {
         try Task.checkCancellation()
         let document = try readDocument(fileURL)
         guard document.completeness.omissions.isEmpty else { throw DocumentCompletenessError.tooLong }
+        guard !document.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw DocumentCompletenessError.noReadableText
+        }
         let locallyInferredDate = inferDocumentDate(document.text)
         await progress(.validatingInput)
         try Task.checkCancellation()
