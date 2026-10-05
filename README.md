@@ -1,5 +1,21 @@
 # health-data-importer
 
+### Hosted-service build switch
+
+The iOS target defaults to `ENABLE_HOSTED_MODEL=YES`. Set this Xcode build setting
+to `NO` (for example, `xcodebuild ... ENABLE_HOSTED_MODEL=NO`) to build an app with
+only on-device and bring-your-own-model choices. This controls the compile-time
+`HDI_HOSTED_MODEL` condition; do not override that condition separately.
+Disabled builds omit the hosted choice and picker, reject a saved hosted selection
+with an actionable error, and replace bundled AppEnv.local with on-device-only
+configuration. Shared proxy credentials are not included, even when supplied by
+the build environment. User-owned credentials and tokenization options still work.
+Use the same setting for Debug and Release when changing the target in Xcode.
+The switch does not disable the deployed Worker or revoke credentials in older
+builds. While enabled, the existing shared-token risk remains. The App Attest plan
+in Docs/PROXY_DEVICE_AUTH_PLAN.md is superseded by this product decision (#168),
+not implemented by this flag.
+
 A standalone Swift command-line app for importing a local PDF, HTML, or Office document and asking an LLM to extract Apple Health-ready JSON. The current target is macOS, with the identity validation code kept portable for a later iOS app.
 
 For the complete map of the Swift targets, iOS and Apple services, Cloudflare

@@ -8,6 +8,31 @@ import { fileURLToPath } from "node:url";
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "generate-ios-app-env.sh");
 
+test("disabled hosting strips shared configuration even from existing release output", () => {
+  withTemporaryProject(root => {
+    writeFileSync(path.join(root, ".env"), "OPENROUTER_PROXY_AUTH_TOKEN=fictional-file-secret\n");
+    const environment = {
+      ENABLE_HOSTED_MODEL: "NO",
+      OPENROUTER_PROXY_AUTH_TOKEN: "fictional-environment-secret",
+      OPENROUTER_ENDPOINT: "https://proxy.example/v1/chat/completions",
+    };
+    const first = runGeneration(root, { environment, requirement: "require-hosted" });
+    assert.equal(first.result.status, 0, first.result.stderr);
+    writeFileSync(first.output, "OPENROUTER_PROXY_AUTH_TOKEN=stale-secret\n");
+    assert.equal(generate(root, { environment, requirement: "require-hosted" }), "LLM_PROVIDER=apple-foundation\n");
+  });
+});
+
+test("invalid hosting build switch fails closed", () => {
+  withTemporaryProject(root => {
+    for (const value of ["maybe", ""]) {
+      const { result } = runGeneration(root, { environment: { ENABLE_HOSTED_MODEL: value } });
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /ENABLE_HOSTED_MODEL must be YES or NO/);
+    }
+  });
+});
+
 function withTemporaryProject(run) {
   const root = mkdtempSync(path.join(tmpdir(), "health-data-importer-ios-env-"));
   try {

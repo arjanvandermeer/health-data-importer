@@ -5,6 +5,29 @@ import Testing
 @testable import HealthDataImporterAppSupport
 
 @MainActor
+@Test func disabledManagedHostingRejectsStaleSelectionButPreservesAppleAndOwnModels() async throws {
+    let fixture = SelectionFixture()
+    defer { fixture.clean() }
+    let store = fixture.store()
+    let hosted = LLMConfiguration(apiKey: "", model: "hosted", apiKeySource: "test")
+    let rejected = store.resolve(tokenizeModelData: true, allowManagedHostedModel: false) { hosted }
+    #expect(rejected.configuration == nil)
+    #expect(rejected.failure?.message.contains("disabled in this build") == true)
+    #expect(store.resolve(tokenizeModelData: true, allowManagedHostedModel: true) { hosted }.configuration == hosted)
+    let apple = LLMConfiguration(provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "on-device")
+    #expect(store.resolve(tokenizeModelData: false, allowManagedHostedModel: false) { apple }.configuration == apple)
+    try await fixture.save(store)
+    let own = store.resolve(tokenizeModelData: false, allowManagedHostedModel: false) {
+        Issue.record("A user-owned model must not resolve shared hosting")
+        return hosted
+    }
+    #expect(own.failure == nil)
+    #expect(own.configuration?.apiKey == "fictional-secret")
+    #expect(own.configuration?.hostedAuthentication == .directAPIKey)
+    #expect(own.configuration?.tokenizeModelData == false)
+}
+
+@MainActor
 @Test func ownSelectionPersistsOnlyMetadataAndResolvesFreshEndpointBoundKeys() async throws {
     let fixture = SelectionFixture()
     defer { fixture.clean() }

@@ -1,5 +1,14 @@
 # Proxy device authentication: proposed implementation for #168
 
+Superseded by maintainer decision on 5 October 2026: offer on-device and
+bring-your-own-model operation, with the shared hosted option controlled by the
+iOS `ENABLE_HOSTED_MODEL` build setting (currently YES). NO compiles out its
+selection UI, blocks stale hosted selections and excludes shared credentials from
+the generated app environment. This plan is retained as historical design only;
+it is not an implementation requirement for closing the revised #168. The shared
+token risk remains in enabled and previously distributed builds. Disabling a new
+build does not revoke old tokens or shut down the Worker.
+
 Status: design only; not implemented or deployed. The app still uses the existing
 shared proxy bearer token. This document does not claim that the remaining public
 distribution authentication risk is fixed.

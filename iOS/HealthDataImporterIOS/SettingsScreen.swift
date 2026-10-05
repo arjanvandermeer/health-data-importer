@@ -50,11 +50,13 @@ struct SettingsScreen: View {
                     subtitle: "On-device · Private",
                     value: .appleFoundation
                 )
+                #if HDI_HOSTED_MODEL
                 modelChoice(
                     title: "Hosted model",
                     subtitle: settings.tokenizeModelData ? "Tokenized data leaves this device" : "Untokenized data leaves this device",
                     value: .hosted
                 )
+                #endif
                 Button {
                     isConfiguringModel = true
                 } label: {
@@ -78,6 +80,7 @@ struct SettingsScreen: View {
                 .accessibilityValue(ownModel.isEnabled || isConfiguringModel ? "Selected" : "Not selected")
                 .accessibilityAddTraits(ownModel.isEnabled || isConfiguringModel ? .isSelected : [])
 
+                #if HDI_HOSTED_MODEL
                 if settings.modelSelection == .hosted && !ownModel.isEnabled && !isConfiguringModel {
                     Picker("Hosted model", selection: $settings.hostedModel) {
                         if settings.hostedModel.modelID == nil {
@@ -93,6 +96,7 @@ struct SettingsScreen: View {
                         tokenizeModelData: settings.tokenizeModelData
                     )
                 }
+                #endif
                 if ownModel.isEnabled || isConfiguringModel {
                     NavigationLink {
                         OwnModelConfigurationScreen(selection: ownModel)
