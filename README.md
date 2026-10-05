@@ -299,7 +299,11 @@ verified times remain date-only. HealthKit requires an instant for date-only
 samples, so the existing local-noon storage convention remains, without displaying
 that convention as an extracted time.
 Ready metrics have checkboxes, selected by default. The `Import N Metrics` button
-counts only selected rows and is disabled at zero. Only those selected observation
+counts only selected rows. With no selected measurements, it becomes
+`Import Document Only`: the original is archived and appears in Documents without
+requesting or writing Apple Health data. This also works when extraction returns
+no measurements or all measurements are rejected/unsupported. Rejecting the import
+still discards the pending import instead. Only selected accepted observation
 identities reach the HealthKit writer. Rejected, unsupported, and already-saved
 rows cannot be selected. The post-parsing header retains only the document title;
 destination/privacy disclosures remain before and during analysis.
