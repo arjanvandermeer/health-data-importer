@@ -304,7 +304,11 @@ struct HealthKitMetricMapping: Decodable, Sendable {
     }
 
     private static func normalizeUnit(_ value: String) -> String {
-        value.lowercased()
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A single balanced wrapper is presentation, not part of the unit.
+        let unwrapped = trimmed.hasPrefix("(") && trimmed.hasSuffix(")")
+            ? String(trimmed.dropFirst().dropLast()) : trimmed
+        return unwrapped.lowercased()
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "·", with: "")
             .replacingOccurrences(of: "_", with: "")

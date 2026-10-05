@@ -57,21 +57,32 @@ struct SourceEvidenceVerifier {
         guard let measurement = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else {
             return []
         }
+        var layouts = [(regex: measurement, valueGroup: 1, unitGroup: 2)]
+        if let unit, unit.hasPrefix("("), unit.hasSuffix(")") {
+            let prefixPattern = "(?<![\\p{L}\\p{N}_])(?:" + label + ")"
+                + "[ \\t]*(" + whitespacePattern(unit) + ")"
+                + #"[ \t]*[:=]?[ \t]*("# + valuePattern + #")(?![\p{L}\p{N}_.,/])"#
+            if let prefix = try? NSRegularExpression(pattern: prefixPattern, options: .caseInsensitive) {
+                layouts.append((regex: prefix, valueGroup: 2, unitGroup: 1))
+            }
+        }
         let nsSource = source as NSString
         var results: [ObservationSourceEvidence] = []
         var seen = Set<String>()
         for quoteMatch in quotes {
-            for match in measurement.matches(in: source, range: quoteMatch.range) {
-            let evidence = ObservationSourceEvidence(
-                sourceOffset: match.range.location,
-                sourceLength: match.range.length,
-                originalValue: nsSource.substring(with: match.range(at: 1)),
-                originalUnit: unit == nil ? nil : nsSource.substring(with: match.range(at: 2))
-            )
-            if seen.insert(evidence.occurrenceID).inserted { results.append(evidence) }
+            for layout in layouts {
+                for match in layout.regex.matches(in: source, range: quoteMatch.range) {
+                    let evidence = ObservationSourceEvidence(
+                        sourceOffset: match.range.location,
+                        sourceLength: match.range.length,
+                        originalValue: nsSource.substring(with: match.range(at: layout.valueGroup)),
+                        originalUnit: unit == nil ? nil : nsSource.substring(with: match.range(at: layout.unitGroup))
+                    )
+                    if seen.insert(evidence.occurrenceID).inserted { results.append(evidence) }
+                }
             }
         }
-        return results
+        return results.sorted { $0.sourceOffset < $1.sourceOffset }
     }
 
     func validate(_ output: ValidationOutput, source: String) throws -> ValidationOutput {
