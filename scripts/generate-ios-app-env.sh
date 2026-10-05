@@ -19,6 +19,17 @@ done
 
 mkdir -p "$(dirname "$output_path")"
 
+case "${ENABLE_HOSTED_MODEL-YES}" in
+    YES) ;;
+    NO)
+        # Replace stale output as well as ignoring all configured shared credentials.
+        printf 'LLM_PROVIDER=apple-foundation\n' > "$output_path"
+        chmod 644 "$output_path"
+        exit 0
+        ;;
+    *) echo "ENABLE_HOSTED_MODEL must be YES or NO." >&2; exit 2 ;;
+esac
+
 if [[ ${#input_files[@]} -eq 0 ]]; then
     input_files+=(/dev/null)
 fi

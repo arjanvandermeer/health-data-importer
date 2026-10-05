@@ -313,7 +313,12 @@ struct ImportHomeView: View {
     }
 
     private static func configuration(for settings: ImportSettingsSnapshot, ownModel: OwnModelSelectionStore) -> OwnModelSelectionStore.Resolution {
-        ownModel.resolve(tokenizeModelData: settings.tokenizeModelData) {
+        #if HDI_HOSTED_MODEL
+        let allowManagedHostedModel = true
+        #else
+        let allowManagedHostedModel = false
+        #endif
+        return ownModel.resolve(tokenizeModelData: settings.tokenizeModelData, allowManagedHostedModel: allowManagedHostedModel) {
             settings.configuration(environment: EnvLoader.loadLLMConfiguration())
         }
     }

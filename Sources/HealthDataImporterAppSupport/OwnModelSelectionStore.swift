@@ -72,10 +72,15 @@ public final class OwnModelSelectionStore {
 
     public func resolve(
         tokenizeModelData: Bool,
+        allowManagedHostedModel: Bool = true,
         existingConfiguration: () -> LLMConfiguration
     ) -> Resolution {
         guard isEnabled else {
-            return Resolution(configuration: existingConfiguration(), failure: nil)
+            let existing = existingConfiguration()
+            guard allowManagedHostedModel || existing.provider == .appleFoundation else {
+                return unavailable("Hosted models are disabled in this build. Select an on-device model or configure your own model in Settings.")
+            }
+            return Resolution(configuration: existing, failure: nil)
         }
         guard let configuration else {
             return unavailable(OwnModelSelectionError.setupRequired.localizedDescription)
