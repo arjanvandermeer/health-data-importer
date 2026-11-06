@@ -240,7 +240,7 @@ retrievable image is deliberately retained rather than copied incompletely.
 | `ci.yml` | Push to `main`; Ubuntu plus macOS | Full portable and Apple quality gates. The macOS job includes the simulator build and is the expensive path. |
 | `openrouter-pr-review.yml` | PR events, two daily recovery schedules, manual; Ubuntu plus conditional macOS | Trusted validation and owner-only automated review. Apple validation is selected from changed paths. |
 | `live-model-canary.yml` | Daily and manual; macOS | Repeated live provider regressions. Consumes model calls and macOS minutes. |
-| `mutation.yml` | Manual; macOS | Currently fails explicitly because no trusted pinned mutation runner is available. |
+| `mutation.yml` | Manual; macOS | Runs the checksum-pinned, smoke-verified runner on five critical files and enforces the unchanged 40% floor per file. |
 | `testflight-feedback.yml` | Apple dispatch, daily recovery, manual; Ubuntu | Copies TestFlight feedback. Does not build iOS. |
 
 All third-party Actions must remain pinned to immutable commit SHAs. Keep the
@@ -288,7 +288,11 @@ The gate runs Swift warnings-as-errors, Swift tests and coverage, an iOS
 simulator build, JavaScript governance tests, corpus checks, Worker tests and
 coverage, PR-reviewer tests, credential scanning, and diff hygiene. Live model
 checks remain separate because they require secrets and incur external cost.
-Mutation testing is currently unavailable and must be reported as skipped.
+Mutation testing is a separate manual workflow, not part of this gate. See the
+[runner review](MUTATION_RUNNER_REVIEW.md) and the exact-SHA
+[6 November qualification](MUTATION_QUALIFICATION_2026-11-06.md) for its scope,
+retained evidence, survivors and timeout limitations. A passing score does not
+complete survivor assessment or establish whole-application mutation coverage.
 
 Do not merge a failing required check, reduce thresholds, overwrite approved
 fixtures without explaining the behavior change, or pick up an issue labeled

@@ -79,6 +79,35 @@ func emptySourceNeverReachesModelPreparationOrExecution(text: String) async thro
     #expect(processed.documentDate == "2026-06-01")
 }
 
+@Test(arguments: [false, true], [false, true])
+func partialConsentMetadataRequiresBothPartialSourceAndExplicitAcceptance(
+    isPartial: Bool, acceptingPartialInput: Bool
+) async throws {
+    let completeness = isPartial ? DocumentCompleteness(pages: [
+        .init(number: 1, status: .readable),
+        .init(number: 2, status: .noExtractableText)
+    ]) : .complete
+    let pipeline = makePipeline(completeness: completeness)
+    let prepared = try await pipeline.prepareImport(
+        at: URL(fileURLWithPath: "/tmp/fictional-consent.pdf"), configuration: testConfiguration
+    )
+    if isPartial && !acceptingPartialInput {
+        await #expect(throws: DocumentCompletenessError.self) {
+            try await pipeline.processPreparedImport(
+                prepared, configuration: testConfiguration, acceptingPartialInput: acceptingPartialInput
+            )
+        }
+        return
+    }
+    let processed = try await pipeline.processPreparedImport(
+        prepared, configuration: testConfiguration, acceptingPartialInput: acceptingPartialInput
+    )
+    let output = try #require(JSONSerialization.jsonObject(with: Data(processed.output.utf8)) as? [String: Any])
+    #expect(output["partialInputAccepted"] as? Bool == (isPartial && acceptingPartialInput))
+    let metadata = try #require(output["documentCompleteness"] as? [String: Any])
+    #expect((metadata["pages"] as? [[String: Any]])?.count == completeness.pages.count)
+}
+
 @Test func importPipelineReadsDocumentTextBeforeInferringDate() async throws {
     let expectedText = "Report date 5 July 2026"
     let pipeline = makePipeline(
@@ -373,6 +402,7 @@ private let testConfiguration = LLMConfiguration(
 
 private func makePipeline(
     documentText: String = "Report date 1 June 2026",
+    completeness: DocumentCompleteness = .complete,
     modelResult: String = "{\"patient\":{},\"observations\":[]}",
     locallyInferredDate: String? = nil,
     promptSource: PromptSource = .builtInDefault,
@@ -389,7 +419,8 @@ private func makePipeline(
                 text: documentText,
                 originalCharacterCount: documentText.count,
                 visibleCharacterCount: documentText.count,
-                wasTruncated: false
+                wasTruncated: false,
+                completeness: completeness
             )
         },
         inferDocumentDate: inferDocumentDate ?? { _ in locallyInferredDate },
