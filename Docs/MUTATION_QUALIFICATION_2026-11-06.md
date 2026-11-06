@@ -107,3 +107,39 @@ No live-model request, signed-device check, visual-baseline approval, production
 Quick Look qualification, release build or TestFlight distribution is established
 by these offline mutation runs. No source health document, credential or patient
 content belongs in the qualification evidence.
+
+## Storage Timeout Checkpoint Follow-Up
+
+After the partial qualification merged, an isolated probe on main
+`16bbf28205d3be08f26c71fb36175c0b30362340` applied only the reported
+`originalRemovedAt == nil` to `!= nil` mutation. With the existing test source,
+the credential-cleared full offline test command reached the unchanged
+120-second limit. The re-analysis cancellation test was waiting without a
+deadline for retrieval to start, although the inverted original-presence flag
+had already caused the view model to reject re-analysis before retrieval.
+
+The test now requires both retrieval-start and retrieval-return signals within
+five seconds. Missing signals fail the test; they do not skip any assertions or
+permit successful completion. Failure cleanup cancels the import and releases
+the retrieval gate. All existing checks for single retrieval, no processing,
+temporary-file cleanup and cancelled state remain. Production source, provider
+timeouts and mutation limits are unchanged.
+
+A bounded overload of the test-only `AsyncSignal` checks a monotonic deadline
+and cancellation without leaving an uncancellable continuation. Seven new
+regressions cover an existing signal, an expired/missing signal, deterministic
+clock advancement, delivery while paused, cancellation, pause failure and
+invalid/non-finite deadlines. The legacy indefinite overload is unchanged for
+other tests; this is not a claim that every asynchronous test wait is bounded.
+
+With the checkpoint changes, the same deliberate mutant completed the full
+offline test command with assertion failures instead of a timeout. The named
+re-analysis test reported its missing-start assertion after 5.740 seconds;
+the previously unflushed date/source tests also completed. The correct
+production source passes the focused tests. The deliberate source mutation was
+restored in the disposable checkout and is not part of the published changes.
+
+Fresh scored storage-only evidence, exact candidate SHA and full quality-gate
+results must be linked from the follow-up PR/issue before promoting this
+historical timeout to an assertion kill. The historical report remains intact.
+The 13 tokenizer survivors and storage-lock survivor remain separate open work.

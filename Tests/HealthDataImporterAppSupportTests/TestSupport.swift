@@ -272,6 +272,24 @@ actor AsyncSignal {
         }
     }
 
+    func wait(
+        timeout: TimeInterval,
+        uptime: @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        pause: @Sendable () async throws -> Void = { try await Task.sleep(for: .milliseconds(10)) }
+    ) async -> Bool {
+        guard timeout.isFinite, timeout >= 0 else { return false }
+        let deadline = uptime() + timeout
+        while !isSignaled {
+            guard !Task.isCancelled, uptime() < deadline else { return false }
+            do {
+                try await pause()
+            } catch {
+                return false
+            }
+        }
+        return !Task.isCancelled
+    }
+
     func signal() {
         guard !isSignaled else {
             return
