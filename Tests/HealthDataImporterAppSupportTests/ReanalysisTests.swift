@@ -41,19 +41,25 @@ private actor ReanalysisDirectoryProbe {
     ))
     let file = reanalysisFile(receipt: .init(objects: [oldObject]))
     model.reanalyse(file)
-    await started.wait()
-    model.reanalyse(file) // A second tap cannot start another active retrieval.
-    model.cancelImport()
-    await release.signal()
-    await returned.wait()
-    await model.waitForCurrentImport()
-    let directory = try #require(await directories.directory)
-    for _ in 0..<100 where FileManager.default.fileExists(atPath: directory.path) {
-        try await Task.sleep(for: .milliseconds(10))
+    do {
+        try #require(await started.wait(timeout: 5), "Re-analysis retrieval never started.")
+        model.reanalyse(file) // A second tap cannot start another active retrieval.
+        model.cancelImport()
+        await release.signal()
+        try #require(await returned.wait(timeout: 5), "Cancelled retrieval never returned.")
+        await model.waitForCurrentImport()
+        let directory = try #require(await directories.directory)
+        for _ in 0..<100 where FileManager.default.fileExists(atPath: directory.path) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+        #expect(processes.value == 0)
+        #expect(model.state == .cancelled)
+    } catch {
+        model.cancelImport()
+        await release.signal()
+        throw error
     }
-    #expect(!FileManager.default.fileExists(atPath: directory.path))
-    #expect(processes.value == 0)
-    #expect(model.state == .cancelled)
 }
 
 @MainActor
