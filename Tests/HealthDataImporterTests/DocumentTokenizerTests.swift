@@ -121,6 +121,64 @@ func decimalBeforeUnknownSuffixKeepsItsCompleteNumericSpan(source: String) throw
     #expect(tokenizer.detokenize(result.redactedText) == source)
 }
 
+@Test(arguments: ["Dr", "Prof"])
+func emailRedactionWinsWhenAnHonorificNameStartsBeforeIt(honorific: String) throws {
+    let email = "Alex.Sample1985@example.org"
+    try expectSingleOverlapRedaction(
+        source: "Doctor: \(honorific) \(email)", original: email,
+        redacted: "Doctor: \(honorific) TOKEN_EMAIL_ADDRESS",
+        token: "TOKEN_EMAIL_ADDRESS", kind: .email
+    )
+}
+
+@Test(arguments: ["Dr", "Prof"])
+func urlRedactionWinsWhenAnHonorificNameStartsBeforeIt(honorific: String) throws {
+    let url = "Https://example.org/report1985"
+    try expectSingleOverlapRedaction(
+        source: "Doctor: \(honorific) \(url)", original: url,
+        redacted: "Doctor: \(honorific) TOKEN_URL",
+        token: "TOKEN_URL", kind: .url
+    )
+}
+
+@Test(arguments: ["\u{00E9}", "\u{03A9}"])
+func emailRedactionWinsWhenAUnicodeIdentifierStartsBeforeIt(prefix: String) throws {
+    let email = "12alex@example.org"
+    try expectSingleOverlapRedaction(
+        source: "Record \u{1F9EA}: \(prefix)\(email)", original: email,
+        redacted: "Record \u{1F9EA}: \(prefix)TOKEN_EMAIL_ADDRESS",
+        token: "TOKEN_EMAIL_ADDRESS", kind: .email
+    )
+}
+
+@Test func identifierRedactionWinsWhenAnHonorificNameStartsBeforeIt() throws {
+    try expectSingleOverlapRedaction(
+        source: "Doctor: Dr Abc123", original: "Abc123",
+        redacted: "Doctor: Dr TOKEN_AAAA", token: "TOKEN_AAAA", kind: .identifier
+    )
+}
+
+private func expectSingleOverlapRedaction(
+    source: String, original: String, redacted: String,
+    token: String, kind: DocumentRedactionKind
+) throws {
+    let tokenizer = try DocumentTokenizer()
+    let result = try tokenizer.tokenizeWithAudit(source)
+    let sourceRange = (source as NSString).range(of: original)
+
+    #expect(sourceRange.location != NSNotFound)
+    #expect(result.redactedText == redacted)
+    #expect(!result.redactedText.contains(original))
+    #expect(tokenizer.tokenMap == [token: original])
+    #expect(result.audit.countsByKind == [kind: 1])
+    #expect(result.audit.entries == [DocumentRedactionAuditEntry(
+        kind: kind, token: token,
+        utf16Location: sourceRange.location, utf16Length: sourceRange.length
+    )])
+    #expect(!String(describing: result.audit).contains(original))
+    #expect(tokenizer.detokenize(result.redactedText) == source)
+}
+
 @Test func rejectsFileNameThatAlreadyContainsReservedTokens() throws {
     let tokenizer = try DocumentTokenizer()
 
