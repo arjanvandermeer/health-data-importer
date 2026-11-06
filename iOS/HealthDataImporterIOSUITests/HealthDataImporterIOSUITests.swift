@@ -657,6 +657,69 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testActionFrameObservationUsesSettledRootAfterDelayedLayout() throws {
+        let initial = actionFrames(rootWidth: 102, buttonWidth: 70)
+        let settled = actionFrames(rootWidth: 402, buttonWidth: 370)
+        let result = try observeFrameSequence([initial, settled])
+
+        XCTAssertEqual(result.frames, settled)
+        XCTAssertEqual(result.frames?.root.insetBy(dx: 16, dy: 0).width, 370)
+        XCTAssertGreaterThanOrEqual(result.elapsed, 0.4)
+    }
+
+    func testActionFrameObservationRestartsSettlingWhenOnlyButtonMoves() throws {
+        let initial = actionFrames(rootWidth: 402, buttonWidth: 70)
+        let settled = actionFrames(rootWidth: 402, buttonWidth: 370)
+        let result = try observeFrameSequence([initial, initial, settled])
+
+        XCTAssertEqual(result.frames, settled)
+        XCTAssertGreaterThanOrEqual(result.elapsed, 0.5)
+    }
+
+    func testActionFrameObservationDiscardsMissingAndInvalidFrames() throws {
+        let settled = actionFrames(rootWidth: 402, buttonWidth: 370)
+        for invalid in [
+            nil,
+            actionFrames(rootWidth: 0, buttonWidth: 370),
+            actionFrames(rootWidth: 402, buttonWidth: .infinity)
+        ] as [ActionFrames?] {
+            let result = try observeFrameSequence([settled, settled, invalid, settled])
+            XCTAssertEqual(result.frames, settled)
+            XCTAssertGreaterThanOrEqual(result.elapsed, 0.6)
+        }
+    }
+
+    func testActionFrameObservationReturnsStableIncorrectGeometryForAssertion() throws {
+        let incorrect = actionFrames(rootWidth: 402, buttonWidth: 70)
+        let result = try observeFrameSequence([incorrect])
+
+        // Settling must not wait for a layout defect to turn into a passing layout.
+        XCTAssertEqual(result.frames, incorrect)
+        XCTAssertGreaterThan(
+            abs(try XCTUnwrap(result.frames).button.width - 370),
+            2
+        )
+    }
+
+    func testActionFrameObservationTimesOutWithoutAcceptingMovingOrMissingFrames() throws {
+        let moving = (0..<20).map { actionFrames(rootWidth: CGFloat(400 + $0), buttonWidth: 370) }
+        for samples in [moving.map(Optional.some), [nil]] {
+            let result = try observeFrameSequence(samples, timeout: 1)
+            XCTAssertNil(result.frames)
+            XCTAssertGreaterThanOrEqual(result.elapsed, 1)
+            XCTAssertLessThan(result.elapsed, 1.2)
+        }
+    }
+
+    func testActionFrameObservationPropagatesSnapshotFailures() {
+        enum SnapshotFailure: Error { case unavailable }
+        XCTAssertThrowsError(try waitForSettledActionFrames(observe: {
+            throw SnapshotFailure.unavailable
+        })) { error in
+            XCTAssertTrue(error is SnapshotFailure)
+        }
+    }
+
     func testAuditedContentActionsFillTheirResponsiveColumns() throws {
         try assertFullWidthActions(
             scenario: "upload",
@@ -1870,30 +1933,40 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launchEnvironment.merge(launchEnvironment) { _, new in new }
         app.launchArguments += launchArguments
         app.launch()
+        defer { app.terminate() }
 
         let root = app.descendants(matching: .any)[rootIdentifier]
         XCTAssertTrue(root.waitForExistence(timeout: 10), app.debugDescription)
-        let expectedFrame = root.frame.insetBy(dx: horizontalInset, dy: 0)
 
         for identifier in buttonIdentifiers {
             let button = app.buttons[identifier]
             XCTAssertTrue(button.waitForExistence(timeout: 10))
             XCTAssertTrue(reveal(button, in: app), "\(identifier) is not visible or hittable.")
+            let frames = try XCTUnwrap(waitForSettledActionFrames {
+                // Both frames belong to one accessibility snapshot, taken after scrolling.
+                let snapshot = try app.snapshot()
+                guard let root = self.snapshotElement(in: snapshot, identifier: rootIdentifier),
+                      let button = self.snapshotElement(in: snapshot, identifier: identifier, type: .button) else {
+                    return nil
+                }
+                return ActionFrames(root: root.frame, button: button.frame)
+            }, "\(identifier) and its content column did not settle within five seconds.")
+            let expectedFrame = frames.root.insetBy(dx: horizontalInset, dy: 0)
             XCTAssertEqual(
-                button.frame.width,
+                frames.button.width,
                 expectedFrame.width,
                 accuracy: 2,
                 "\(identifier) must fill the responsive content column."
             )
             XCTAssertEqual(
-                button.frame.midX,
+                frames.button.midX,
                 expectedFrame.midX,
                 accuracy: 1,
                 "\(identifier) must align with the content column on both edges."
             )
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(frames.button.height, 44)
             if scenario == "processingFailed", launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] == nil {
-                XCTAssertEqual(button.frame.height, 50, accuracy: 2)
+                XCTAssertEqual(frames.button.height, 50, accuracy: 2)
             }
         }
 
@@ -1901,6 +1974,82 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         screenshot.name = screenshotName ?? "full-width-actions-\(scenario)"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        app.terminate()
     }
+
+    private func snapshotElement(
+        in snapshot: any XCUIElementSnapshot,
+        identifier: String,
+        type: XCUIElement.ElementType? = nil
+    ) -> (any XCUIElementSnapshot)? {
+        if snapshot.identifier == identifier, type == nil || snapshot.elementType == type {
+            return snapshot
+        }
+        for child in snapshot.children {
+            if let match = snapshotElement(in: child, identifier: identifier, type: type) {
+                return match
+            }
+        }
+        return nil
+    }
+
+    private func actionFrames(rootWidth: CGFloat, buttonWidth: CGFloat) -> ActionFrames {
+        ActionFrames(
+            root: CGRect(x: 0, y: 0, width: rootWidth, height: 800),
+            button: CGRect(x: 16, y: 200, width: buttonWidth, height: 50)
+        )
+    }
+
+    private func observeFrameSequence(
+        _ samples: [ActionFrames?],
+        timeout: TimeInterval = 2
+    ) throws -> (frames: ActionFrames?, elapsed: TimeInterval) {
+        var step = 0
+        let frames = waitForSettledActionFrames(
+            timeout: timeout,
+            now: { Double(step) / 10 },
+            pause: { step += 1 },
+            observe: { samples[min(step, samples.count - 1)] }
+        )
+        return (frames, Double(step) / 10)
+    }
+}
+
+private struct ActionFrames: Equatable {
+    let root: CGRect
+    let button: CGRect
+
+    var isMeasurable: Bool {
+        [root, button].allSatisfy { frame in
+            frame.width > 0 && frame.height > 0
+                && [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite)
+        }
+    }
+}
+
+private func waitForSettledActionFrames(
+    timeout: TimeInterval = 5,
+    now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+    pause: () -> Void = { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+    observe: () throws -> ActionFrames?
+) rethrows -> ActionFrames? {
+    let deadline = now() + timeout
+    var candidate: ActionFrames?
+    var stableSince = now()
+    while now() < deadline {
+        let frames = try observe()
+        let observedAt = now()
+        guard observedAt < deadline else { return nil }
+        if let frames, frames.isMeasurable {
+            if frames != candidate {
+                candidate = frames
+                stableSince = observedAt
+            } else if observedAt - stableSince >= 0.3 {
+                return frames
+            }
+        } else {
+            candidate = nil
+        }
+        pause()
+    }
+    return nil
 }
