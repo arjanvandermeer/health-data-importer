@@ -1,0 +1,47 @@
+# Platform Adapter Coverage
+
+## Scope and Baseline
+
+This inventory supports issue [#294](https://github.com/arjanvandermeer/health-data-importer/issues/294),
+starting at main `1870c0629ec5b54a5085c852c2275445da0e4d93`.
+It separates deterministic adapter tests from actual SDK/device integration.
+It does not reopen accepted #170, #208 or #259 work or claim full issue completion.
+
+| Boundary | Existing evidence | Remaining scope |
+| --- | --- | --- |
+| Identity validation and unavailable sources | `IdentityValidationTests.swift` covers provider injection, unavailable-source reports, name/date conflicts and missing document dates. | Actual Contacts and HealthKit permission/reader errors were not exercised by those validator tests. |
+| macOS Contacts My Card | This follow-up adds synthetic tests against the production reader's injected authorization and contact-fetch operations. | Real permission dialogs, system My Card access and platform callback behavior remain integration checks. |
+| iOS Contacts identity | `IOSActiveUserIdentityProvider` intentionally skips My Card lookup; no iOS Contacts access is added. | Do not require a nonexistent iOS My Card API. |
+| HealthKit identity | The date-of-birth reader handles unavailable data/type, incomplete components and authorization/read errors. | These SDK reader paths still need deterministic injectable coverage. |
+| HealthKit import orchestration | `HealthKitImportTests.swift` covers availability/denial, authorization errors, partial-save failure/retry, cancellation, exact payloads and stable references. | Mock store tests do not establish coverage of the iOS system adapter's query/save/delete callbacks or error mapping. |
+| HealthKit deletion | `ImportedDocumentDeletionTests.swift` covers absent objects, partial deletion/retry, cancellation and preservation of cloud data on failure. | Actual `HKHealthStore.deleteObjects` failure/count callbacks remain unqualified. |
+| HealthKit metadata | `HealthKitSampleMetadataTests.swift` checks shared metadata in native quantity and pressure samples, legacy metadata and identity wiring. | This is not signed-device persistence or SDK save-failure validation. |
+| Apple Foundation components | `AppleFoundationComponentTests.swift` and `AppleFoundationRequestBudgetTests.swift` exercise availability descriptions, options, generated content, complete-request budgets and injected token counts. | Real session generation/orchestration and cancellation still need deterministic boundary coverage; component tests are not live-model validation. |
+
+## Contacts Reader Follow-Up
+
+The production macOS reader accepts optional internal authorization and My Card
+fetch functions. With neither supplied, it uses the same `CNContactStore` request
+and the same six keys as before. Nothing is exposed as a public setting or API.
+The reader still requests authorization before fetching contact data. The iOS
+skip and unsupported-platform behavior are unchanged.
+
+The tests construct synthetic contacts in memory, without calling Contacts
+authorization or reading a system contact. They cover:
+
+- denied permission and authorization errors without any contact fetch;
+- denied authorization, absent My Card, other Contacts errors, foreign-domain
+  errors with matching numeric codes and cancellation errors during fetch;
+- generic statuses that do not reveal underlying private error descriptions;
+- full-name priority, nickname and organization fallbacks, whitespace trimming;
+- missing, full, yearless and incomplete birthdays with exact existing statuses;
+- the requested key set and authorization-before-fetch ordering.
+
+No extraction, numeric/unit/date/source evidence, fixtures, thresholds or user
+behavior is intentionally changed. This pass does not qualify Contacts callback
+completion, HealthKit SDK failures or Foundation session cancellation, and #294
+must remain open for those requirements.
+
+Validation results and exact candidate SHA are recorded in the linked PR and
+issue after running the complete quality gate. No device or live-model result is
+implied by this inventory.

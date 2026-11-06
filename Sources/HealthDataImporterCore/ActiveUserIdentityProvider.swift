@@ -139,13 +139,16 @@ private enum LocalAccountIdentityReader {
     }
 }
 
-private enum MacOSContactsMeCardReader {
-    static func read() async -> (name: String?, dateOfBirth: String?, status: String) {
-        #if os(macOS) && canImport(Contacts)
+enum MacOSContactsMeCardReader {
+    #if os(macOS) && canImport(Contacts)
+    static func read(
+        requestingAccess: ((CNContactStore) async throws -> Bool)? = nil,
+        contactReader: ((CNContactStore, [CNKeyDescriptor]) throws -> CNContact)? = nil
+    ) async -> (name: String?, dateOfBirth: String?, status: String) {
         let store = CNContactStore()
 
         do {
-            let granted = try await requestAccess(store: store)
+            let granted = try await (requestingAccess ?? requestAccess(store:))(store)
             guard granted else {
                 return (nil, nil, "Contacts permission was not granted, so My Card identity was skipped.")
             }
@@ -159,7 +162,7 @@ private enum MacOSContactsMeCardReader {
                 CNContactBirthdayKey
             ] as [CNKeyDescriptor]
 
-            let contact = try store.unifiedMeContactWithKeys(toFetch: keys)
+            let contact = try (contactReader ?? { try $0.unifiedMeContactWithKeys(toFetch: $1) })(store, keys)
             let birthday = isoDate(from: contact.birthday)
             let name = [contact.givenName, contact.middleName, contact.familyName]
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -196,12 +199,8 @@ private enum MacOSContactsMeCardReader {
         } catch {
             return (nil, nil, friendlyStatus(for: error))
         }
-        #else
-        return (nil, nil, "Contacts My Card lookup is unavailable for this build target.")
-        #endif
     }
 
-    #if os(macOS) && canImport(Contacts)
     private static func isoDate(from components: DateComponents?) -> String? {
         guard let components,
               let month = components.month,
@@ -242,6 +241,10 @@ private enum MacOSContactsMeCardReader {
                 }
             }
         }
+    }
+    #else
+    static func read() async -> (name: String?, dateOfBirth: String?, status: String) {
+        (nil, nil, "Contacts My Card lookup is unavailable for this build target.")
     }
     #endif
 }
