@@ -1,0 +1,109 @@
+# Current-main mutation qualification
+
+## Baseline and provenance
+
+Issue: [#293](https://github.com/arjanvandermeer/health-data-importer/issues/293).
+This is partial qualification work, not a claim that the issue is complete.
+
+The unchanged manual workflow ran on main commit
+`19dc2ed8a6b511c445411c001c5273e0929b19d5`:
+[run 42208863874](https://github.com/arjanvandermeer/health-data-importer/actions/runs/42208863874).
+All five jobs completed successfully. The workflow retains each file's raw JSON,
+adapted outcomes, HTML, survivor list, score, provenance and tool/smoke/mutation
+logs for 14 days. Download them before expiry; this document is not a substitute
+for the raw evidence.
+
+All five downloaded provenance records were checked against the run SHA, the
+checked-in tool pin and compatibility-patch SHA-256. Each records the empty
+working-tree diff hash
+`e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
+Every activation smoke report contains exactly six assertion kills and one
+survivor, with no other outcome. The reviewed wrapper checks their exact operator
+and line identities before allowing project mutation execution.
+
+No tool, patch, mutation operator, scope, test selection or 40% floor was changed.
+Timeouts remain in the denominator, not in the assertion-kill count. Crashes and
+compile errors are not silently accepted as kills.
+
+## Current-main baseline results
+
+| File | Assertion Kills | Survivors | Timeouts | Score |
+| --- | ---: | ---: | ---: | ---: |
+| HealthDataImporterEngine.swift | 2 | 1 | 0 | 66.67% |
+| DocumentTokenizer.swift | 26 | 18 | 0 | 59.09% |
+| HealthKitValidation.swift | 1 | 0 | 0 | 100.00% |
+| PromptInjectionValidator.swift | 23 | 1 | 0 | 95.83% |
+| ImportedFileStore.swift | 17 | 6 | 1 | 70.83% |
+
+There are 96 scored points: 69 assertion kills, 26 survivors and one timeout.
+No scope reports no-coverage, compile-error or infrastructure-crash outcomes.
+The counts match the historical 3 October local qualification, but this is new
+exact-main workflow evidence, not a relabeling of that historical run. These
+five-file results do not establish whole-application or platform-adapter scores.
+
+## Survivor assessment
+
+Locations below refer to production source at the recorded baseline. The raw
+report identity is `Sources/HealthDataImporterCore/<file>:<UTF8 offset>:<operator>`.
+Production source is unchanged by the added tests, so those identities remain
+comparable. A regression covering an observable case is not itself a claimed
+new mutation score; candidate-run evidence must be reported separately in the
+linked issue/PR before promoting a survivor to an assertion kill.
+
+### Observable Gaps Covered By New Regressions
+
+| File, Line, UTF-8 Offset | Operator | Observable Contract |
+| --- | --- | --- |
+| Engine 248, 10027 | ChangeLogicalConnector | A complete document must not claim partial-input consent even if the acceptance flag is true; partial input still requires explicit consent. |
+| Tokenizer 111, 3537 | RemoveSideEffects | Separate documents and recovery after token-limit failure restart filename/email reserved tokens and clear old mappings/audit state. |
+| Tokenizer 119, 3908 | RemoveSideEffects | Standalone filename tokenization records both typed audit entries with exact UTF-16 lengths, including a non-BMP filename character. |
+| Tokenizer 353, 13871 | RelationalOperatorReplacement | A decimal followed by an unknown alphanumeric suffix keeps the entire decimal as one numeric source span. |
+| Tokenizer 357, 14064 | ChangeLogicalConnector | Both dot and comma decimal boundaries reject a suffix-only identifier match. |
+| Tokenizer 474, 17566 | RelationalOperatorReplacement | An overlapping honorific must not expose the beginning of a labeled full name. |
+| Prompt validator 144, 4585 | RemoveSideEffects | An obfuscated first occurrence and a later literal occurrence retain two distinct source findings, evidence strings and offsets. |
+| Store 246, 8683 | ChangeLogicalConnector | Unrelated JSON files do not become corrupt-metadata warnings. |
+| Store 247, 8780 | RelationalOperatorReplacement | Corrupt-metadata issues are reported in deterministic metadata-filename order. |
+| Store 278, 10090 | RelationalOperatorReplacement | Timestamp comparison is selected only for unequal dates; equal dates use the UUID tie-break. |
+| Store 280, 10201 | RelationalOperatorReplacement | Newer uploads precede older uploads, independently of UUID order. |
+| Store 280, 10216 | SwapTernary | Distinct-date and equal-date comparator branches cannot be exchanged. |
+
+Eight new test functions cover these contracts, using synthetic input, fixed
+archive UUIDs/dates and injected offline model results. Parameterized cases cover
+both decimal separators, both original-presence states and all four
+partial-source/acceptance combinations. No approved fixture expectations,
+production behavior, privacy checks or thresholds were changed.
+
+### Unresolved, Not Declared Equivalent
+
+| File, Lines, UTF-8 Offsets | Operator | Required Remaining Assessment |
+| --- | --- | --- |
+| Tokenizer 142/147/148/156/157/158/163/164/165/166; 5157/5445/5535/5952/6044/6137/6421/6517/6614/6699 | ChangeLogicalConnector | Ten overlap-filter survivors may be masked by the final non-overlap selection, or need adversarial cross-category inputs. An equivalence proof or observable counterexample is still required for each; no exclusion is authorized. |
+| Tokenizer 470/471; 17446/17502 | RelationalOperatorReplacement | Establish whether same-start, different-end ranges can reach these comparators through supported collectors. Repeated identical ranges alone do not prove equivalence. |
+| Tokenizer 522; 19908 | RelationalOperatorReplacement | Determine whether changing number-word search order changes any complete segmentation. Backtracking suggests redundancy, but no universal equivalence claim is made. |
+| Store 378; 14142 | RemoveSideEffects | Removing the operation lock survived the existing concurrent test. This is a concurrency-test gap, not an equivalent mutation. A deterministic synchronization boundary or reproducible interleaving is still needed; no timing-based retry test was added. |
+
+These 14 baseline survivors remain explicitly open even if the new regression
+targets are subsequently killed. A passing 40% floor is not a disposition for
+them.
+
+## Storage timeout
+
+The mutation at Store line 40, UTF-8 offset 1468,
+`RelationalOperatorReplacement`, timed out again. It changes the `hasOriginal`
+predicate; it is not an assertion kill or an equivalent mutation. A direct,
+parameterized original-presence regression was added for both timestamp states,
+but that does not explain or erase the full-run timeout. Preserve the original
+timeout report/logs and assess any candidate-run timeout separately. Do not
+increase the timeout or reduce the floor to turn this result green.
+
+## Delivery And Limits
+
+The issue/PR must retain both baseline and candidate results, regression proof,
+full quality-gate results, coverage impact and remaining findings. This work
+does not complete #293 until the unresolved survivor and timeout requirements
+are addressed. Use a non-closing PR link while those requirements remain.
+
+No live-model request, signed-device check, visual-baseline approval, production
+Quick Look qualification, release build or TestFlight distribution is established
+by these offline mutation runs. No source health document, credential or patient
+content belongs in the qualification evidence.

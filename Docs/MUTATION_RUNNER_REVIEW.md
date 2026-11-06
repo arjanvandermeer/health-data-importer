@@ -120,3 +120,14 @@ tokenizer boundaries/side effects, prompt finding aggregation, and storage
 listing/order/cleanup behavior. A survivor must be assessed for observable
 behavior and an appropriate regression; equivalent mutations must be justified,
 not silently deleted or excluded.
+
+### Current-main workflow, 6 November 2026
+
+The first complete GitHub workflow qualification ran at
+`19dc2ed8a6b511c445411c001c5273e0929b19d5`. All five existing scopes passed their
+unchanged floors. The 26 survivors and one storage timeout were reproduced, not
+resolved by a passing workflow. See the
+[exact results and point-by-point disposition](MUTATION_QUALIFICATION_2026-11-06.md).
+That document distinguishes new regression coverage from unresolved equivalence,
+concurrency and timeout work. Issue #293 remains open until the remaining
+requirements are assessed and verified.

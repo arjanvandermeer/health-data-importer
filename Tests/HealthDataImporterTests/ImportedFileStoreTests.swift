@@ -3,6 +3,48 @@ import Testing
 @testable import HealthDataImporterCore
 
 struct ImportedFileStoreTests {
+    @Test(arguments: [nil, Date(timeIntervalSince1970: 1_700_000_000)] as [Date?])
+    func originalPresenceReflectsOnlyTheRemovalTimestamp(removedAt: Date?) {
+        let record = StoredImportedFile(
+            id: UUID(), fileName: "fictional.pdf", documentDate: nil,
+            uploadedAt: Date(timeIntervalSince1970: 1_700_000_001),
+            storedFileName: "fictional.pdf", originalRemovedAt: removedAt
+        )
+        #expect(record.hasOriginal == (removedAt == nil))
+    }
+
+    @Test func scanOrdersRecordsAndIssuesAndIgnoresUnrelatedJSON() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let store = try ImportedFileStore(rootURL: archive)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        let timestamps: [TimeInterval] = [10, 30, 20, 30]
+        var records: [StoredImportedFile] = []
+        for (index, timestamp) in timestamps.enumerated() {
+            let id = try #require(UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", index + 1)))
+            let record = StoredImportedFile(
+                id: id, fileName: "fictional.pdf", documentDate: nil,
+                uploadedAt: Date(timeIntervalSince1970: timestamp),
+                storedFileName: "\(id.uuidString)-fictional.pdf"
+            )
+            try Data("fictional original".utf8).write(to: archive.appendingPathComponent(record.storedFileName))
+            try encoder.encode(record).write(to: archive.appendingPathComponent("\(id.uuidString).metadata.json"))
+            records.append(record)
+        }
+        let invalidNames = [5, 6].map { String(format: "00000000-0000-0000-0000-%012d.metadata.json", $0) }
+        for name in invalidNames.reversed() {
+            try Data("invalid metadata".utf8).write(to: archive.appendingPathComponent(name))
+        }
+        try Data("{}".utf8).write(to: archive.appendingPathComponent("unrelated.json"))
+
+        let listing = try store.scan()
+        #expect(listing.files == [records[1], records[3], records[2], records[0]])
+        #expect(listing.issues.map(\.metadataFileName) == invalidNames)
+        #expect(try store.list() == listing.files)
+    }
+
     @Test(arguments: ["pdf", "xlsx"])
     func storesListsRetrievesAndDeletesOriginalWithMetadata(fileExtension: String) throws {
         let temporaryRoot = FileManager.default.temporaryDirectory
