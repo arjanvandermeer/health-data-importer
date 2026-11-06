@@ -294,6 +294,16 @@ Do not merge a failing required check, reduce thresholds, overwrite approved
 fixtures without explaining the behavior change, or pick up an issue labeled
 `human action required`.
 
+Responsive-column UI assertions reveal each action before sampling its frame
+and the content-column frame from the same accessibility snapshot. The pair
+must remain unchanged for at least 300 ms within a five-second observation
+window. Missing, empty or non-finite frames reset settling; stable incorrect
+geometry still fails the original 2-point width, 1-point midpoint and 44-point
+minimum touch-target assertions. Deterministic clock-driven regressions cover
+delayed layout without sleeping or retrying failed tests. Retain the historical
+370-point button versus 102-point root failure in #291; a later passing run does
+not erase it. The complete iOS suite still runs once per quality-gate invocation.
+
 ## Operational troubleshooting
 
 ### Apple webhook does not start an Action
