@@ -308,6 +308,16 @@ delayed layout without sleeping or retrying failed tests. Retain the historical
 370-point button versus 102-point root failure in #291; a later passing run does
 not erase it. The complete iOS suite still runs once per quality-gate invocation.
 
+Own Model configuration scrolls its inline validation error into view on every
+failure, including an identical retry after scrolling away. Editing focus is
+cleared before revealing the error; safe error copy, destination consent and
+verified-before-save requirements are unchanged. The dark accessibility5
+regression positions Test Connection near the lower viewport edge and requires
+the complete error to become visible on both attempts. The existing three-second
+missing-credentials assertion remains intact. This is bounded runtime coverage
+for #295, not approval of visual references, VoiceOver ordering, or the separate
+product decisions in #270.
+
 ## Operational troubleshooting
 
 ### Apple webhook does not start an Action
