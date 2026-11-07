@@ -217,6 +217,19 @@ that call produced eight ordinary assertion failures across all four functions,
 without a timeout or crash. The call was immediately restored before final
 validation; the deliberate fault is not part of the candidate.
 
+The first hosted validation of this follow-up caught a nondeterministic fixture:
+the new retrieval test used the wall clock and required complete record equality
+after JSON epoch-seconds persistence. A deterministic synthetic reproduction
+showed `Double(800_000_000).nextUp` reference-date seconds decoding as
+`800000000`, while the original bytes, identifier and digest were unchanged. This pre-existing
+sub-microsecond persistence precision limit is not fixed or waived here.
+The new lock fixtures now supply explicit epoch timestamps with an exactly
+representable fractional second. All complete-record, native-mutex and byte
+assertions remain, with extra timestamp assertions; no tolerance or production
+date normalization is introduced. The failed hosted run and diagnostic must
+remain linked, and final qualification must use the corrected head rather than
+claiming the earlier observed mutation score proves deterministic validation.
+
 Fresh baseline/candidate storage-only scores and exact source SHA evidence must
 be published in the linked PR/issue before promoting the survivor to an
 assertion kill. The initializer change shifts later UTF-8 mutation coordinates;

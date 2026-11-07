@@ -348,7 +348,10 @@ struct ImportedFileStoreTests {
         let contents = Data("fictional original bytes".utf8)
         try contents.write(to: input)
         let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
-        let record = try ImportedFileStore(rootURL: archive).store(fileAt: input, documentDate: nil)
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let record = try ImportedFileStore(rootURL: archive).store(
+            fileAt: input, documentDate: nil, uploadedAt: timestamp
+        )
         let lock = NSLock()
         var copies = 0
         let store = try ImportedFileStore(
@@ -369,8 +372,13 @@ struct ImportedFileStoreTests {
         #expect(try store.retrieve(id: record.id, to: output) == output)
         guard expectReleasedOperationLock(lock) else { return }
         #expect(copies == 1)
+        #expect(record.uploadedAt == timestamp)
         #expect(try Data(contentsOf: output) == contents)
         #expect(try Data(contentsOf: archive.appendingPathComponent(record.storedFileName)) == contents)
+        let persisted = try #require(store.list().first)
+        #expect(persisted.id == record.id)
+        #expect(persisted.contentSHA256 == record.contentSHA256)
+        #expect(persisted.uploadedAt.timeIntervalSinceReferenceDate == record.uploadedAt.timeIntervalSinceReferenceDate)
         #expect(try store.list() == [record])
     }
 
@@ -382,8 +390,10 @@ struct ImportedFileStoreTests {
         let contents = Data("fictional original bytes".utf8)
         try contents.write(to: input)
         let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000.125)
         let record = try ImportedFileStore(rootURL: archive).store(
-            fileAt: input, documentDate: "2024-03-18", processedOutput: "{\"observations\":[]}"
+            fileAt: input, documentDate: "2024-03-18", uploadedAt: timestamp,
+            processedOutput: "{\"observations\":[]}"
         )
         let lock = NSLock()
         var writes = 0
@@ -412,6 +422,8 @@ struct ImportedFileStoreTests {
         #expect(writes == 1)
         let retained = try #require(store.list().first)
         #expect(retained.id == record.id)
+        #expect(record.uploadedAt == timestamp)
+        #expect(retained.uploadedAt == record.uploadedAt)
         #expect(retained.documentDate == record.documentDate)
         #expect(retained.processedOutput == record.processedOutput)
         #expect(retained.originalRemovedAt == (failingWrite ? nil : removalDate))
@@ -448,7 +460,12 @@ struct ImportedFileStoreTests {
             operationLock: lock
         )
 
-        #expect(throws: TestArchiveError.failed) { try store.store(fileAt: input, documentDate: nil) }
+        #expect(throws: TestArchiveError.failed) {
+            try store.store(
+                fileAt: input, documentDate: nil,
+                uploadedAt: Date(timeIntervalSince1970: 1_700_000_000.125)
+            )
+        }
         guard expectReleasedOperationLock(lock) else { return }
         #expect(copies == 1)
         #expect(writes == (failingCopy ? 0 : 1))
