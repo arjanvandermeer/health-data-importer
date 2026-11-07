@@ -300,6 +300,180 @@ struct ImportedFileStoreTests {
         #expect(!leftovers.contains { $0.hasSuffix(".partial") })
     }
 
+    @Test func operationLockCoversStoreCopyAndMetadata() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let input = temporaryRoot.appendingPathComponent("source.pdf")
+        let contents = Data("fictional original bytes".utf8)
+        try contents.write(to: input)
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let lock = NSLock()
+        var copies = 0
+        var writes = 0
+        let store = try ImportedFileStore(
+            rootURL: archive,
+            metadataWriter: { data, url in
+                expectHeldOperationLock(lock)
+                writes += 1
+                try data.write(to: url, options: .atomic)
+            },
+            fileCopier: { source, destination in
+                expectHeldOperationLock(lock)
+                copies += 1
+                try FileManager.default.copyItem(at: source, to: destination)
+            },
+            operationLock: lock
+        )
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
+        let record = try store.store(
+            fileAt: input, documentDate: "2024-03-18", uploadedAt: timestamp,
+            processedOutput: "{\"observations\":[]}"
+        )
+
+        guard expectReleasedOperationLock(lock) else { return }
+        #expect(copies == 1)
+        #expect(writes == 1)
+        #expect(record.documentDate == "2024-03-18")
+        #expect(record.uploadedAt == timestamp)
+        #expect(record.processedOutput == "{\"observations\":[]}")
+        #expect(record.contentLength == Int64(contents.count))
+        #expect(try Data(contentsOf: store.fileURL(for: record.id)) == contents)
+        #expect(try store.scan().files == [record])
+    }
+
+    @Test func operationLockCoversRetrievalCopy() throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let input = temporaryRoot.appendingPathComponent("source.pdf")
+        let contents = Data("fictional original bytes".utf8)
+        try contents.write(to: input)
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let record = try ImportedFileStore(rootURL: archive).store(
+            fileAt: input, documentDate: nil, uploadedAt: timestamp
+        )
+        let lock = NSLock()
+        var copies = 0
+        let store = try ImportedFileStore(
+            rootURL: archive,
+            metadataWriter: { data, url in
+                Issue.record("Retrieving an original must not rewrite archive metadata.")
+                try data.write(to: url, options: .atomic)
+            },
+            fileCopier: { source, destination in
+                expectHeldOperationLock(lock)
+                copies += 1
+                try FileManager.default.copyItem(at: source, to: destination)
+            },
+            operationLock: lock
+        )
+        let output = temporaryRoot.appendingPathComponent("retrieved.pdf")
+
+        #expect(try store.retrieve(id: record.id, to: output) == output)
+        guard expectReleasedOperationLock(lock) else { return }
+        #expect(copies == 1)
+        #expect(record.uploadedAt == timestamp)
+        #expect(try Data(contentsOf: output) == contents)
+        #expect(try Data(contentsOf: archive.appendingPathComponent(record.storedFileName)) == contents)
+        let persisted = try #require(store.list().first)
+        #expect(persisted.id == record.id)
+        #expect(persisted.contentSHA256 == record.contentSHA256)
+        #expect(persisted.uploadedAt.timeIntervalSinceReferenceDate == record.uploadedAt.timeIntervalSinceReferenceDate)
+        #expect(try store.list() == [record])
+    }
+
+    @Test(arguments: [false, true])
+    func operationLockCoversOriginalRemovalMetadataAndReleasesAfterFailure(failingWrite: Bool) throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let input = temporaryRoot.appendingPathComponent("source.pdf")
+        let contents = Data("fictional original bytes".utf8)
+        try contents.write(to: input)
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let record = try ImportedFileStore(rootURL: archive).store(
+            fileAt: input, documentDate: "2024-03-18", uploadedAt: timestamp,
+            processedOutput: "{\"observations\":[]}"
+        )
+        let lock = NSLock()
+        var writes = 0
+        let store = try ImportedFileStore(
+            rootURL: archive,
+            metadataWriter: { data, url in
+                expectHeldOperationLock(lock)
+                writes += 1
+                if failingWrite { throw TestArchiveError.failed }
+                try data.write(to: url, options: .atomic)
+            },
+            fileCopier: { source, destination in
+                Issue.record("Removing an archived original must not copy it.")
+                try FileManager.default.copyItem(at: source, to: destination)
+            },
+            operationLock: lock
+        )
+        let removalDate = Date(timeIntervalSince1970: 1_700_000_010)
+
+        if failingWrite {
+            #expect(throws: TestArchiveError.failed) { try store.removeOriginal(id: record.id, removedAt: removalDate) }
+        } else {
+            try store.removeOriginal(id: record.id, removedAt: removalDate)
+        }
+        guard expectReleasedOperationLock(lock) else { return }
+        #expect(writes == 1)
+        let retained = try #require(store.list().first)
+        #expect(retained.id == record.id)
+        #expect(record.uploadedAt == timestamp)
+        #expect(retained.uploadedAt == record.uploadedAt)
+        #expect(retained.documentDate == record.documentDate)
+        #expect(retained.processedOutput == record.processedOutput)
+        #expect(retained.originalRemovedAt == (failingWrite ? nil : removalDate))
+        let original = archive.appendingPathComponent(record.storedFileName)
+        #expect(FileManager.default.fileExists(atPath: original.path) == failingWrite)
+        if failingWrite { #expect(try Data(contentsOf: original) == contents) }
+    }
+
+    @Test(arguments: [false, true])
+    func operationLockReleasesAfterFailedStoreAndCleansPartialFiles(failingCopy: Bool) throws {
+        let temporaryRoot = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: temporaryRoot) }
+        let input = temporaryRoot.appendingPathComponent("source.pdf")
+        let contents = Data("fictional original bytes".utf8)
+        try contents.write(to: input)
+        let archive = temporaryRoot.appendingPathComponent("archive", isDirectory: true)
+        let lock = NSLock()
+        var copies = 0
+        var writes = 0
+        let store = try ImportedFileStore(
+            rootURL: archive,
+            metadataWriter: { data, url in
+                expectHeldOperationLock(lock)
+                writes += 1
+                try data.write(to: url, options: .atomic)
+                throw TestArchiveError.failed
+            },
+            fileCopier: { source, destination in
+                expectHeldOperationLock(lock)
+                copies += 1
+                try FileManager.default.copyItem(at: source, to: destination)
+                if failingCopy { throw TestArchiveError.failed }
+            },
+            operationLock: lock
+        )
+
+        #expect(throws: TestArchiveError.failed) {
+            try store.store(
+                fileAt: input, documentDate: nil,
+                uploadedAt: Date(timeIntervalSince1970: 1_700_000_000.125)
+            )
+        }
+        guard expectReleasedOperationLock(lock) else { return }
+        #expect(copies == 1)
+        #expect(writes == (failingCopy ? 0 : 1))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: archive.path).isEmpty)
+        #expect(try Data(contentsOf: input) == contents)
+        #expect(try store.scan().files.isEmpty)
+    }
+
     @Test func concurrentStoresAndDeletesRemainConsistent() async throws {
         let temporaryRoot = try makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: temporaryRoot) }
@@ -556,6 +730,19 @@ struct ImportedFileStoreTests {
             options: .atomic
         )
     }
+}
+
+private func expectHeldOperationLock(_ lock: NSLock) {
+    let acquired = lock.try()
+    if acquired { lock.unlock() }
+    #expect(!acquired, "Archive I/O must execute while the store's operation mutex is held.")
+}
+
+private func expectReleasedOperationLock(_ lock: NSLock) -> Bool {
+    let acquired = lock.try()
+    if acquired { lock.unlock() }
+    #expect(acquired, "The store must release its operation mutex after success or failure.")
+    return acquired
 }
 
 private final class LockedTestFlag: @unchecked Sendable {
