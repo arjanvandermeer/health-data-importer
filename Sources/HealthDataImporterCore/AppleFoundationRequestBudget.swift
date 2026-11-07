@@ -65,12 +65,16 @@ enum AppleFoundationRequestBudget {
         instructions: String,
         counter: any AppleFoundationTokenCounting
     ) async throws -> AppleFoundationPreparedRequest {
+        try Task.checkCancellation()
         let instructionTokens = try await counter.tokenCount(
             for: Instructions(instructions)
         )
+        // A token counter can return a value after its caller is cancelled.
+        try Task.checkCancellation()
         let schemaTokens = try await counter.tokenCount(
             for: AppleFoundationMetadataExtraction.generationSchema
         )
+        try Task.checkCancellation()
         let fixedTokens = instructionTokens
             + schemaTokens
             + AppleFoundationInputBudget.reservedResponseTokens
@@ -97,6 +101,7 @@ enum AppleFoundationRequestBudget {
         fixedTokens: Int,
         promptTokenCount: (String) async throws -> Int
     ) async throws -> AppleFoundationPreparedRequest {
+        try Task.checkCancellation()
         let availablePromptTokens = contextSize - fixedTokens
         guard availablePromptTokens > 0 else {
             throw AppleFoundationRequestBudgetError.fixedRequestExceedsContext(
@@ -108,6 +113,7 @@ enum AppleFoundationRequestBudget {
         let candidates = try ObservationCandidateExtractor.extract(from: document.text)
         let userPrompt = ExtractionPromptBuilder.userPrompt(for: document, candidates: candidates)
         let promptTokens = try await promptTokenCount(userPrompt)
+        try Task.checkCancellation()
         guard promptTokens <= availablePromptTokens else {
             throw AppleFoundationRequestBudgetError.documentCannotFit(
                 contextSize: contextSize, requiredTokens: fixedTokens + promptTokens
@@ -123,6 +129,7 @@ enum AppleFoundationRequestBudget {
         document: ImportedDocument,
         instructions: String
     ) async throws -> AppleFoundationPreparedRequest {
+        try Task.checkCancellation()
         let estimatedInstructionAndSchemaTokens = fallbackTokenEstimate(instructions)
             + AppleFoundationInputBudget.fallbackSchemaTokenAllowance
         let fixedTokens = max(
