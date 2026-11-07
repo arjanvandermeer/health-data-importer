@@ -180,13 +180,14 @@ public struct ImportedFileStore: @unchecked Sendable {
         rootURL: URL? = nil,
         fileManager: FileManager = .default,
         metadataWriter: @escaping (Data, URL) throws -> Void,
-        fileCopier: @escaping (URL, URL) throws -> Void
+        fileCopier: @escaping (URL, URL) throws -> Void,
+        operationLock: NSLock = NSLock()
     ) throws {
         self.fileManager = fileManager
         self.rootURL = try rootURL ?? Self.defaultRootURL(fileManager: fileManager)
         self.metadataWriter = metadataWriter
         self.fileCopier = fileCopier
-        self.operationLock = NSLock()
+        self.operationLock = operationLock
         try fileManager.createDirectory(at: self.rootURL, withIntermediateDirectories: true)
     }
 

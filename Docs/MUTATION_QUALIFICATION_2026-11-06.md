@@ -183,3 +183,58 @@ kill. Other file scopes are not requalified by this follow-up. The remaining
 tokenizer range-order/overlap/number-word assessments and storage lock gap stay
 open unless separately demonstrated and scored; this remains a partial issue
 delivery with no unproven equivalence claims.
+
+## Storage Operation-Lock Follow-Up
+
+This bounded pass starts at main
+`cf8c09fba618bed2ccc94bce39fb43e09d5bd7e3`. The historical storage lock-removal
+survivor above is a genuine missing assertion, not an equivalent mutation. The
+existing concurrent test uses different records, so successful final contents
+alone do not establish that each critical section holds its operation mutex.
+
+The internal I/O-injection initializer now accepts a real `NSLock`, defaulting
+to a fresh native lock as before. The public initializer, operation guard,
+shared-lock semantics of copied stores and I/O behavior are unchanged. No
+replacement lock, subclass, public API, timing hook or scheduling delay is added.
+
+Four regression functions exercise six cases. At existing copy/metadata-write
+boundaries they use the native mutex's nonblocking `try()` to assert that the
+store already holds it. Unexpected successful probes are immediately unlocked,
+so the observation itself does not retain the mutex. Real copies and atomic
+metadata writes still occur. The cases cover storing, retrieval, original
+removal, and copy/metadata failures after partial output has been written.
+They also require release after success/failure, verify exact original bytes,
+date/output metadata and original-removal timestamps, and check partial-file
+cleanup. A failed release assertion returns before attempting another locked
+operation, rather than adding an indefinite wait. The existing concurrent test
+is preserved unchanged.
+
+The unchanged pinned storage runner on this exact main baseline reported
+23 assertion kills, one survivor and zero timeouts (95.83%). Its only survivor
+was `RemoveSideEffects` at byte 14142 / line 378, removing
+`operationLock.lock()`. With the new regressions, a controlled removal of only
+that call produced eight ordinary assertion failures across all four functions,
+without a timeout or crash. The call was immediately restored before final
+validation; the deliberate fault is not part of the candidate.
+
+The first hosted validation of this follow-up caught a nondeterministic fixture:
+the new retrieval test used the wall clock and required complete record equality
+after JSON epoch-seconds persistence. A deterministic synthetic reproduction
+showed `Double(800_000_000).nextUp` reference-date seconds decoding as
+`800000000`, while the original bytes, identifier and digest were unchanged. This pre-existing
+sub-microsecond persistence precision limit is not fixed or waived here.
+The new lock fixtures now supply explicit epoch timestamps with an exactly
+representable fractional second. All complete-record, native-mutex and byte
+assertions remain, with extra timestamp assertions; no tolerance or production
+date normalization is introduced. The failed hosted run and diagnostic must
+remain linked, and final qualification must use the corrected head rather than
+claiming the earlier observed mutation score proves deterministic validation.
+
+Fresh baseline/candidate storage-only scores and exact source SHA evidence must
+be published in the linked PR/issue before promoting the survivor to an
+assertion kill. The initializer change shifts later UTF-8 mutation coordinates;
+qualification must map those shifts explicitly and retain every operator/point,
+not claim raw ID equality or silently remove points. No floor, fixture, timeout,
+privacy safeguard or source traceability rule changes. The nine tokenizer
+survivors plus tokenizer timeout remain separate unresolved work, and the other
+four scopes are not requalified by this follow-up.
