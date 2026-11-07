@@ -569,6 +569,7 @@ private struct OwnModelConfigurationScreen: View {
     @State private var discoveryTask: Task<Void, Never>?
     @State private var showsRemoval = false
     @State private var failure: String?
+    @State private var failurePresentationID = UUID()
     @State private var testTask: Task<Void, Never>?
     @FocusState private var focusedField: Field?
 
@@ -587,6 +588,15 @@ private struct OwnModelConfigurationScreen: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            configurationForm
+                .onChange(of: failurePresentationID) { _, _ in
+                    proxy.scrollTo("own-setup-error", anchor: .center)
+                }
+        }
+    }
+
+    private var configurationForm: some View {
         Form {
             Section("CONNECTION") {
                 Picker("Provider", selection: $provider) {
@@ -618,7 +628,7 @@ private struct OwnModelConfigurationScreen: View {
                             catalogConsent = try setup.catalogConsentRequest()
                             failure = nil
                             showsCatalogConsent = true
-                        } catch { failure = safeMessage(error) }
+                        } catch { presentFailure(error) }
                     }
                     .disabled(setup.isDiscovering || setup.state == .testing)
                     .accessibilityIdentifier("own-find-models")
@@ -644,7 +654,7 @@ private struct OwnModelConfigurationScreen: View {
                         consent = try setup.consentRequest()
                         failure = nil
                         showsConsent = true
-                    } catch { failure = safeMessage(error) }
+                    } catch { presentFailure(error) }
                 }
                 .disabled(setup.state == .testing || setup.isDiscovering)
                 .accessibilityIdentifier("own-test-connection")
@@ -656,12 +666,16 @@ private struct OwnModelConfigurationScreen: View {
                 } else if case .failed(let message) = setup.state {
                     Text(message).foregroundStyle(.red)
                 }
-                if let failure { Text(failure).foregroundStyle(.red).accessibilityIdentifier("own-setup-error") }
+                if let failure {
+                    Text(failure).foregroundStyle(.red)
+                        .accessibilityIdentifier("own-setup-error")
+                        .id("own-setup-error")
+                }
             }
             Section {
                 OwnModelActionButton("Save Configuration") {
                     do { try selection.save(using: setup); dismiss() }
-                    catch { failure = safeMessage(error) }
+                    catch { presentFailure(error) }
                 }
                 .disabled(!setup.canSave)
                 .accessibilityIdentifier("own-save-configuration")
@@ -682,11 +696,11 @@ private struct OwnModelConfigurationScreen: View {
             Button("Test Connection") {
                 guard let consent else { return }
                 do { try setup.confirmDestinationAndBilling(consent) }
-                catch { failure = safeMessage(error); return }
+                catch { presentFailure(error); return }
                 testTask = Task {
                     do { try await setup.testConnection() }
                     catch is CancellationError { }
-                    catch { failure = safeMessage(error) }
+                    catch { presentFailure(error) }
                 }
             }
             Button("Cancel", role: .cancel) { consent = nil }
@@ -697,7 +711,7 @@ private struct OwnModelConfigurationScreen: View {
                 discoveryTask = Task {
                     do { try await setup.discoverModels(after: catalogConsent) }
                     catch is CancellationError { }
-                    catch { failure = safeMessage(error) }
+                    catch { presentFailure(error) }
                 }
             }
             Button("Cancel", role: .cancel) { catalogConsent = nil }
@@ -705,10 +719,17 @@ private struct OwnModelConfigurationScreen: View {
         .confirmationDialog("Remove your model and its saved API key?", isPresented: $showsRemoval, titleVisibility: .visible) {
             Button("Remove Configuration", role: .destructive) {
                 do { try selection.remove(); dismiss() }
-                catch { failure = safeMessage(error) }
+                catch { presentFailure(error) }
             }
         }
         .onDisappear { testTask?.cancel(); discoveryTask?.cancel(); setup.cancel() }
+    }
+
+    private func presentFailure(_ error: Error) {
+        focusedField = nil
+        failure = safeMessage(error)
+        // A repeated validation message still needs to return to the visible error row.
+        failurePresentationID = UUID()
     }
 
     private func safeMessage(_ error: Error) -> String {
