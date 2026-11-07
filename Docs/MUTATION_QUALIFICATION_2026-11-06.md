@@ -143,3 +143,43 @@ Fresh scored storage-only evidence, exact candidate SHA and full quality-gate
 results must be linked from the follow-up PR/issue before promoting this
 historical timeout to an assertion kill. The historical report remains intact.
 The 13 tokenizer survivors and storage-lock survivor remain separate open work.
+
+## Sensitive Overlap Regression Follow-Up
+
+A new test-only follow-up starts from main
+`9ed409f631d5f147b60ad07426c355a485ca2bf1`. The tokenizer's production source is
+unchanged. The historical thirteen-survivor inventory above remains the
+qualification snapshot, not a waiver or a newly claimed score.
+
+Four regression functions exercise seven supported cross-category cases:
+
+- A `Dr` or `Prof` name candidate begins before, and overlaps, the local part of
+  `Alex.Sample1985@example.org`. The complete email must retain its reserved
+  email token; a shorter name replacement must not expose its suffix.
+- The same honorific/name overlap precedes `Https://example.org/report1985`.
+  The complete URL must retain its reserved URL token.
+- A Unicode letter precedes `12alex@example.org`, forming a larger identifier
+  candidate that starts before the ASCII email match. The existing email span
+  still wins in full. These cases preserve the existing ASCII-email boundary;
+  they do not claim new internationalized-email recognition.
+- A name candidate in `Dr Abc123` begins before an identifier. The complete
+  identifier must win, rather than leaving its digits outside the replacement.
+
+The final non-overlap selector prefers earlier starts. It cannot be assumed to
+repair a weakened earlier filter when the lower-priority candidate starts before
+the protected span. These supported cases therefore test a boundary that
+same-start or wholly contained matches do not establish.
+
+Each case checks exact redacted output, the complete original token mapping,
+one correctly typed audit entry with exact UTF-16 source location/length, an
+audit that does not contain the source value, and exact detokenization. A
+non-BMP prefix exercises the distinction between character and UTF-16 offsets.
+All cases pass on unchanged production code without modifying existing corpus
+fixtures, operators, scopes, timeout limits, privacy rules or coverage floors.
+
+Fresh scored tokenizer-only evidence and exact candidate SHA must be published
+in the linked PR/issue before promoting any historical survivor to an assertion
+kill. Other file scopes are not requalified by this follow-up. The remaining
+tokenizer range-order/overlap/number-word assessments and storage lock gap stay
+open unless separately demonstrated and scored; this remains a partial issue
+delivery with no unproven equivalence claims.
