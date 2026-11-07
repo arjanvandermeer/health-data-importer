@@ -318,6 +318,15 @@ missing-credentials assertion remains intact. This is bounded runtime coverage
 for #295, not approval of visual references, VoiceOver ordering, or the separate
 product decisions in #270.
 
+The workbook Files-picker regression opens the fictional selected workbook via
+the production Import Review Quick Look action, verifies worksheet headers in
+the native preview, dismisses it, and checks that the review's deselected row
+and import count are unchanged.
+The category/debug-independence callback tests still run. This covers the
+presentation and selection portion of #292; it does not establish unavailable
+file recovery, security-scope release across lifecycle events, physical-device
+behavior, or approved visual references.
+
 ## Operational troubleshooting
 
 ### Apple webhook does not start an Action
