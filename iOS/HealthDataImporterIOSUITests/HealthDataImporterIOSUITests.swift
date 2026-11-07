@@ -1458,6 +1458,39 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         screenshot.name = "xlsx-files-picker-to-review"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+
+        let selection = app.buttons["select-measurement-0"]
+        let original = app.buttons["review-view-original-file"]
+        XCTAssertEqual(selection.value as? String, "Not selected")
+        XCTAssertTrue(original.isHittable)
+        original.tap()
+
+        let preview = app.otherElements["QLPreviewControllerView"]
+        let previewTitle = preview.navigationBars.matching(NSPredicate(
+            format: "identifier IN %@", ["dummy_health_measurements", "dummy_health_measurements.xlsx"]
+        )).firstMatch
+        XCTAssertTrue(previewTitle.waitForExistence(timeout: 10), app.debugDescription)
+        // Quick Look exposes its own dismissal button, independently of the localized label.
+        let closePreview = preview.buttons["QLOverlayDoneButtonAccessibilityIdentifier"]
+        XCTAssertTrue(closePreview.isHittable, app.debugDescription)
+        XCTAssertFalse(app.alerts["Original file unavailable"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "No Preview Available")).firstMatch.exists)
+        XCTAssertTrue(preview.staticTexts["Timestamp (UTC)"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(preview.staticTexts["Weight (kg)"].exists)
+        XCTAssertTrue(preview.staticTexts["Blood glucose (mmol/L)"].exists)
+        XCTAssertFalse(app.buttons["accept-ready-metrics"].isHittable)
+        let previewScreenshot = XCTAttachment(screenshot: app.screenshot())
+        previewScreenshot.name = "xlsx-production-quick-look"
+        previewScreenshot.lifetime = .keepAlways
+        add(previewScreenshot)
+
+        closePreview.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(original.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(previewTitle.exists)
+        XCTAssertTrue(original.isHittable)
+        XCTAssertEqual(selection.value as? String, "Not selected")
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 59 Metrics")
     }
 
     private static func waitForFilesLocation(
