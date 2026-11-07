@@ -1465,14 +1465,19 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(original.isHittable)
         original.tap()
 
-        let previewTitle = app.descendants(matching: .any).matching(NSPredicate(
-            format: "label IN %@", ["dummy_health_measurements", "dummy_health_measurements.xlsx"]
+        let preview = app.otherElements["QLPreviewControllerView"]
+        let previewTitle = preview.navigationBars.matching(NSPredicate(
+            format: "identifier IN %@", ["dummy_health_measurements", "dummy_health_measurements.xlsx"]
         )).firstMatch
         XCTAssertTrue(previewTitle.waitForExistence(timeout: 10), app.debugDescription)
-        let closePreview = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close"])).firstMatch
+        // Quick Look exposes its own dismissal button, independently of the localized label.
+        let closePreview = preview.buttons["QLOverlayDoneButtonAccessibilityIdentifier"]
         XCTAssertTrue(closePreview.isHittable, app.debugDescription)
         XCTAssertFalse(app.alerts["Original file unavailable"].exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "No Preview Available")).firstMatch.exists)
+        XCTAssertTrue(preview.staticTexts["Timestamp (UTC)"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(preview.staticTexts["Weight (kg)"].exists)
+        XCTAssertTrue(preview.staticTexts["Blood glucose (mmol/L)"].exists)
         XCTAssertFalse(app.buttons["accept-ready-metrics"].isHittable)
         let previewScreenshot = XCTAttachment(screenshot: app.screenshot())
         previewScreenshot.name = "xlsx-production-quick-look"
@@ -1480,6 +1485,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         add(previewScreenshot)
 
         closePreview.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(original.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(previewTitle.exists)
         XCTAssertTrue(original.isHittable)
