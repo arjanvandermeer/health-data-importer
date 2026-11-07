@@ -179,6 +179,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(reveal(test, in: app))
         test.tap()
         XCTAssertTrue(app.staticTexts["own-setup-error"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["own-setup-error"].isHittable)
         XCTAssertFalse(app.alerts["Test this provider?"].exists)
         let twoLineHeight = test.frame.height
         let save = app.buttons["own-save-configuration"]
@@ -190,6 +191,62 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         screenshot.name = "own-model-setup-dark-accessibility"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    func testOwnModelSetupRevealsRepeatedValidationFailureAtLowerViewportEdge() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = "accessibility5"
+        app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = "dark"
+        app.launch()
+        defer { app.terminate() }
+        let configureChoice = app.buttons["model-configure"]
+        XCTAssertTrue(reveal(configureChoice, in: app))
+        configureChoice.tap()
+        let configure = app.buttons["configure-own-model"]
+        XCTAssertTrue(reveal(configure, in: app))
+        configure.tap()
+        let test = app.buttons["own-test-connection"]
+        XCTAssertTrue(reveal(test, in: app))
+        let error = app.staticTexts["own-setup-error"]
+        var firstMessage: String?
+
+        for attempt in 0..<2 {
+            // Keep the action hittable while its following error row is below the viewport.
+            for _ in 0..<6 {
+                let frames = try settledOwnModelFrames(in: app, identifier: "own-test-connection", type: .button)
+                let distance = frames.root.minY + frames.root.height * 0.9 - frames.button.midY
+                if abs(distance) <= 8 { break }
+                let travel = max(-frames.root.height * 0.2, min(distance, frames.root.height * 0.2))
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: travel)),
+                            withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            let before = try settledOwnModelFrames(in: app, identifier: "own-test-connection", type: .button)
+            XCTAssertEqual(before.button.midY, before.root.minY + before.root.height * 0.9, accuracy: 8)
+            XCTAssertTrue(test.isHittable)
+            XCTAssertFalse(error.isHittable, "Attempt \(attempt) must begin with the error out of view.")
+            test.tap()
+            XCTAssertTrue(error.waitForExistence(timeout: 3))
+            let after = try settledOwnModelFrames(in: app, identifier: "own-setup-error", type: .staticText)
+            XCTAssertTrue(error.isHittable)
+            XCTAssertGreaterThanOrEqual(after.button.minY, app.navigationBars.firstMatch.frame.maxY)
+            XCTAssertLessThanOrEqual(after.button.maxY, after.root.maxY - 40)
+            XCTAssertFalse(app.alerts["Test this provider?"].exists)
+            if let firstMessage {
+                XCTAssertEqual(error.label, firstMessage)
+            } else {
+                firstMessage = error.label
+                XCTAssertFalse(error.label.isEmpty)
+            }
+        }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "own-model-repeated-validation-visible-dark-accessibility"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        let save = app.buttons["own-save-configuration"]
+        XCTAssertTrue(revealFully(save, in: app))
+        XCTAssertFalse(save.isEnabled)
     }
 
     func testProductionRootBlocksImportForCorruptOwnModelSelection() throws {
@@ -1990,6 +2047,21 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             }
         }
         return nil
+    }
+
+    private func settledOwnModelFrames(
+        in app: XCUIApplication,
+        identifier: String,
+        type: XCUIElement.ElementType
+    ) throws -> ActionFrames {
+        try XCTUnwrap(waitForSettledActionFrames {
+            let snapshot = try app.snapshot()
+            guard let root = self.snapshotElement(in: snapshot, identifier: "own-model-configuration-screen"),
+                  let element = self.snapshotElement(in: snapshot, identifier: identifier, type: type) else {
+                return nil
+            }
+            return ActionFrames(root: root.frame, button: element.frame)
+        }, "The Own Model viewport and \(identifier) did not settle within five seconds.")
     }
 
     private func actionFrames(rootWidth: CGFloat, buttonWidth: CGFloat) -> ActionFrames {
