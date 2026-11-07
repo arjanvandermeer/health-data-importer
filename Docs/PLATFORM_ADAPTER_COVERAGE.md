@@ -16,7 +16,7 @@ It does not reopen accepted #170, #208 or #259 work or claim full issue completi
 | HealthKit import orchestration | `HealthKitImportTests.swift` covers availability/denial, authorization errors, partial-save failure/retry, cancellation, exact payloads and stable references. | Mock store tests do not establish coverage of the iOS system adapter's query/save/delete callbacks or error mapping. |
 | HealthKit deletion | `ImportedDocumentDeletionTests.swift` covers absent objects, partial deletion/retry, cancellation and preservation of cloud data on failure. | Actual `HKHealthStore.deleteObjects` failure/count callbacks remain unqualified. |
 | HealthKit metadata | `HealthKitSampleMetadataTests.swift` checks shared metadata in native quantity and pressure samples, legacy metadata and identity wiring. | This is not signed-device persistence or SDK save-failure validation. |
-| Apple Foundation components | `AppleFoundationComponentTests.swift` and `AppleFoundationRequestBudgetTests.swift` exercise availability descriptions, options, generated content, complete-request budgets and injected token counts. | Real session generation/orchestration and cancellation still need deterministic boundary coverage; component tests are not live-model validation. |
+| Apple Foundation components | `AppleFoundationComponentTests.swift` and `AppleFoundationRequestBudgetTests.swift` exercise availability descriptions, options, generated content, complete-request budgets, injected token counts and preparation cancellation. | Session generation, cancellation of an in-flight SDK operation, and signed-device behavior remain unqualified. |
 
 ## Contacts Reader Follow-Up
 
@@ -86,3 +86,24 @@ SDK request or callback. Real Contacts/HealthKit permission dialogs and callback
 system query/save/delete failure mapping and Foundation session orchestration/
 cancellation remain open under #294. Accepted #170/#208/#259 device evidence is
 not reopened. No signed-device or live-model qualification is claimed.
+
+## Apple Foundation Budget Cancellation
+
+Request preparation checks cancellation before beginning counted, measured or
+fallback work and after each asynchronous token count. A counter that returns
+normally to a cancelled task cannot start another counting stage or yield a
+prepared request. This does not promise to interrupt an SDK operation already
+running. Non-cancelled preparation keeps the existing token budget, complete
+document, prompt, candidate values, units and source references.
+
+Six offline regression cases cancel the preparation task before any counting,
+during each of the three injected counts, and before the measured and fallback
+paths. They require `CancellationError` and verify which counting stages ran,
+including zero document-prompt counts for pre-cancelled measured work. The
+unmodified implementation returned a request in all six cases and continued
+counting after earlier cancellation points. No live model, system permission,
+device data, threshold or expected fixture is involved.
+
+This covers budget preparation only. #294 remains open for generation-session
+orchestration and the system HealthKit query/save/delete boundaries identified
+above. The existing Contacts and HealthKit identity evidence is unchanged.
