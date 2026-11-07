@@ -1412,6 +1412,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
     func testWorkbookCanBeSelectedFromFilesAndReviewed() throws {
         let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_UNAVAILABLE_ORIGINAL"] = "1"
         app.launchEnvironment["UI_TEST_SCENARIO"] = "workbookPicker"
         app.launchArguments += [
             "-AppleLanguages", "(en)", "-AppleLocale", "en_GB",
@@ -1491,6 +1492,43 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(original.isHittable)
         XCTAssertEqual(selection.value as? String, "Not selected")
         XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 59 Metrics")
+        assertWorkbookPreviewRecovery(in: app)
+    }
+
+    private func assertWorkbookPreviewRecovery(in app: XCUIApplication) {
+        let selection = app.buttons["select-measurement-0"]
+        let original = app.buttons["review-view-original-file"]
+        let importButton = app.buttons["accept-ready-metrics"]
+        original.tap()
+
+        let unavailable = app.alerts["Original file unavailable"]
+        let preview = app.otherElements["QLPreviewControllerView"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(unavailable.staticTexts[
+            "The original file could not be opened. Your review is unchanged. Make the file available in Files and try again."
+        ].exists)
+        XCTAssertFalse(preview.exists)
+        unavailable.buttons["OK"].tap()
+        XCTAssertTrue(unavailable.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(original.isHittable)
+        XCTAssertEqual(selection.value as? String, "Not selected")
+        XCTAssertEqual(importButton.label, "Import 59 Metrics")
+
+        original.tap()
+        XCTAssertTrue(preview.staticTexts["Timestamp (UTC)"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(preview.navigationBars.matching(NSPredicate(
+            format: "identifier IN %@", ["dummy_health_measurements", "dummy_health_measurements.xlsx"]
+        )).firstMatch.exists)
+        XCTAssertTrue(preview.staticTexts["Weight (kg)"].exists)
+        XCTAssertTrue(preview.staticTexts["Blood glucose (mmol/L)"].exists)
+        XCTAssertFalse(unavailable.exists)
+        let closePreview = preview.buttons["QLOverlayDoneButtonAccessibilityIdentifier"]
+        XCTAssertTrue(closePreview.isHittable, app.debugDescription)
+        closePreview.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(original.isHittable)
+        XCTAssertEqual(selection.value as? String, "Not selected")
+        XCTAssertEqual(importButton.label, "Import 59 Metrics")
     }
 
     private static func waitForFilesLocation(

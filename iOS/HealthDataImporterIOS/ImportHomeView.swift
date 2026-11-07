@@ -22,7 +22,7 @@ struct ImportHomeView: View {
     @State private var path: [ImportRoute] = []
     @State private var originalPreviewURL: URL?
     @State private var originalPreviewFailed = false
-    @State private var previewAccess = DocumentPreviewAccess()
+    @State private var previewAccess: DocumentPreviewAccess
     @State private var portraitAssetName: String
     @State private var settings: ImportSettingsStore
     @State private var ownModel: OwnModelSelectionStore
@@ -39,7 +39,8 @@ struct ImportHomeView: View {
     @MainActor
     init(
         faceIDAuthenticator: any FaceIDAuthenticating,
-        dependencies: ImportViewModelDependencies = .live
+        dependencies: ImportViewModelDependencies = .live,
+        previewAccess: DocumentPreviewAccess? = nil
     ) {
         let settings = ImportSettingsStore()
         let faceIDLockController = FaceIDLockController(
@@ -62,6 +63,7 @@ struct ImportHomeView: View {
         _settings = State(initialValue: settings)
         _ownModel = State(initialValue: ownModel)
         _faceIDLockController = State(initialValue: faceIDLockController)
+        _previewAccess = State(initialValue: previewAccess ?? DocumentPreviewAccess())
         _portraitAssetName = State(
             initialValue: DoctorPortrait.assetNames.randomElement() ?? DoctorPortrait.assetNames[0]
         )

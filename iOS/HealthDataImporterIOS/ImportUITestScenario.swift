@@ -69,7 +69,8 @@ struct ImportUITestScenarioView: View {
                     availability: .available,
                     authenticationResult: true
                 ),
-                dependencies: scenario == .workbookPicker ? Self.workbookPickerDependencies : Self.startupStorageFailureDependencies
+                dependencies: scenario == .workbookPicker ? Self.workbookPickerDependencies : Self.startupStorageFailureDependencies,
+                previewAccess: previewAccess
             )
             .task {
                 guard scenario == .workbookPicker else { return }
@@ -620,6 +621,22 @@ struct ImportUITestScenarioView: View {
       }
     }
     """#
+
+    @MainActor
+    private var previewAccess: DocumentPreviewAccess? {
+        guard scenario == .workbookPicker,
+              ProcessInfo.processInfo.environment["UI_TEST_UNAVAILABLE_ORIGINAL"] == "1" else {
+            return nil
+        }
+        var attempts = 0
+        return DocumentPreviewAccess(canRead: { url in
+            if url.lastPathComponent == "dummy_health_measurements.xlsx" {
+                attempts += 1
+                if attempts == 2 { return false }
+            }
+            return FileManager.default.isReadableFile(atPath: url.path)
+        })
+    }
 
     private static var workbookPickerDependencies: ImportViewModelDependencies {
         let output = sampleWorkbookReview.rawJSON
