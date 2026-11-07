@@ -16,7 +16,7 @@ It does not reopen accepted #170, #208 or #259 work or claim full issue completi
 | HealthKit import orchestration | `HealthKitImportTests.swift` covers availability/denial, authorization errors, partial-save failure/retry, cancellation, exact payloads and stable references. | Mock store tests do not establish coverage of the iOS system adapter's query/save/delete callbacks or error mapping. |
 | HealthKit deletion | `ImportedDocumentDeletionTests.swift` covers absent objects, partial deletion/retry, cancellation and preservation of cloud data on failure. | Actual `HKHealthStore.deleteObjects` failure/count callbacks remain unqualified. |
 | HealthKit metadata | `HealthKitSampleMetadataTests.swift` checks shared metadata in native quantity and pressure samples, legacy metadata and identity wiring. | This is not signed-device persistence or SDK save-failure validation. |
-| Apple Foundation components | `AppleFoundationComponentTests.swift` and `AppleFoundationRequestBudgetTests.swift` exercise availability descriptions, options, generated content, complete-request budgets, injected token counts and preparation cancellation. | Session generation, cancellation of an in-flight SDK operation, and signed-device behavior remain unqualified. |
+| Apple Foundation components | Component, budget and prepared-request tests exercise availability, options, generated content, injected token counts, complete requests, and cancellation before generation and after a late return. | Real SDK session behavior, cancellation of an in-flight SDK operation, and signed-device behavior remain unqualified. |
 
 ## Contacts Reader Follow-Up
 
@@ -107,3 +107,24 @@ device data, threshold or expected fixture is involved.
 This covers budget preparation only. #294 remains open for generation-session
 orchestration and the system HealthKit query/save/delete boundaries identified
 above. The existing Contacts and HealthKit identity evidence is unchanged.
+
+## Deferred Generation Boundary
+
+Apple Foundation and OpenRouter both use the shared prepared request and
+exchange types. Those types check cancellation before invoking deferred
+generation, before parsing a normally returned response, and before returning
+an already-parsed late exchange. An operation already in progress still
+depends on the SDK or transport for interruption; this is not an SDK
+cancellation guarantee. Provider wiring, generation options, SDK error
+mapping and the exact prompt, response and model-facing document retained for
+successful calls are unchanged.
+
+Seven deterministic cases cover lazy single invocation with exact synthetic
+source evidence, a pre-cancelled request, valid and malformed late responses,
+an already-parsed late exchange, unchanged generation error propagation, and a
+real OpenRouter prepared request with a recording transport that must not be
+called after cancellation. Before the checks, cancelled tasks could start
+generation or transport, accept a late exchange, or attempt to parse a late
+malformed response. No live provider or device is needed for these tests.
+#294 remains open for real SDK/session integration and the system HealthKit
+query/save/delete boundaries.
