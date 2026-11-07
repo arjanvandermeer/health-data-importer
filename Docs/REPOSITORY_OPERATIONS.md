@@ -322,10 +322,14 @@ The workbook Files-picker regression opens the fictional selected workbook via
 the production Import Review Quick Look action, verifies worksheet headers in
 the native preview, dismisses it, and checks that the review's deselected row
 and import count are unchanged.
-The category/debug-independence callback tests still run. This covers the
-presentation and selection portion of #292; it does not establish unavailable
-file recovery, security-scope release across lifecycle events, physical-device
-behavior, or approved visual references.
+After the successful preview, the test simulates the same workbook becoming
+unreadable for one attempt. It checks the production alert and recovery
+instructions, dismisses the alert, and retries the same file using the real
+readability check and native preview. Review selection and import count must
+survive the failure and retry. The category/debug-independence callback tests still run.
+This covers presentation, selection and the simulated unavailable-file recovery
+path for #292. It does not establish security-scope release across lifecycle
+events, physical-device or cloud-provider recovery, or approved visual references.
 
 ## Operational troubleshooting
 
