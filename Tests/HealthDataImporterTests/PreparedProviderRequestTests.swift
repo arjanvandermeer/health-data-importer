@@ -1,7 +1,7 @@
 import Testing
 @testable import HealthDataImporterCore
 
-struct AppleFoundationGenerationTests {
+struct PreparedProviderRequestTests {
     private static let source = "Date TOKEN_AAAA\nHeight TOKEN_AAAB cm"
     private static let prompt = "Extract source-backed observations.\n" + source
     private static let response = #"""
@@ -10,9 +10,7 @@ struct AppleFoundationGenerationTests {
 
     @Test func generationIsLazyAndUsesTheExactPreparedEvidence() async throws {
         let calls = GenerationCalls()
-        let request = AppleFoundationModelProvider.preparedGeneration(
-            modelInput: Self.prompt, modelDocumentText: Self.source
-        ) { prompt in
+        let request = Self.preparedRequest { prompt in
             await calls.record(prompt)
             return Self.response
         }
@@ -34,9 +32,7 @@ struct AppleFoundationGenerationTests {
 
     @Test func cancelledGenerationDoesNotInvokeTheGenerator() async {
         let calls = GenerationCalls()
-        let request = AppleFoundationModelProvider.preparedGeneration(
-            modelInput: Self.prompt, modelDocumentText: Self.source
-        ) { prompt in
+        let request = Self.preparedRequest { prompt in
             await calls.record(prompt)
             return Self.response
         }
@@ -52,9 +48,7 @@ struct AppleFoundationGenerationTests {
     @Test(arguments: [false, true])
     func cancelledGenerationDiscardsItsLateResponse(malformed: Bool) async {
         let calls = GenerationCalls()
-        let request = AppleFoundationModelProvider.preparedGeneration(
-            modelInput: Self.prompt, modelDocumentText: Self.source
-        ) { prompt in
+        let request = Self.preparedRequest { prompt in
             await calls.record(prompt)
             // Model a response that returns normally despite cancellation.
             withUnsafeCurrentTask { $0?.cancel() }
@@ -67,12 +61,34 @@ struct AppleFoundationGenerationTests {
     }
 
     @Test func generationPropagatesFailureWithoutParsing() async {
-        let request = AppleFoundationModelProvider.preparedGeneration(
-            modelInput: Self.prompt, modelDocumentText: Self.source
-        ) { _ in
+        let request = Self.preparedRequest { _ in
             throw GenerationFixtureError.unavailable
         }
         await #expect(throws: GenerationFixtureError.unavailable) { _ = try await request.send() }
+    }
+
+    @Test func cancelledGenerationDiscardsAnAlreadyParsedExchange() async throws {
+        let exchange = try ModelProviderExchange(
+            modelInput: Self.prompt, rawResponse: Self.response, modelDocumentText: Self.source
+        )
+        let request = PreparedProviderRequest(modelInput: Self.prompt) {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return exchange
+        }
+        let execution = Task { try await request.send() }
+
+        await #expect(throws: CancellationError.self) { _ = try await execution.value }
+    }
+
+    private static func preparedRequest(
+        generate: @escaping @Sendable (String) async throws -> String
+    ) -> PreparedProviderRequest {
+        PreparedProviderRequest(modelInput: prompt) {
+            let rawResponse = try await generate(prompt)
+            return try ModelProviderExchange(
+                modelInput: prompt, rawResponse: rawResponse, modelDocumentText: source
+            )
+        }
     }
 }
 

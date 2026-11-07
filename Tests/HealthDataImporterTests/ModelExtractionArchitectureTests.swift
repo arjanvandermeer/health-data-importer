@@ -79,6 +79,23 @@ func tokenizationPreferenceControlsEveryProviderBoundary(provider: LLMProvider, 
     #expect(frozen.detokenize(tokenized) == "Weight 78 kg")
 }
 
+@Test func cancelledPreparedOpenRouterRequestDoesNotReachTransport() async throws {
+    let transport = CapturingPreparedTransport()
+    let provider = OpenRouterModelProvider(transport: transport)
+    let request = try await provider.prepareRequest(
+        for: testModelDocument(text: "Height TOKEN_AAAA cm"),
+        configuration: testOpenRouterConfiguration(),
+        prompt: ResolvedPrompt(content: "instructions", source: .builtInDefault)
+    )
+    let execution = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await request.send()
+    }
+
+    await #expect(throws: CancellationError.self) { _ = try await execution.value }
+    #expect(await transport.requests.isEmpty)
+}
+
 private actor CapturingPreparedTransport: OpenRouterTransport {
     private(set) var requests: [URLRequest] = []
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
