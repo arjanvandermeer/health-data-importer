@@ -238,3 +238,29 @@ not claim raw ID equality or silently remove points. No floor, fixture, timeout,
 privacy safeguard or source traceability rule changes. The nine tokenizer
 survivors plus tokenizer timeout remain separate unresolved work, and the other
 four scopes are not requalified by this follow-up.
+
+## Numeric And Identifier Overlap Follow-Up
+
+This test-only follow-up starts from main
+`ced8ed4705c332fec2e1c42fd8697bf05c2e61c3`. Two regression functions cover
+four synthetic cases, without changing the tokenizer or its fixtures:
+
+- An honorific/name match starts before a slash or caret numeric compound.
+  The compound keeps its entire numeric token rather than losing a prefix to
+  the earlier name match. These cases reinforce already-tested name-filter
+  mutations; they are not counted as newly killed mutants.
+- A signed numeric prefix begins before and overlaps a whole alphanumeric
+  identifier. The identifier takes one token for the exact complete original,
+  with the adjacent plus or minus sign retained. A lower-priority signed
+  number must not win by starting earlier.
+
+The cases require exact redacted output, a complete token map, a single typed
+audit entry with the exact UTF-16 location and length after a non-BMP prefix,
+no source value in audit metadata, and exact detokenization. They do not change
+numeric or unit handling, source references, coverage floors, mutation
+operators, scopes, or timeouts.
+
+The linked issue/PR records fresh baseline and candidate outcomes, exact SHAs
+and retained evidence before assigning any new assertion kills. Other scopes
+are not requalified. A timeout is not an assertion kill or an equivalence
+claim; the historical evidence remains intact.

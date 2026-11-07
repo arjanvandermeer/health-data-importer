@@ -158,6 +158,25 @@ func emailRedactionWinsWhenAUnicodeIdentifierStartsBeforeIt(prefix: String) thro
     )
 }
 
+@Test(arguments: ["Co2/kg", "Mg2^3"])
+func numericCompoundRedactionWinsWhenAnHonorificNameStartsBeforeIt(compound: String) throws {
+    try expectSingleOverlapRedaction(
+        source: "Record \u{1F9EA}: Dr \(compound)", original: compound,
+        redacted: "Record \u{1F9EA}: Dr TOKEN_AAAA",
+        token: "TOKEN_AAAA", kind: .numeric
+    )
+}
+
+@Test(arguments: ["-", "+"])
+func identifierRedactionWinsWhenASignedNumberStartsBeforeIt(sign: String) throws {
+    let identifier = "12Abc3"
+    try expectSingleOverlapRedaction(
+        source: "Record \u{1F9EA}: \(sign)\(identifier)", original: identifier,
+        redacted: "Record \u{1F9EA}: \(sign)TOKEN_AAAA",
+        token: "TOKEN_AAAA", kind: .identifier
+    )
+}
+
 private func expectSingleOverlapRedaction(
     source: String, original: String, redacted: String,
     token: String, kind: DocumentRedactionKind
