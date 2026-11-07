@@ -16,7 +16,7 @@ It does not reopen accepted #170, #208 or #259 work or claim full issue completi
 | HealthKit import orchestration | `HealthKitImportTests.swift` covers availability/denial, authorization errors, partial-save failure/retry, cancellation, exact payloads and stable references. | Mock store tests do not establish coverage of the iOS system adapter's query/save/delete callbacks or error mapping. |
 | HealthKit deletion | `ImportedDocumentDeletionTests.swift` covers absent objects, partial deletion/retry, cancellation and preservation of cloud data on failure. | Actual `HKHealthStore.deleteObjects` failure/count callbacks remain unqualified. |
 | HealthKit metadata | `HealthKitSampleMetadataTests.swift` checks shared metadata in native quantity and pressure samples, legacy metadata and identity wiring. | This is not signed-device persistence or SDK save-failure validation. |
-| Apple Foundation components | `AppleFoundationComponentTests.swift` and `AppleFoundationRequestBudgetTests.swift` exercise availability descriptions, options, generated content, complete-request budgets, injected token counts and preparation cancellation. | Session generation, cancellation of an in-flight SDK operation, and signed-device behavior remain unqualified. |
+| Apple Foundation components | Component, budget and generation tests exercise availability, options, generated content, injected token counts, complete requests, and cancellation before generation and after a late return. | Real SDK session behavior, cancellation of an in-flight SDK operation, and signed-device behavior remain unqualified. |
 
 ## Contacts Reader Follow-Up
 
@@ -107,3 +107,23 @@ device data, threshold or expected fixture is involved.
 This covers budget preparation only. #294 remains open for generation-session
 orchestration and the system HealthKit query/save/delete boundaries identified
 above. The existing Contacts and HealthKit identity evidence is unchanged.
+
+## Apple Foundation Generation Boundary
+
+The prepared request invokes generation lazily with the exact previewed prompt.
+It checks cancellation before creating a session and after a normally returned
+response, before parsing. This prevents starting a cancelled request or parsing
+a late response, including malformed JSON. An operation already in progress
+still depends on the SDK for interruption; this is not an SDK cancellation
+guarantee. Generation options, existing SDK error mapping, and the exact prompt,
+raw response and model-facing document retained for successful calls are
+unchanged.
+
+Five deterministic cases exercise lazy, single invocation with exact synthetic
+source evidence, pre-cancelled generation, normally returned valid and malformed
+responses after cancellation, and unchanged propagation of a synthetic
+generation error. Before the cancellation checks, the cancelled task invoked
+the generator, accepted the valid late response, and attempted to parse the
+malformed late response. The regressions use an injected generation closure,
+not a live model. #294 remains open for real SDK/session integration and the
+system HealthKit query/save/delete boundaries.

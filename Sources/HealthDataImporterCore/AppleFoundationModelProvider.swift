@@ -32,23 +32,22 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
             } catch AppleFoundationRequestBudgetError.documentCannotFit {
                 throw DocumentCompletenessError.tooLong
             }
-            return PreparedProviderRequest(modelInput: preparedRequest.userPrompt) {
+            return Self.preparedGeneration(
+                modelInput: preparedRequest.userPrompt,
+                modelDocumentText: preparedRequest.document.text
+            ) { userPrompt in
                 let session = LanguageModelSession(
                     model: model,
                     instructions: prompt.content
                 )
                 do {
                     let response = try await session.respond(
-                        to: preparedRequest.userPrompt,
+                        to: userPrompt,
                         generating: AppleFoundationMetadataExtraction.self,
                         includeSchemaInPrompt: true,
                         options: Self.deterministicGenerationOptions()
                     )
-                    return try ModelProviderExchange(
-                        modelInput: preparedRequest.userPrompt,
-                        rawResponse: response.rawContent.jsonString,
-                        modelDocumentText: preparedRequest.document.text
-                    )
+                    return response.rawContent.jsonString
                 } catch let error as LanguageModelSession.GenerationError {
                     throw LLMClientError.appleFoundationGenerationFailed(
                         error.errorDescription ?? error.localizedDescription
@@ -65,6 +64,24 @@ struct AppleFoundationModelProvider: HealthDataModelProvider {
         )
 #endif
     }
+
+    static func preparedGeneration(
+        modelInput: String,
+        modelDocumentText: String,
+        generate: @escaping @Sendable (String) async throws -> String
+    ) -> PreparedProviderRequest {
+        PreparedProviderRequest(modelInput: modelInput) {
+            try Task.checkCancellation()
+            let rawResponse = try await generate(modelInput)
+            try Task.checkCancellation()
+            return try ModelProviderExchange(
+                modelInput: modelInput,
+                rawResponse: rawResponse,
+                modelDocumentText: modelDocumentText
+            )
+        }
+    }
+
 #if canImport(FoundationModels)
     @available(iOS 26.0, macOS 26.0, visionOS 26.0, *)
     static func deterministicGenerationOptions() -> GenerationOptions {
