@@ -1458,6 +1458,33 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         screenshot.name = "xlsx-files-picker-to-review"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+
+        let selection = app.buttons["select-measurement-0"]
+        let original = app.buttons["review-view-original-file"]
+        XCTAssertEqual(selection.value as? String, "Not selected")
+        XCTAssertTrue(original.isHittable)
+        original.tap()
+
+        let previewTitle = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label IN %@", ["dummy_health_measurements", "dummy_health_measurements.xlsx"]
+        )).firstMatch
+        XCTAssertTrue(previewTitle.waitForExistence(timeout: 10), app.debugDescription)
+        let closePreview = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close"])).firstMatch
+        XCTAssertTrue(closePreview.isHittable, app.debugDescription)
+        XCTAssertFalse(app.alerts["Original file unavailable"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "No Preview Available")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["accept-ready-metrics"].isHittable)
+        let previewScreenshot = XCTAttachment(screenshot: app.screenshot())
+        previewScreenshot.name = "xlsx-production-quick-look"
+        previewScreenshot.lifetime = .keepAlways
+        add(previewScreenshot)
+
+        closePreview.tap()
+        XCTAssertTrue(original.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(previewTitle.exists)
+        XCTAssertTrue(original.isHittable)
+        XCTAssertEqual(selection.value as? String, "Not selected")
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 59 Metrics")
     }
 
     private static func waitForFilesLocation(
