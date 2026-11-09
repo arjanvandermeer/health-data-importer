@@ -203,7 +203,7 @@ func reanalysisUsesExistingFlowFiltersSavedRowsAndUpdatesOneArchive(saveNew: Boo
     let updates = LockedCounter()
     let newObject = HealthKitImportedObjectReference(externalUUID: UUID(), typeIdentifier: "HKQuantityTypeIdentifier.bodyTemperature")
     let model = ImportViewModel(configuration: appSupportTestConfiguration,
-                                workflowOptions: .init(enableIntermediateScreen: false, requireReview: false), dependencies: .init(
+                                workflowOptions: .init(enableIntermediateScreen: false), dependencies: .init(
         process: { _, configuration, _ in
             #expect(configuration == appSupportTestConfiguration)
             return processed
@@ -238,7 +238,7 @@ func reanalysisUsesExistingFlowFiltersSavedRowsAndUpdatesOneArchive(saveNew: Boo
     #expect(review.alreadySavedIndices == [0])
     #expect(review.observations.count == 3)
     #expect(review.readyObservations.map(\.index) == [1])
-    #expect(writes.values.isEmpty) // Re-analysis always pauses, even with automatic processing enabled.
+    #expect(writes.values.isEmpty) // Immediate analysis still pauses for review before writing.
     model.acceptReview(selectedIndices: saveNew ? [0, 1, 2] : [0, 2])
     await model.waitForCurrentImport()
     #expect(model.state.failure == nil)

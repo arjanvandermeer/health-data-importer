@@ -219,7 +219,6 @@ struct ImportHomeView: View {
                 tokenizeModelData: viewModel.providerCapability.tokenizeModelData,
                 hostedModelDisplayName: viewModel.providerCapability.modelName,
                 hostedPrivacyDisclosure: viewModel.providerCapability.privacyDisclosure,
-                requiresImportReview: settings.requireImportReview,
                 showProcessingDebugButtons: settings.snapshot.processingDebugButtonsEnabled,
                 processingData: viewModel.state.reviewResult?.processingData,
                 canRetry: viewModel.canRetry,
@@ -338,8 +337,7 @@ struct ImportHomeView: View {
 
     private static func workflowOptions(for settings: ImportSettingsSnapshot) -> ImportWorkflowOptions {
         ImportWorkflowOptions(
-            enableIntermediateScreen: settings.enableIntermediateScreen,
-            requireReview: settings.requireImportReview
+            enableIntermediateScreen: settings.enableIntermediateScreen
         )
     }
 
@@ -351,9 +349,6 @@ struct ImportHomeView: View {
                 path.append(.processing)
             }
         } else if state.reviewResult != nil {
-            if state.isImportingReviewedMetrics, !settings.requireImportReview {
-                return
-            }
             if path.last != .review {
                 if !path.contains(.processing) {
                     path = [.processing]
@@ -732,7 +727,6 @@ struct ProcessingScreen: View {
     var tokenizeModelData: Bool = true
     let hostedModelDisplayName: String
     var hostedPrivacyDisclosure: String? = nil
-    let requiresImportReview: Bool
     let showProcessingDebugButtons: Bool
     let processingData: ProcessingDataRepresentations?
     let canRetry: Bool
@@ -754,10 +748,6 @@ struct ProcessingScreen: View {
                     HostedModelDisclosure(selectedModelDisplayName: modelName, tokenizeModelData: tokenizeModelData, message: hostedPrivacyDisclosure)
                 } else if !tokenizeModelData {
                     TokenizationOffDisclosure()
-                }
-
-                if !requiresImportReview, state.failure == nil, context?.completeness.isPartial != true {
-                    AutomaticImportDisclosure()
                 }
 
                 if let failure = state.failure {
@@ -788,9 +778,7 @@ struct ProcessingScreen: View {
                             .accessibilityIdentifier("cancel-analysis")
                     }
 
-                    Text((requiresImportReview || context?.completeness.isPartial == true)
-                        ? "Next: Import Review when ‘After analysis’ is enabled."
-                        : "Next: validated metrics are imported automatically after analysis.")
+                    Text("Next: Import Review")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

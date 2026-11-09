@@ -331,6 +331,14 @@ This covers presentation, selection and the simulated unavailable-file recovery
 path for #292. It does not establish security-scope release across lifecycle
 events, physical-device or cloud-provider recovery, or approved visual references.
 
+Completed analysis always enters Import Review, even with a legacy saved
+review opt-out. The review setting and automatic write path no longer exist.
+The prepared and direct workflow regressions require zero HealthKit writes and
+archives before acceptance and exactly one of each afterward. The production
+workbook UI test reaches review with the legacy opt-out set; the Settings UI
+checks that it cannot be enabled again. Existing partial and re-analysis
+tests still exercise their consent and persistence requirements.
+
 ## Operational troubleshooting
 
 ### Apple webhook does not start an Action

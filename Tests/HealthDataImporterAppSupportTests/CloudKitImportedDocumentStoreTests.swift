@@ -158,8 +158,7 @@ private actor DelayedIndexDatabase: CloudKitDocumentDatabase {
 }
 
 @MainActor
-@Test(arguments: [true, false])
-func archiveReacquiresSourceAccessAfterPreparationEnds(requireReview: Bool) async throws {
+@Test func archiveReacquiresSourceAccessAfterPreparationEnds() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -192,17 +191,15 @@ func archiveReacquiresSourceAccessAfterPreparationEnds(requireReview: Bool) asyn
         startSecurityScopedAccess: { probe.start($0) },
         stopSecurityScopedAccess: { probe.stop($0) }
     )
-    let model = ImportViewModel(configuration: appSupportTestConfiguration,
-        workflowOptions: .init(requireReview: requireReview), dependencies: dependencies)
+    let model = ImportViewModel(configuration: appSupportTestConfiguration, dependencies: dependencies)
     model.startImport(at: source)
     await model.waitForCurrentImport()
-    if requireReview {
-        #expect(model.state.reviewResult != nil)
-        #expect(probe.starts == 2)
-        #expect(probe.stops == 2)
-        model.acceptReview()
-        await model.waitForCurrentImport()
-    }
+    #expect(model.state.reviewResult != nil)
+    #expect(probe.starts == 2)
+    #expect(probe.stops == 2)
+    #expect(await database.snapshot() == nil)
+    model.acceptReview()
+    await model.waitForCurrentImport()
     #expect(model.state.completedResult != nil)
     // Query indexing is deliberately empty in this database even after a successful save.
     #expect(model.storedFiles.count == 1)

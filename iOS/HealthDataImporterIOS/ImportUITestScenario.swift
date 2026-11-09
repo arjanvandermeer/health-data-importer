@@ -15,7 +15,6 @@ enum ImportUITestScenario: String {
     case processingDebug
     case processingHosted
     case processingHostedAlternative
-    case processingAutomatic
     case processingFailed
     case processingFailedDebug
     case review
@@ -158,7 +157,6 @@ struct ImportUITestScenarioView: View {
                     context: scenario == .partialProcessing ? Self.partialPreparation : Self.applePreparation,
                     usesHostedModel: false,
                     hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -172,7 +170,6 @@ struct ImportUITestScenarioView: View {
                     context: Self.applePreparation,
                     usesHostedModel: false,
                     hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: Self.sampleReview.processingData,
                     canRetry: false,
@@ -186,7 +183,6 @@ struct ImportUITestScenarioView: View {
                     context: Self.applePreparation,
                     usesHostedModel: false,
                     hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: true,
                     processingData: nil,
                     canRetry: false,
@@ -200,7 +196,6 @@ struct ImportUITestScenarioView: View {
                     context: Self.hostedPreparation,
                     usesHostedModel: true,
                     hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -214,21 +209,6 @@ struct ImportUITestScenarioView: View {
                     context: Self.hostedPreparation,
                     usesHostedModel: true,
                     hostedModelDisplayName: "GPT-4o mini",
-                    requiresImportReview: true,
-                    showProcessingDebugButtons: false,
-                    processingData: nil,
-                    canRetry: false,
-                    retry: {},
-                    cancel: {},
-                    continueToReview: {}
-                )
-            case .processingAutomatic:
-                ProcessingScreen(
-                    state: .extracting(fileName: "Health report.pdf"),
-                    context: Self.applePreparation,
-                    usesHostedModel: false,
-                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                    requiresImportReview: false,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -703,7 +683,6 @@ private struct FailedAnalysisUITestScenarioView: View {
                     selectedFileName: viewModel.selectedFileName,
                     usesHostedModel: true,
                     hostedModelDisplayName: "Gemini",
-                    requiresImportReview: true,
                     showProcessingDebugButtons: showDebug,
                     processingData: nil,
                     canRetry: viewModel.canRetry,
@@ -823,7 +802,6 @@ private struct PushedReviewUITestScenarioView: View {
                 context: nil,
                 usesHostedModel: false,
                 hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                requiresImportReview: true,
                 showProcessingDebugButtons: false,
                 processingData: nil,
                 canRetry: false,
