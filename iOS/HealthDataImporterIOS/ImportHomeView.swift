@@ -215,10 +215,7 @@ struct ImportHomeView: View {
                 context: viewModel.activePreparationContext,
                 selectedFileName: viewModel.selectedFileName,
                 backToPreparation: settings.enableIntermediateScreen ? { refreshModelConfiguration(); viewModel.retryImport() } : nil,
-                usesHostedModel: viewModel.providerCapability.isHosted,
-                tokenizeModelData: viewModel.providerCapability.tokenizeModelData,
-                hostedModelDisplayName: viewModel.providerCapability.modelName,
-                hostedPrivacyDisclosure: viewModel.providerCapability.privacyDisclosure,
+                providerCapability: viewModel.providerCapability,
                 requiresImportReview: settings.requireImportReview,
                 showProcessingDebugButtons: settings.snapshot.processingDebugButtonsEnabled,
                 processingData: viewModel.state.reviewResult?.processingData,
@@ -728,10 +725,7 @@ struct ProcessingScreen: View {
     let context: ImportPreparationContext?
     var selectedFileName: String? = nil
     var backToPreparation: (() -> Void)? = nil
-    let usesHostedModel: Bool
-    var tokenizeModelData: Bool = true
-    let hostedModelDisplayName: String
-    var hostedPrivacyDisclosure: String? = nil
+    let providerCapability: ImportProviderCapability
     let requiresImportReview: Bool
     let showProcessingDebugButtons: Bool
     let processingData: ProcessingDataRepresentations?
@@ -750,9 +744,13 @@ struct ProcessingScreen: View {
                     DocumentCoverageCard(completeness: completeness, title: "Partial document", viewOriginal: viewOriginal)
                 }
 
-                if usesHostedModel {
-                    HostedModelDisclosure(selectedModelDisplayName: modelName, tokenizeModelData: tokenizeModelData, message: hostedPrivacyDisclosure)
-                } else if !tokenizeModelData {
+                if providerCapability.isHosted {
+                    HostedModelDisclosure(
+                        selectedModelDisplayName: providerCapability.modelName,
+                        tokenizeModelData: providerCapability.tokenizeModelData,
+                        message: providerCapability.privacyDisclosure
+                    )
+                } else if !providerCapability.tokenizeModelData {
                     TokenizationOffDisclosure()
                 }
 
@@ -827,8 +825,10 @@ struct ProcessingScreen: View {
     private var processingContext: some View {
         WorkflowStageContext(
             title: context?.fileName ?? state.fileName ?? selectedFileName ?? "Health document",
-            detail: "\(modelName) · \(context?.providerCapability.processingDetail ?? (usesHostedModel ? "Remote · OpenRouter" : "On-device · Private"))",
-            badge: state.failure?.documentRecovery == nil ? "Analyzing" : "Not analyzed",
+            detail: providerCapability.isAvailable
+                ? "\(providerCapability.modelName) · \(providerCapability.processingDetail)"
+                : providerCapability.processingDetail,
+            badge: processingBadge,
             accessibilityIdentifier: "processing-model-metadata"
         )
     }
@@ -843,8 +843,8 @@ struct ProcessingScreen: View {
                     .background(.blue, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Analyzing health data").font(.title3.weight(.semibold))
-                    Text("Extracting metrics and checking Apple Health support.")
+                    Text(progressHeading).font(.title3.weight(.semibold))
+                    Text(progressDetail)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -862,8 +862,14 @@ struct ProcessingScreen: View {
 
     private var stages: some View {
         VStack(spacing: 0) {
-            ProcessingStepRow(title: "OCR complete", status: .complete, reduceMotion: accessibilityReduceMotion)
+            ProcessingStepRow(
+                title: readingStatus == .complete ? "OCR complete" : "Reading source",
+                status: readingStatus,
+                reduceMotion: accessibilityReduceMotion
+            )
+            .accessibilityIdentifier("processing-reading-step")
             ProcessingStepRow(title: "Model analysis", status: modelStatus, reduceMotion: accessibilityReduceMotion)
+                .accessibilityIdentifier("processing-model-step")
             ProcessingStepRow(title: "Apple Health compatibility check", status: validationStatus, reduceMotion: accessibilityReduceMotion)
         }
         .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -885,11 +891,45 @@ struct ProcessingScreen: View {
         }
     }
 
+    private var processingBadge: String {
+        if state.failure?.documentRecovery != nil { return "Not analyzed" }
+        switch state {
+        case .reading: return "Reading"
+        case .validatingInput: return "Checking safety"
+        default: return "Analyzing"
+        }
+    }
+
+    private var progressHeading: String {
+        switch state {
+        case .reading: "Reading document"
+        case .validatingInput: "Checking document safety"
+        default: "Analyzing health data"
+        }
+    }
+
+    private var progressDetail: String {
+        switch state {
+        case .reading: "Looking for readable source text."
+        case .validatingInput: "Checking the source text before model analysis."
+        default: "Extracting metrics and checking Apple Health support."
+        }
+    }
+
+    private var readingStatus: ProcessingStepStatus {
+        switch state {
+        case .reading: .active
+        case .idle, .selecting, .cancelled: .pending
+        default: .complete
+        }
+    }
+
     private var modelStatus: ProcessingStepStatus {
         switch state {
+        case .extracting: .active
         case .validatingResults, .reviewing, .importing, .completed: .complete
         case .failed: .failed
-        default: .active
+        default: .pending
         }
     }
 
@@ -914,17 +954,12 @@ struct ProcessingScreen: View {
 
     private var progressDescription: String {
         switch state {
+        case .reading: "Reading source text"
+        case .validatingInput: "Checking source text"
         case .validatingResults: "Validating Apple Health compatibility"
         case .reviewing, .importing, .completed: "Analysis complete"
         default: "Model analysis in progress"
         }
-    }
-
-    private var modelName: String {
-        if usesHostedModel {
-            return hostedModelDisplayName
-        }
-        return context?.providerCapability.name ?? "Apple Foundation Models"
     }
 
     private func isAvailable(_ sheet: ProcessingDataSheet) -> Bool {
