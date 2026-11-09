@@ -327,9 +327,14 @@ unreadable for one attempt. It checks the production alert and recovery
 instructions, dismisses the alert, and retries the same file using the real
 readability check and native preview. Review selection and import count must
 survive the failure and retry. The category/debug-independence callback tests still run.
-This covers presentation, selection and the simulated unavailable-file recovery
-path for #292. It does not establish security-scope release across lifecycle
-events, physical-device or cloud-provider recovery, or approved visual references.
+The review closes Quick Look and releases preview access when the app obscures
+its content for privacy. The native workbook test backgrounds the app with
+Quick Look open, verifies dismissal and balanced synthetic scope callbacks,
+then reopens the original without changing the review selection. It also checks
+scope release on native dismissal and on the failed readability check. This
+covers those simulator paths for #292, not separate root-view disappearance,
+archived-file integrity, physical-device or cloud-provider recovery, or approved
+visual references.
 
 ## Operational troubleshooting
 
