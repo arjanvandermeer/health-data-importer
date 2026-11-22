@@ -69,6 +69,13 @@ state must match the submitted text exactly. ScaleDown receives no provider-spec
 options. In particular, no `null_threshold` is sent: ScaleDown does not support it.
 Both routes retain `provider.require_parameters: true`.
 
+Responses may identify the request alias or its explicitly pinned canonical slug:
+`scaledown/extract-20260928` or `cloudflare/clairic-20261029`, verified through
+OpenRouter's Models API on 2026-11-22. Other models and unlisted dated versions are
+rejected, not accepted by prefix. Patient birth dates are not requested from the
+model: only the existing unique, labelled local source-field check may populate
+them. A measurement/report date cannot become a model-assigned birth date.
+
 Every non-null answer used by the adapter needs `[start, end)` offsets counted in
 Unicode code points, with an exact byte-for-byte matching source quote. List spans
 must align one-to-one with values. Missing offsets, null entries for non-null
@@ -112,9 +119,13 @@ even when the model omits their classifications.
   silently ignored. Prompt provenance records the built-in field schema, not an
   unused chat-prompt file. Patient identifier lists and inferred primary dates are
   not requested; existing deterministic identity/date policies still run.
-- Tests use synthetic text and mocked responses. No real health data is sent to a
-  provider. Live model accuracy, account availability, proxy deployment, and full
-  device behavior have not been validated by this integration work.
+- Automated tests use synthetic text and mocked responses. Manual fictional
+  connection checks on 2026-11-22 exposed canonical-response-ID, birth-date-role
+  and leading-date parsing defects. Six failed calls were retained; after
+  regression-backed fixes, one final call per model passed the unchanged
+  production connection test using the local CLI key. These checks do not
+  qualify accuracy, reliability, production-proxy account access or real-device
+  behavior. No real health data was sent, and the proxy has not been deployed.
 - The old `scripts/check-openrouter-models.mjs` probes chat models only. The new
   extraction allowlist is separate so that script does not accidentally send
   extraction models to the chat endpoint.

@@ -10,7 +10,6 @@ enum OpenRouterExtractionRequest {
     static let scalarFields: [String: (section: String, key: String, description: String)] = [
         "patient_name": ("patient", "name", "Patient name, excluding the field label"),
         "patient_age": ("patient", "age", "Patient age exactly as written"),
-        "patient_date_of_birth": ("patient", "dateOfBirth", "Patient date of birth exactly as written; preserve tokens"),
         "patient_sex": ("patient", "sex", "Patient sex as stated"),
         "clinician_name": ("clinician", "name", "Clinician name, excluding the field label"),
         "clinician_role": ("clinician", "role", "Clinician role"),

@@ -2,6 +2,67 @@ import Foundation
 import Testing
 @testable import HealthDataImporterCore
 
+@Test(arguments: [true, false])
+func leadingCalendarDatesDoNotBecomeMeasurementCandidates(_ tokenize: Bool) throws {
+    let tokenizer = try DocumentTokenizer()
+    let source = OwnModelConnectionTester.source
+    let input = tokenize ? try tokenizer.tokenize(source) : source
+    let candidates = try ObservationCandidateExtractor.extract(from: input)
+    #expect(candidates.map(\.rawLabel) == ["Height", "Weight"])
+    #expect(candidates.map { tokenizer.detokenize($0.value) } == ["178", "72"])
+    #expect(candidates.map(\.unit) == ["cm", "kg"])
+    #expect(candidates.map(\.sourceText) == input.components(separatedBy: "\n"))
+    for date in ["2026-07-01", "July 1, 2026", "01/07/2026"] {
+        let text = date + " Height: 178 cm"
+        let masked = tokenize ? try tokenizer.tokenize(text) : text
+        let rows = try ObservationCandidateExtractor.extract(from: masked)
+        #expect(rows.count == 1)
+        #expect(rows.first?.rawLabel == "Height")
+        #expect(rows.first?.sourceText == masked)
+    }
+    #expect(DocumentDateInferrer.leadingDateLength(in: "Height 178 cm") == nil)
+    #expect(DocumentDateInferrer.leadingDateLength(in: "TOKEN_HEMOGLOBIN_A_ONE_C TOKEN_AAAA percent") == nil)
+}
+
+@Test(arguments: [HostedImportModel.scaleDownExtract, .cloudflareClairic])
+func extractionConnectionTestUsesUnchangedDatedSourceAndRealValidation(_ model: HostedImportModel) async throws {
+    let provider = OpenRouterModelProvider(transport: ExtractionTransport(data: try extractionResponse(model, answers: [:]), status: 200))
+    let configuration = LLMConfiguration(apiKey: "synthetic-key", model: model.modelID!, apiKeySource: "test", hostedAuthentication: .directAPIKey)
+    try await OwnModelConnectionTester(provider: provider).test(configuration: configuration)
+}
+
+@Test(arguments: [
+    ["scaledown/extract", "scaledown/extract-20260928"],
+    ["cloudflare/clairic", "cloudflare/clairic-20261029"]
+])
+func openRouterExtractionAcceptsOnlyVerifiedCanonicalResponseModels(_ identifiers: [String]) throws {
+    let model = try #require(HostedImportModel.find(modelID: identifiers[0]))
+    let source = "Patient name TOKEN_AAAA"
+    let payload = try extractionResponse(model, answers: ["patient_name": textAnswer("TOKEN_AAAA", in: source)], extra: ["model": identifiers[1]])
+    let response = try OpenRouterExtractionAdapter.adapt(payload, document: extractionDocument(source), model: identifiers[0])
+    #expect(try HealthKitResponseParser.parseProviderResponse(response).patient.name == "TOKEN_AAAA")
+    for wrong in [identifiers[0] + "-20990101", "other/model", identifiers[0] == "scaledown/extract" ? "cloudflare/clairic-20261029" : "scaledown/extract-20260928"] {
+        #expect(throws: LLMClientError.self) {
+            try OpenRouterExtractionAdapter.adapt(extractionResponse(model, answers: [:], extra: ["model": wrong]), document: extractionDocument(source), model: identifiers[0])
+        }
+    }
+}
+
+@Test func openRouterExtractionDoesNotAskModelsToAssignDatesToPatientIdentity() throws {
+    #expect(OpenRouterExtractionRequest.fields["patient_date_of_birth"] == nil)
+    let source = "Measurement date TOKEN_AAAA\nHeight TOKEN_AAAB cm"
+    let answers = ["patient_date_of_birth": textAnswer("TOKEN_AAAA", in: source)]
+    #expect(throws: LLMClientError.self) {
+        try OpenRouterExtractionAdapter.adapt(extractionResponse(.cloudflareClairic, answers: answers), document: extractionDocument(source), model: "cloudflare/clairic")
+    }
+    let content = try OpenRouterExtractionAdapter.adapt(extractionResponse(.cloudflareClairic, answers: [:]), document: extractionDocument(source), model: "cloudflare/clairic")
+    let normalized = try ModelResponseNormalizer().normalizeResponse(
+        HealthKitResponseParser.parseProviderResponse(content), document: extractionDocument(source),
+        tokenizer: PassthroughExtractionTokenizer(), locallyInferredDate: nil
+    )
+    #expect(normalized.patient.dateOfBirth == nil)
+}
+
 @Test(arguments: [HostedImportModel.scaleDownExtract, .cloudflareClairic])
 func openRouterExtractionCatalogAndRequests(_ model: HostedImportModel) throws {
     #expect(HostedImportModel(rawValue: model.rawValue) == model)
@@ -24,7 +85,7 @@ func openRouterExtractionCatalogAndRequests(_ model: HostedImportModel) throws {
         #expect(body["model"] as? String == model.modelID)
         #expect(body["state"] as? String == document.text)
         let fields = try #require(body["fields"] as? [String: [String: Any]])
-        #expect(fields["patient_date_of_birth"]?["type"] as? String == "text")
+        #expect(fields["patient_date_of_birth"] == nil)
         #expect(fields["category_lab"]?["items"] as? String == "text")
         #expect(fields.values.allSatisfy { ["text", "list"].contains($0["type"] as? String ?? "") })
         let provider = try #require(body["provider"] as? [String: Any])

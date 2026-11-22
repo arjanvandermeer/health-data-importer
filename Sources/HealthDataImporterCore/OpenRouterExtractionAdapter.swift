@@ -67,8 +67,8 @@ enum OpenRouterExtractionAdapter {
         let response: Response
         do { response = try JSONDecoder().decode(Response.self, from: data) }
         catch { throw LLMClientError.invalidResponse }
-        guard response.model == model,
-              HostedImportModel.find(modelID: model)?.usesExtractionsAPI == true,
+        guard let selectedModel = HostedImportModel.find(modelID: model), selectedModel.usesExtractionsAPI,
+              response.model == model || selectedModel.canonicalExtractionModelID == response.model,
               response.stateText.map({ $0.utf8.elementsEqual(document.text.utf8) }) ?? true,
               Set(response.answers.keys).isSubset(of: Set(OpenRouterExtractionRequest.fields.keys))
         else { throw LLMClientError.invalidResponse }

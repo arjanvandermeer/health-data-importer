@@ -35,6 +35,10 @@ generated or converted by that provider. Tokenization, source date binding,
 patient identity validation, prompt-injection validation, and HealthKit validation
 still run. The full raw layout and selectable text are included in the security
 scan, even if their layout projection is different.
+Leading calendar dates are excluded from measurement-label parsing, including
+masked named dates, while the complete original row remains the cited source.
+Dates still require independent source-context validation; this does not repair
+or infer a measurement value, unit or date.
 
 ## Conservative Behavior
 

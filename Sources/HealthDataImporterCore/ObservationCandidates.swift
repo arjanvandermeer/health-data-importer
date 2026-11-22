@@ -89,8 +89,11 @@ enum ObservationCandidateExtractor {
                 continue
             }
 
+            let measurementText = DocumentDateInferrer.leadingDateLength(in: line).map {
+                (line as NSString).substring(from: $0).trimmingCharacters(in: .whitespaces)
+            } ?? line
             let parsed = draftsInLine(
-                line,
+                measurementText, sourceText: line,
                 sectionScope: sectionScope,
                 catalog: catalog,
                 registry: registry
@@ -124,6 +127,7 @@ enum ObservationCandidateExtractor {
 
     private static func draftsInLine(
         _ line: String,
+        sourceText: String,
         sectionScope: SectionScope,
         catalog: HealthKitMetricCatalog,
         registry: DigitBearingTermRegistry
@@ -183,7 +187,7 @@ enum ObservationCandidateExtractor {
                 rawLabel: rawLabel,
                 value: value,
                 unit: unit,
-                sourceText: line,
+                sourceText: sourceText,
                 deterministicName: classification.name,
                 deterministicCategory: classification.category
             )

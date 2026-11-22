@@ -88,6 +88,15 @@ public struct HostedImportModel: RawRepresentable, CaseIterable, Hashable, Senda
 
     var usesExtractionsAPI: Bool { self == .scaleDownExtract || self == .cloudflareClairic }
 
+    // Exact canonical slugs verified against OpenRouter's Models API on 2026-11-22.
+    var canonicalExtractionModelID: String? {
+        switch self {
+        case .scaleDownExtract: "scaledown/extract-20260928"
+        case .cloudflareClairic: "cloudflare/clairic-20261029"
+        default: nil
+        }
+    }
+
     public static func find(modelID: String) -> Self? {
         allCases.first { $0.modelID == modelID }
     }
