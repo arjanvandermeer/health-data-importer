@@ -387,6 +387,14 @@ Image comparisons would supplement, not replace, the existing runtime
 assertions or the full gate. The runtime gaps in the inventory stay open
 independently of whether the pilot is adopted.
 
+Completed analysis always enters Import Review, even with a legacy saved
+review opt-out. The review setting and automatic write path no longer exist.
+The prepared and direct workflow regressions require zero HealthKit writes and
+archives before acceptance and exactly one of each afterward. The production
+workbook UI test reaches review with the legacy opt-out set; the Settings UI
+checks that it cannot be enabled again. Existing partial and re-analysis
+tests still exercise their consent and persistence requirements.
+
 ## Operational troubleshooting
 
 ### Apple webhook does not start an Action

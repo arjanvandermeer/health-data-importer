@@ -101,7 +101,6 @@ import Testing
     #expect(settings.snapshot == ImportSettingsSnapshot())
     #expect(settings.modelSelection == .appleFoundation)
     #expect(settings.enableIntermediateScreen)
-    #expect(settings.requireImportReview)
     #expect(!settings.enableDeveloperTools)
     #expect(!settings.showProcessingDebugButtons)
     #expect(!settings.snapshot.processingDebugButtonsEnabled)
@@ -119,7 +118,6 @@ import Testing
     settings.modelSelection = .hosted
     settings.hostedModel = .gemini
     settings.enableIntermediateScreen = false
-    settings.requireImportReview = false
     settings.enableDeveloperTools = true
     settings.showProcessingDebugButtons = true
     settings.requireFaceID = true
@@ -130,12 +128,24 @@ import Testing
             modelSelection: .hosted,
             hostedModel: .gemini,
             enableIntermediateScreen: false,
-            requireImportReview: false,
             enableDeveloperTools: true,
             showProcessingDebugButtons: true,
             requireFaceID: true
         )
     )
+}
+
+@MainActor
+@Test func legacyReviewOptOutDoesNotAffectSettings() {
+    let suiteName = "ImportSettingsTests.legacyReview.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let prefix = "test.settings"
+    let original = ImportSettingsStore(defaults: defaults, keyPrefix: prefix).snapshot
+
+    defaults.set(false, forKey: "\(prefix).requireImportReview")
+
+    #expect(ImportSettingsStore(defaults: defaults, keyPrefix: prefix).snapshot == original)
 }
 
 @MainActor
