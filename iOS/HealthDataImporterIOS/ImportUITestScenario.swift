@@ -16,7 +16,6 @@ enum ImportUITestScenario: String {
     case processingDebug
     case processingHosted
     case processingHostedAlternative
-    case processingAutomatic
     case processingFailed
     case processingFailedDebug
     case review
@@ -167,7 +166,6 @@ struct ImportUITestScenarioView: View {
                     state: recoveryState,
                     context: scenario == .partialProcessing ? Self.partialPreparation : Self.applePreparation,
                     providerCapability: Self.applePreparation.providerCapability,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -180,7 +178,6 @@ struct ImportUITestScenarioView: View {
                     state: .reviewing(Self.sampleReview),
                     context: Self.applePreparation,
                     providerCapability: Self.applePreparation.providerCapability,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: Self.sampleReview.processingData,
                     canRetry: false,
@@ -196,7 +193,6 @@ struct ImportUITestScenarioView: View {
                         ? .validatingInput(fileName: fileName) : .reading(fileName: fileName),
                     context: nil,
                     providerCapability: capability,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -209,7 +205,6 @@ struct ImportUITestScenarioView: View {
                     state: .extracting(fileName: "Health report.pdf"),
                     context: Self.applePreparation,
                     providerCapability: Self.applePreparation.providerCapability,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: true,
                     processingData: nil,
                     canRetry: false,
@@ -222,7 +217,6 @@ struct ImportUITestScenarioView: View {
                     state: .extracting(fileName: "Health report.pdf"),
                     context: Self.hostedPreparation,
                     providerCapability: Self.hostedPreparation.providerCapability,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -237,20 +231,6 @@ struct ImportUITestScenarioView: View {
                     providerCapability: ImportProviderCapability(configuration: LLMConfiguration(
                         apiKey: "", model: "openai/gpt-5.4", apiKeySource: "test"
                     )),
-                    requiresImportReview: true,
-                    showProcessingDebugButtons: false,
-                    processingData: nil,
-                    canRetry: false,
-                    retry: {},
-                    cancel: {},
-                    continueToReview: {}
-                )
-            case .processingAutomatic:
-                ProcessingScreen(
-                    state: .extracting(fileName: "Health report.pdf"),
-                    context: Self.applePreparation,
-                    providerCapability: Self.applePreparation.providerCapability,
-                    requiresImportReview: false,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -748,7 +728,6 @@ private struct FailedAnalysisUITestScenarioView: View {
                     context: nil,
                     selectedFileName: viewModel.selectedFileName,
                     providerCapability: viewModel.providerCapability,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: showDebug,
                     processingData: nil,
                     canRetry: viewModel.canRetry,
@@ -870,7 +849,6 @@ private struct PushedReviewUITestScenarioView: View {
                 state: .extracting(fileName: "Health report.pdf"),
                 context: nil,
                 providerCapability: providerCapability,
-                requiresImportReview: true,
                 showProcessingDebugButtons: false,
                 processingData: nil,
                 canRetry: false,

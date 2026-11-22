@@ -1798,10 +1798,18 @@ func documentOnlyImportArchivesWithoutWritingHealthData(scenario: Int) async {
 }
 
 @MainActor
-@Test func disabledReviewAutomaticallyImportsAcceptedMetricsAndArchivesOriginal() async {
+@Test(arguments: [false, true])
+func completedAnalysisWaitsForExplicitReview(prepareFirst: Bool) async {
     let importCalls = LockedCounter()
     let archiveCalls = LockedCounter()
     let dependencies = makeDependencies(
+        prepare: prepareFirst ? { @Sendable _, configuration, _ in
+            PreparedImportWorkflow(context: ImportPreparationContext(
+                fileName: "report.pdf", documentType: "pdf",
+                providerCapability: .init(configuration: configuration),
+                originalOCRData: "source text", modelInput: "prepared input"
+            )) { _ in makeValidatedImport() }
+        } : nil,
         archiveCalls: archiveCalls,
         importReadyMetrics: { _ in
             importCalls.increment()
@@ -1810,11 +1818,18 @@ func documentOnlyImportArchivesWithoutWritingHealthData(scenario: Int) async {
     )
     let viewModel = ImportViewModel(
         configuration: appSupportTestConfiguration,
-        workflowOptions: ImportWorkflowOptions(requireReview: false),
         dependencies: dependencies
     )
 
     viewModel.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await viewModel.waitForCurrentImport()
+
+    #expect(viewModel.state.completedResult == nil)
+    #expect(viewModel.state.reviewResult != nil)
+    #expect(importCalls.value == 0)
+    #expect(archiveCalls.value == 0)
+
+    viewModel.acceptReview()
     await viewModel.waitForCurrentImport()
 
     #expect(viewModel.state.completedResult != nil)
@@ -1824,11 +1839,12 @@ func documentOnlyImportArchivesWithoutWritingHealthData(scenario: Int) async {
 }
 
 @MainActor
-@Test func disabledReviewFallsBackToReviewWhenNoMetricsAreReady() async throws {
+@Test(arguments: [[ImportObservationDecision](), [.rejected], [.unsupported], [.rejected, .unsupported]])
+func completedAnalysisWithoutReadyMetricsStillWaitsForReview(decisions: [ImportObservationDecision]) async {
     let importCalls = LockedCounter()
     let archiveCalls = LockedCounter()
     let dependencies = makeDependencies(
-        process: { _, _, _ in try makeReviewImport(decisions: [.rejected, .unsupported]) },
+        process: { _, _, _ in try makeReviewImport(decisions: decisions) },
         archiveCalls: archiveCalls,
         importReadyMetrics: { _ in
             importCalls.increment()
@@ -1837,7 +1853,6 @@ func documentOnlyImportArchivesWithoutWritingHealthData(scenario: Int) async {
     )
     let viewModel = ImportViewModel(
         configuration: appSupportTestConfiguration,
-        workflowOptions: ImportWorkflowOptions(requireReview: false),
         dependencies: dependencies
     )
 
@@ -1845,7 +1860,8 @@ func documentOnlyImportArchivesWithoutWritingHealthData(scenario: Int) async {
     await viewModel.waitForCurrentImport()
 
     #expect(viewModel.state.reviewResult != nil)
-    #expect(viewModel.reviewFailure?.title == "No metrics are ready")
+    #expect(viewModel.state.reviewResult?.readyObservations.isEmpty == true)
+    #expect(viewModel.reviewFailure == nil)
     #expect(importCalls.value == 0)
     #expect(archiveCalls.value == 0)
 }
@@ -1865,13 +1881,13 @@ func documentOnlyImportArchivesWithoutWritingHealthData(scenario: Int) async {
 
     viewModel.applyPendingPreparationSettings(
         configuration: appleConfiguration,
-        workflowOptions: ImportWorkflowOptions(requireReview: true)
+        workflowOptions: ImportWorkflowOptions()
     )
     #expect(viewModel.providerCapability.name == "Apple Foundation Models")
 
     viewModel.apply(
         configuration: appSupportTestConfiguration,
-        workflowOptions: ImportWorkflowOptions(requireReview: true)
+        workflowOptions: ImportWorkflowOptions()
     )
     #expect(viewModel.providerCapability.name == "OpenRouter")
 
@@ -1881,7 +1897,7 @@ func documentOnlyImportArchivesWithoutWritingHealthData(scenario: Int) async {
 
     viewModel.apply(
         configuration: appleConfiguration,
-        workflowOptions: ImportWorkflowOptions(requireReview: false)
+        workflowOptions: ImportWorkflowOptions()
     )
     #expect(viewModel.providerCapability.name == "OpenRouter")
     #expect(viewModel.state.reviewResult != nil)
@@ -1908,13 +1924,13 @@ func partialPagesRequireConsentAndReviewRegardlessOfOptionalSettings(intermediat
         })
     }, archiveCalls: archives)
     let model = ImportViewModel(configuration: appSupportTestConfiguration,
-                                workflowOptions: .init(enableIntermediateScreen: intermediate, requireReview: false), dependencies: dependencies)
+                                workflowOptions: .init(enableIntermediateScreen: intermediate), dependencies: dependencies)
     model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
     await model.waitForCurrentImport()
     #expect(model.state.isAwaitingAnalysis)
     #expect(calls.value == 0)
     #expect(archives.value == 0)
-    model.applyPendingPreparationSettings(configuration: appSupportTestConfiguration, workflowOptions: .init(enableIntermediateScreen: false, requireReview: false))
+    model.applyPendingPreparationSettings(configuration: appSupportTestConfiguration, workflowOptions: .init(enableIntermediateScreen: false))
     #expect(model.state.isAwaitingAnalysis)
     model.continueAnalysis()
     await model.waitForCurrentImport()
@@ -1961,7 +1977,7 @@ func hostedReviewDisclosureSurvivesPreparationCleanupAndIgnoresChangedSettings(p
     )
     let viewModel = ImportViewModel(
         configuration: configuration,
-        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: pause, requireReview: true),
+        workflowOptions: ImportWorkflowOptions(enableIntermediateScreen: pause),
         dependencies: makeDependencies(prepare: { _, configuration, _ in
             PreparedImportWorkflow(context: ImportPreparationContext(
                 fileName: "report.pdf", documentType: "pdf",

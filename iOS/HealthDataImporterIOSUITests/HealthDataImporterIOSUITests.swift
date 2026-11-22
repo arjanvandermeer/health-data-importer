@@ -980,7 +980,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         try assertVisualState("settings", rootIdentifier: "settings-screen") { app in
             XCTAssertTrue(app.descendants(matching: .any)["model-appleFoundation"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["model-hosted"].exists)
-            XCTAssertTrue(reveal(app.switches["require-import-review"], in: app))
+            XCTAssertTrue(reveal(app.switches["enable-intermediate-screen"], in: app))
+            XCTAssertFalse(app.switches["require-import-review"].exists)
             XCTAssertTrue(reveal(app.switches["require-face-id"], in: app))
             XCTAssertTrue(reveal(app.switches["enable-developer-tools"], in: app))
             XCTAssertTrue(reveal(app.switches["show-processing-debug-buttons"], in: app))
@@ -1209,19 +1210,17 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         )
     }
 
-    func testDisablingReviewRequiresAutomaticImportConfirmation() throws {
+    func testLegacyReviewOptOutIsNotOfferedInSettings() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launchEnvironment["UI_TEST_LEGACY_REVIEW_OPT_OUT"] = "1"
         app.launch()
 
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
-        let reviewToggle = app.switches["require-import-review"]
-        XCTAssertTrue(reveal(reviewToggle, in: app))
-        reviewToggle.tap()
-
-        XCTAssertTrue(app.alerts["Turn Off Import Review?"].waitForExistence(timeout: 3))
-        app.alerts["Turn Off Import Review?"].buttons["Turn Off Review"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["automatic-import-disclosure"].waitForExistence(timeout: 3))
+        XCTAssertTrue(reveal(app.switches["enable-intermediate-screen"], in: app))
+        XCTAssertFalse(app.switches["require-import-review"].exists)
+        XCTAssertFalse(app.staticTexts["After analysis"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["automatic-import-disclosure"].exists)
     }
 
     func testReadingAndSafetyCheckShowTheActualModelAndWaitToAnalyze() throws {
@@ -1289,9 +1288,10 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
-    func testAutomaticImportShowsProcessingDisclosure() throws {
-        try assertVisualState("processingAutomatic", rootIdentifier: "processing-screen") { app in
-            XCTAssertTrue(app.descendants(matching: .any)["automatic-import-disclosure"].exists)
+    func testProcessingShowsMandatoryReviewAsNextStep() throws {
+        try assertVisualState("processing", rootIdentifier: "processing-screen") { app in
+            XCTAssertTrue(reveal(app.staticTexts["Next: Import Review"], in: app))
+            XCTAssertFalse(app.descendants(matching: .any)["automatic-import-disclosure"].exists)
         }
     }
 
@@ -1445,11 +1445,11 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_UNAVAILABLE_ORIGINAL"] = "1"
         app.launchEnvironment["UI_TEST_SCENARIO"] = "workbookPicker"
+        app.launchEnvironment["UI_TEST_LEGACY_REVIEW_OPT_OUT"] = "1"
         app.launchArguments += [
             "-AppleLanguages", "(en)", "-AppleLocale", "en_GB",
             "-health-data-importer.settings.v1.requireFaceID", "NO",
-            "-health-data-importer.settings.v1.enableIntermediateScreen", "YES",
-            "-health-data-importer.settings.v1.requireImportReview", "YES"
+            "-health-data-importer.settings.v1.enableIntermediateScreen", "YES"
         ]
         app.launch()
         defer { app.terminate() }
@@ -2046,13 +2046,11 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
         let before = app.switches["enable-intermediate-screen"]
-        let after = app.switches["require-import-review"]
         XCTAssertTrue(reveal(before, in: app))
         XCTAssertTrue(app.staticTexts["IMPORT WORKFLOW"].exists)
         XCTAssertTrue(app.staticTexts["Before analysis"].exists)
-        XCTAssertTrue(app.staticTexts["After analysis"].exists)
-        XCTAssertTrue(after.isHittable)
-        XCTAssertGreaterThan(after.frame.minY, before.frame.minY)
+        XCTAssertFalse(app.staticTexts["After analysis"].exists)
+        XCTAssertFalse(app.switches["require-import-review"].exists)
         let workflowScreenshot = XCTAttachment(screenshot: app.screenshot())
         workflowScreenshot.name = "settings-grouped-workflow"
         workflowScreenshot.lifetime = .keepAlways
