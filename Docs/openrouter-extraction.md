@@ -1,5 +1,9 @@
 # OpenRouter Extraction Models
 
+Proxy deployment and app delivery are separate release steps. The app integration
+is tracked in [PR #321](https://github.com/arjanvandermeer/health-data-importer/pull/321).
+Deploying this Worker alone does not add model choices to an already installed app.
+
 The hosted model picker includes **ScaleDown Extract** (`scaledown/extract`) and
 **Cloudflare Clairic** (`cloudflare/clairic`). Both use OpenRouter's alpha
 Extractions API, not chat completions. Existing saved model selections are unchanged;
