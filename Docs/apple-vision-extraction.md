@@ -4,6 +4,9 @@ Apple Vision is the default for new app settings. Existing persisted selections,
 including Apple Foundation Models, remain explicit choices. Choose Apple Vision
 in Settings to switch an existing installation. The CLI accepts
 `--provider apple-vision` or `LLM_PROVIDER=apple-vision`.
+Apple Vision remains available in builds with managed hosting disabled. Saved
+analysis provenance identifies it as Apple Vision and on-device processing;
+existing Apple Foundation and hosted provenance is preserved.
 
 ## Processing
 

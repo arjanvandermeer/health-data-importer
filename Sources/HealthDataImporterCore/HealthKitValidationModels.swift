@@ -21,7 +21,7 @@ public struct ImportProvenance: Codable, Hashable, Sendable {
     public init(configuration: LLMConfiguration) {
         version = 1
         provider = configuration.provider.rawValue
-        onDevice = configuration.provider == .appleFoundation
+        onDevice = configuration.provider != .openRouter
         model = onDevice ? nil : configuration.model
         tokenized = configuration.tokenizeModelData
     }

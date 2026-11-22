@@ -67,7 +67,9 @@ public enum ImportedDocumentsPresentation {
 
     public static func importModel(for file: StoredImportedFile) -> String {
         guard let provenance = file.importProvenance else { return "Analysis details not recorded" }
-        if provenance.onDevice { return "Apple Foundation Models" }
+        if provenance.onDevice {
+            return provenance.provider == LLMProvider.appleVision.rawValue ? "Apple Vision" : "Apple Foundation Models"
+        }
         return provenance.model ?? "Hosted model"
     }
 

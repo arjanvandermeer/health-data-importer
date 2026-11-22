@@ -77,7 +77,7 @@ public final class OwnModelSelectionStore {
     ) -> Resolution {
         guard isEnabled else {
             let existing = existingConfiguration()
-            guard allowManagedHostedModel || existing.provider == .appleFoundation else {
+            guard allowManagedHostedModel || existing.provider != .openRouter else {
                 return unavailable("Hosted models are disabled in this build. Select an on-device model or configure your own model in Settings.")
             }
             return Resolution(configuration: existing, failure: nil)
