@@ -41,6 +41,32 @@ test("regression: rejects the stale production allowlist missing both GPT models
   await assert.rejects(checkDeployedModels(config, env, api.fetch), /2 missing, 0 unexpected/);
 });
 
+test("verifies the separate extraction allowlist on every active version", async () => {
+  const key = "ALLOWED_EXTRACTION_MODELS";
+  const extractors = "scaledown/extract,cloudflare/clairic";
+  const configuration = { ...config, vars: { ...config.vars, [key]: extractors } };
+  const active = deployment([{ version_id: first, percentage: 90 }, { version_id: second, percentage: 10 }]);
+  const withExtractors = id => {
+    const value = version(id);
+    value.resources.bindings.push({ name: key, type: "plain_text", text: extractors });
+    return value;
+  };
+  const good = sequence([active, withExtractors(first), withExtractors(second), active]);
+  assert.deepEqual(await checkDeployedModels(configuration, env, good.fetch), {
+    deploymentId: "deployment-1", versionsChecked: 2, modelsChecked: 5, passed: true,
+  });
+  for (const binding of [null,
+    { name: key, type: "secret_text" },
+    { name: key, type: "plain_text", text: "invalid" },
+    { name: key, type: "plain_text", text: "scaledown/extract" },
+    { name: key, type: "plain_text", text: `${extractors},other/unapproved` }]) {
+    const stale = version(second);
+    if (binding) stale.resources.bindings.push(binding);
+    const api = sequence([active, withExtractors(first), stale]);
+    await assert.rejects(checkDeployedModels(configuration, env, api.fetch), /ALLOWED_EXTRACTION_MODELS/);
+  }
+});
+
 test("rejects unexpected models even when every intended model is present", async () => {
   const api = sequence([deployment(), version(first, `${models},other/unapproved`)]);
   await assert.rejects(checkDeployedModels(config, env, api.fetch), /0 missing, 1 unexpected/);

@@ -21,7 +21,9 @@ function activeDeployment(payload) {
 }
 
 export async function checkDeployedModels(configuration, environment, fetchImplementation = fetch) {
-  const intended = parseConfiguredModels(configuration).sort();
+  const keys = ["ALLOWED_MODELS"];
+  if (configuration?.vars?.ALLOWED_EXTRACTION_MODELS !== undefined) keys.push("ALLOWED_EXTRACTION_MODELS");
+  const intended = keys.map(key => ({ key, models: parseConfiguredModels(configuration, key).sort() }));
   const account = environment.CLOUDFLARE_ACCOUNT_ID;
   const token = environment.CLOUDFLARE_API_TOKEN?.trim();
   const worker = configuration.name;
@@ -59,25 +61,27 @@ export async function checkDeployedModels(configuration, environment, fetchImple
   for (const { version_id: id } of deployment.versions) {
     const version = await get(`/versions/${id}`);
     const bindings = version?.resources?.bindings;
-    const matches = Array.isArray(bindings) ? bindings.filter(b => b?.name === "ALLOWED_MODELS") : [];
-    if (version?.id !== id || matches.length !== 1 || matches[0].type !== "plain_text") {
-      throw new Error("Active version is missing an unambiguous ALLOWED_MODELS text binding.");
-    }
-    let actual;
-    try { actual = parseConfiguredModels({ vars: { ALLOWED_MODELS: matches[0].text } }).sort(); } catch {
-      throw new Error("Active version has an invalid ALLOWED_MODELS binding.");
-    }
-    if (JSON.stringify(actual) !== JSON.stringify(intended)) {
-      const missing = intended.filter(m => !actual.includes(m)).length;
-      const unexpected = actual.filter(m => !intended.includes(m)).length;
-      throw new Error(`Deployed model catalog differs: ${missing} missing, ${unexpected} unexpected models.`);
+    for (const { key, models } of intended) {
+      const matches = Array.isArray(bindings) ? bindings.filter(b => b?.name === key) : [];
+      if (version?.id !== id || matches.length !== 1 || matches[0].type !== "plain_text") {
+        throw new Error(`Active version is missing an unambiguous ${key} text binding.`);
+      }
+      let actual;
+      try { actual = parseConfiguredModels({ vars: { [key]: matches[0].text } }, key).sort(); } catch {
+        throw new Error(`Active version has an invalid ${key} binding.`);
+      }
+      if (JSON.stringify(actual) !== JSON.stringify(models)) {
+        const missing = models.filter(m => !actual.includes(m)).length;
+        const unexpected = actual.filter(m => !models.includes(m)).length;
+        throw new Error(`Deployed ${key} model catalog differs: ${missing} missing, ${unexpected} unexpected models.`);
+      }
     }
   }
   if (JSON.stringify(deployment) !== JSON.stringify(activeDeployment(await get("/deployments")))) {
     throw new Error("Active deployment changed during verification; run the check again.");
   }
   return { deploymentId: deployment.id, versionsChecked: deployment.versions.length,
-    modelsChecked: intended.length, passed: true };
+    modelsChecked: intended.reduce((sum, entry) => sum + entry.models.length, 0), passed: true };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
