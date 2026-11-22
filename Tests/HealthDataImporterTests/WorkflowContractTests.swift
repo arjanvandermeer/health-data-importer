@@ -273,7 +273,11 @@ import Testing
     #expect(appSource.contains(".disabled(!available)"))
     #expect(appSource.contains("if available"))
     #expect(appSource.contains("badge: context.completeness.isPartial ? \"Partial\" : \"Ready\""))
-    #expect(appSource.contains("badge: state.failure?.documentRecovery == nil ? \"Analyzing\" : \"Not analyzed\""))
+    #expect(appSource.contains("badge: processingBadge"))
+    #expect(appSource.contains("if state.failure?.documentRecovery != nil { return \"Not analyzed\" }"))
+    #expect(appSource.contains("case .reading: return \"Reading\""))
+    #expect(appSource.contains("case .validatingInput: return \"Checking safety\""))
+    #expect(appSource.contains("default: return \"Analyzing\""))
     #expect(appSource.contains(".accessibilityIdentifier(\"review-document-context\")"))
     #expect(!appSource.contains("badge: result.completeness.isPartial ? \"Partial\" : \"Processed\""))
     #expect(uiTests.contains("testDocumentProcessingStagesUseApprovedTitlesContextsAndStatuses"))
@@ -318,16 +322,16 @@ import Testing
     }
 }
 
-@Test func completedProcessingScenarioSuppliesHostedModelMetadata() throws {
+@Test func completedProcessingScenarioKeepsOnDeviceProviderMetadata() throws {
     let source = try String(
         contentsOf: workflowRepositoryRoot()
             .appendingPathComponent("iOS/HealthDataImporterIOS/ImportUITestScenario.swift"),
         encoding: .utf8
     )
     let start = try #require(source.range(of: "case .processingComplete:"))
-    let end = try #require(source.range(of: "case .processingDebug:", range: start.upperBound..<source.endIndex))
+    let end = try #require(source.range(of: "case .processingReading:", range: start.upperBound..<source.endIndex))
     let scenario = source[start.upperBound..<end.lowerBound]
-    #expect(scenario.contains("hostedModelDisplayName: HostedImportModel.gemini.displayName"))
+    #expect(scenario.contains("providerCapability: Self.applePreparation.providerCapability"))
 }
 
 @Test func documentsScreenHasNoSettingsRouteButKeepsSorting() throws {
@@ -484,8 +488,8 @@ import Testing
     #expect(settingsScreen.contains(".confirmationMessage"))
     #expect(settingsScreen.contains(".disclosureMessage"))
     #expect(home.contains("providerCapability: viewModel.providerCapability"))
-    #expect(home.contains("hostedModelDisplayName: viewModel.providerCapability.modelName"))
-    #expect(home.contains("usesHostedModel: viewModel.providerCapability.isHosted"))
+    #expect(home.contains("selectedModelDisplayName: providerCapability.modelName"))
+    #expect(home.contains("message: providerCapability.privacyDisclosure"))
     #expect(!home.contains("private var reviewModelDetail"))
     #expect(!home.contains("settings.hostedModel.displayName"))
     #expect(!settingsScreen.contains("sent to Gemini"))
