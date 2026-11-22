@@ -1492,7 +1492,9 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(original.isHittable)
         XCTAssertEqual(selection.value as? String, "Not selected")
         XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 59 Metrics")
+        assertWorkbookPreviewScopes("1:1", in: app)
         assertWorkbookPreviewRecovery(in: app)
+        assertWorkbookPreviewPrivacyTransition(in: app)
     }
 
     private func assertWorkbookPreviewRecovery(in app: XCUIApplication) {
@@ -1513,6 +1515,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(original.isHittable)
         XCTAssertEqual(selection.value as? String, "Not selected")
         XCTAssertEqual(importButton.label, "Import 59 Metrics")
+        assertWorkbookPreviewScopes("2:2", in: app)
 
         original.tap()
         XCTAssertTrue(preview.staticTexts["Timestamp (UTC)"].waitForExistence(timeout: 10), app.debugDescription)
@@ -1529,6 +1532,52 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(original.isHittable)
         XCTAssertEqual(selection.value as? String, "Not selected")
         XCTAssertEqual(importButton.label, "Import 59 Metrics")
+        assertWorkbookPreviewScopes("3:3", in: app)
+    }
+
+    private func assertWorkbookPreviewPrivacyTransition(in app: XCUIApplication) {
+        let original = app.buttons["review-view-original-file"]
+        let preview = app.otherElements["QLPreviewControllerView"]
+        let timestamp = preview.staticTexts["Timestamp (UTC)"]
+        original.tap()
+        guard timestamp.waitForExistence(timeout: 10) else {
+            XCTFail("The native workbook preview did not open before backgrounding.")
+            return
+        }
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        guard preview.waitForNonExistence(timeout: 10) else {
+            XCTFail("The native workbook preview remained open after backgrounding.")
+            return
+        }
+        assertWorkbookPreviewScopes("4:4", in: app)
+        XCTAssertTrue(original.isHittable)
+        XCTAssertEqual(app.buttons["select-measurement-0"].value as? String, "Not selected")
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 59 Metrics")
+
+        original.tap()
+        XCTAssertTrue(timestamp.waitForExistence(timeout: 10), app.debugDescription)
+        preview.buttons["QLOverlayDoneButtonAccessibilityIdentifier"].tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 10), app.debugDescription)
+        assertWorkbookPreviewScopes("5:5", in: app)
+    }
+
+    private func assertWorkbookPreviewScopes(
+        _ counts: String,
+        in app: XCUIApplication,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let scopeCounts = app.staticTexts["workbook-preview-scope-counts"]
+        let expected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == YES AND label == %@", counts),
+            object: scopeCounts
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 5), .completed,
+                       "Expected workbook preview scope starts:stops to be \(counts).",
+                       file: file, line: line)
     }
 
     private static func waitForFilesLocation(

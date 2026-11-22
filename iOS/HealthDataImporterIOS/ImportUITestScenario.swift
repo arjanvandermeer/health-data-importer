@@ -51,6 +51,8 @@ struct ImportUITestScenarioView: View {
     @State private var mobileVitals = "waiting"
     @State private var partialAction: String?
     @State private var workbookFixtureStatus = "installing"
+    @State private var workbookPreviewStarts = 0
+    @State private var workbookPreviewStops = 0
 
     private let providerCapability = ImportProviderCapability(
         configuration: LLMConfiguration(
@@ -82,7 +84,14 @@ struct ImportUITestScenarioView: View {
             }
             .overlay(alignment: .bottom) {
                 if scenario == .workbookPicker {
-                    Text(workbookFixtureStatus).accessibilityIdentifier("workbook-fixture-status")
+                    VStack {
+                        Text(workbookFixtureStatus).accessibilityIdentifier("workbook-fixture-status")
+                        if observesWorkbookPreview {
+                            Text("\(workbookPreviewStarts):\(workbookPreviewStops)")
+                                .accessibilityIdentifier("workbook-preview-scope-counts")
+                        }
+                    }
+                    .allowsHitTesting(false)
                 } else if ProcessInfo.processInfo.environment["UI_TEST_MOBILE_VITALS"] == "1" {
                     Text(mobileVitals).accessibilityIdentifier("mobile-vitals-measurements")
                         .task {
@@ -602,20 +611,38 @@ struct ImportUITestScenarioView: View {
     }
     """#
 
+    private var observesWorkbookPreview: Bool {
+        scenario == .workbookPicker
+            && ProcessInfo.processInfo.environment["UI_TEST_UNAVAILABLE_ORIGINAL"] == "1"
+    }
+
     @MainActor
     private var previewAccess: DocumentPreviewAccess? {
-        guard scenario == .workbookPicker,
-              ProcessInfo.processInfo.environment["UI_TEST_UNAVAILABLE_ORIGINAL"] == "1" else {
-            return nil
-        }
+        guard observesWorkbookPreview else { return nil }
         var attempts = 0
-        return DocumentPreviewAccess(canRead: { url in
-            if url.lastPathComponent == "dummy_health_measurements.xlsx" {
-                attempts += 1
-                if attempts == 2 { return false }
+        return DocumentPreviewAccess(
+            start: { url in
+                guard url.lastPathComponent == "dummy_health_measurements.xlsx" else {
+                    return url.startAccessingSecurityScopedResource()
+                }
+                workbookPreviewStarts += 1
+                return true
+            },
+            stop: { url in
+                if url.lastPathComponent == "dummy_health_measurements.xlsx" {
+                    workbookPreviewStops += 1
+                } else {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            },
+            canRead: { url in
+                if url.lastPathComponent == "dummy_health_measurements.xlsx" {
+                    attempts += 1
+                    if attempts == 2 { return false }
+                }
+                return FileManager.default.isReadableFile(atPath: url.path)
             }
-            return FileManager.default.isReadableFile(atPath: url.path)
-        })
+        )
     }
 
     private static var workbookPickerDependencies: ImportViewModelDependencies {
