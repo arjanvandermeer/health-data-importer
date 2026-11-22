@@ -149,6 +149,12 @@ struct ImportHomeView: View {
                 previewAccess.close()
             }
         }
+        .onChange(of: isContentObscured) { _, obscured in
+            if obscured {
+                originalPreviewURL = nil
+                previewAccess.close()
+            }
+        }
         .onDisappear {
             previewAccess.close()
         }
