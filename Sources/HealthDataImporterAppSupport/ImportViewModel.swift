@@ -80,11 +80,9 @@ public struct ImportProviderCapability: Hashable, Sendable {
 
 public struct ImportWorkflowOptions: Equatable, Sendable {
     public var enableIntermediateScreen: Bool
-    public var requireReview: Bool
 
-    public init(enableIntermediateScreen: Bool = false, requireReview: Bool = true) {
+    public init(enableIntermediateScreen: Bool = false) {
         self.enableIntermediateScreen = enableIntermediateScreen
-        self.requireReview = requireReview
     }
 }
 
@@ -890,7 +888,7 @@ public final class ImportViewModel {
                 importTask = nil
                 state = .awaitingAnalysis(preparation.context)
             case .processed(let processed):
-                try await finishProcessing(processed, sourceURL: url, operationID: operationID)
+                try finishProcessing(processed, sourceURL: url, operationID: operationID)
             }
         } catch {
             handleProcessingError(error, operationID: operationID)
@@ -910,7 +908,7 @@ public final class ImportViewModel {
             )
             guard activeOperationID == operationID else { return }
             clearPreparation()
-            try await finishProcessing(processed, sourceURL: sourceURL, operationID: operationID)
+            try finishProcessing(processed, sourceURL: sourceURL, operationID: operationID)
         } catch {
             handleProcessingError(error, operationID: operationID)
         }
@@ -920,7 +918,7 @@ public final class ImportViewModel {
         _ processed: ProcessedImport,
         sourceURL: URL,
         operationID: UUID
-    ) async throws {
+    ) throws {
         guard activeOperationID == operationID else { return }
         var presentation = try ImportResultPresentation(
             processedImport: processed,
@@ -936,34 +934,9 @@ public final class ImportViewModel {
         pendingSourceURL = sourceURL
         reviewFailure = nil
         lastSelectedURL = nil
-        if workflowOptions.requireReview || presentation.completeness.isPartial || presentation.isReanalysis {
-            state = .reviewing(presentation)
-            activeOperationID = nil
-            importTask = nil
-        } else if presentation.readyObservations.isEmpty {
-            state = .reviewing(presentation)
-            reviewFailure = ImportWorkflowFailure(
-                title: "No metrics are ready",
-                message: "Review the validation results before continuing."
-            )
-            activeOperationID = nil
-            importTask = nil
-        } else {
-            state = .importing(presentation)
-            let pendingImport = PendingHealthImport(
-                documentDate: presentation.documentDate,
-                observations: presentation.readyObservations,
-                sourceDocumentReference: HealthKitImportPlanner.sourceDocumentReference(
-                    for: processed
-                )
-            )
-            await performReviewAcceptance(
-                pendingImport,
-                processedImport: processed,
-                sourceURL: sourceURL,
-                presentation: presentation
-            )
-        }
+        state = .reviewing(presentation)
+        activeOperationID = nil
+        importTask = nil
     }
 
     private func handleProcessingError(_ error: any Error, operationID: UUID) {

@@ -418,6 +418,12 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(app.buttons["upload-health-document"].exists)
             XCTAssertTrue(app.buttons["view-uploaded-documents"].exists)
         }
+        try assertVisualState("uploadEmpty", rootIdentifier: "upload-screen") { app in
+            XCTAssertTrue(app.buttons["home-settings"].exists)
+            XCTAssertTrue(app.buttons["upload-health-document"].isHittable)
+            XCTAssertFalse(app.buttons["view-uploaded-documents"].exists)
+            XCTAssertFalse(app.staticTexts["home-record-summary"].exists)
+        }
         try assertVisualState("beforeAnalysis", rootIdentifier: "before-analysis-screen") { app in
             XCTAssertTrue(app.buttons["analyze-document"].exists)
             XCTAssertTrue(app.buttons["cancel-before-analysis"].exists)
@@ -799,7 +805,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             scenario: "upload",
             rootIdentifier: "upload-screen",
             buttonIdentifiers: ["upload-health-document", "view-uploaded-documents"],
-            horizontalInset: 20
+            horizontalInset: 36,
+            contentOffsetX: 12
         )
         try assertFullWidthActions(
             scenario: "beforeAnalysis",
@@ -841,9 +848,10 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertEqual(upload.label, "Upload Health Document")
             XCTAssertTrue((upload.value as? String ?? "").isEmpty)
             XCTAssertFalse(app.staticTexts[modelDetails].exists)
-            XCTAssertGreaterThanOrEqual(upload.frame.height, 66)
+            XCTAssertEqual(upload.frame.height, 58, accuracy: 1)
             let documents = app.buttons["view-uploaded-documents"]
             XCTAssertEqual(documents.label, "View Uploaded Documents")
+            XCTAssertEqual(documents.frame.height, 46, accuracy: 1)
             XCTAssertGreaterThan(upload.frame.height, documents.frame.height)
             XCTAssertFalse(app.staticTexts["On-device extraction"].exists)
             XCTAssertFalse(app.staticTexts["Remote extraction through OpenRouter"].exists)
@@ -854,6 +862,95 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             upload.tap()
             XCTAssertTrue(app.alerts["Document selection requested"].waitForExistence(timeout: 3))
             app.terminate()
+        }
+    }
+
+    func testHomeTimelineShowsStoredReportSummaryAndPreservesHeadlineOnReturn() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "homeTimeline"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        defer { app.terminate() }
+
+        let record = app.staticTexts["home-record-summary"]
+        XCTAssertTrue(record.waitForExistence(timeout: 10))
+        XCTAssertTrue(record.label.hasPrefix("2 reports"), record.label)
+        XCTAssertTrue(record.label.contains("Last imported 16 Jun 2025"), record.label)
+        let headline = app.staticTexts["home-headline"]
+        let initialHeadline = headline.label
+        XCTAssertFalse(initialHeadline.isEmpty)
+        let documents = app.buttons["view-uploaded-documents"]
+        XCTAssertTrue(reveal(documents, in: app))
+        documents.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["documents-screen"].waitForExistence(timeout: 10))
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        XCTAssertTrue(headline.waitForExistence(timeout: 10))
+        XCTAssertEqual(headline.label, initialHeadline)
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(headline.waitForExistence(timeout: 10))
+        XCTAssertEqual(headline.label, initialHeadline)
+    }
+
+    func testAllHomeHeadlinesFitNarrowColumnsAndKeepUploadReachable() throws {
+        let phrases = [
+            "LESS PAPER. MORE YOU.",
+            "YOUR HEALTH. MADE CLEARER.",
+            "YOUR REPORTS. ONE CLEAR PICTURE.",
+            "FROM DOCUMENTS. TO UNDERSTANDING.",
+            "MORE CLARITY. LESS SEARCHING.",
+            "YOUR HEALTH STORY. COMING TOGETHER.",
+            "REPORTS INTO RECORDS.",
+            "BRING YOUR HEALTH INTO FOCUS."
+        ]
+        for (index, phrase) in phrases.enumerated() {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "uploadEmpty"
+            app.launchEnvironment["UI_TEST_NARROW_LAYOUT"] = "1"
+            app.launchEnvironment["UI_TEST_HOME_HEADLINE_INDEX"] = String(index)
+            if index == 3 || index == 5 {
+                app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = "accessibility5"
+                app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = "dark"
+            }
+            app.launch()
+            let headline = app.staticTexts["home-headline"]
+            let upload = app.buttons["upload-health-document"]
+            XCTAssertTrue(headline.waitForExistence(timeout: 10))
+            XCTAssertEqual(headline.label, phrase)
+            XCTAssertLessThanOrEqual(headline.frame.width, 272, phrase)
+            XCTAssertGreaterThan(headline.frame.height, 44, phrase)
+            XCTAssertFalse(app.buttons["view-uploaded-documents"].exists)
+            if index == 3 || index == 5 {
+                XCTAssertLessThan(headline.frame.height, 420, "The long headline should wrap without splitting words.")
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = "home-long-headline-\(index)"
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+            }
+            XCTAssertTrue(reveal(upload, in: app), phrase)
+            XCTAssertGreaterThanOrEqual(upload.frame.height, 44)
+            app.terminate()
+        }
+    }
+
+    func testHomeTimelineKeepsActionsReachableInLandscape() {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "upload"
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+        }
+        XCTAssertTrue(app.staticTexts["home-headline"].waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        XCTAssertTrue(app.buttons["home-settings"].isHittable)
+        for id in ["upload-health-document", "view-uploaded-documents"] {
+            let button = app.buttons[id]
+            XCTAssertTrue(reveal(button, in: app))
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
         }
     }
 
@@ -981,7 +1078,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["model-appleVision"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["model-appleFoundation"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["model-hosted"].exists)
-            XCTAssertTrue(reveal(app.switches["require-import-review"], in: app))
+            XCTAssertTrue(reveal(app.switches["enable-intermediate-screen"], in: app))
+            XCTAssertFalse(app.switches["require-import-review"].exists)
             XCTAssertTrue(reveal(app.switches["require-face-id"], in: app))
             XCTAssertTrue(reveal(app.switches["enable-developer-tools"], in: app))
             XCTAssertTrue(reveal(app.switches["show-processing-debug-buttons"], in: app))
@@ -1211,19 +1309,17 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         )
     }
 
-    func testDisablingReviewRequiresAutomaticImportConfirmation() throws {
+    func testLegacyReviewOptOutIsNotOfferedInSettings() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launchEnvironment["UI_TEST_LEGACY_REVIEW_OPT_OUT"] = "1"
         app.launch()
 
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
-        let reviewToggle = app.switches["require-import-review"]
-        XCTAssertTrue(reveal(reviewToggle, in: app))
-        reviewToggle.tap()
-
-        XCTAssertTrue(app.alerts["Turn Off Import Review?"].waitForExistence(timeout: 3))
-        app.alerts["Turn Off Import Review?"].buttons["Turn Off Review"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["automatic-import-disclosure"].waitForExistence(timeout: 3))
+        XCTAssertTrue(reveal(app.switches["enable-intermediate-screen"], in: app))
+        XCTAssertFalse(app.switches["require-import-review"].exists)
+        XCTAssertFalse(app.staticTexts["After analysis"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["automatic-import-disclosure"].exists)
     }
 
     func testHostedModelShowsProcessingDisclosure() throws {
@@ -1260,9 +1356,10 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
-    func testAutomaticImportShowsProcessingDisclosure() throws {
-        try assertVisualState("processingAutomatic", rootIdentifier: "processing-screen") { app in
-            XCTAssertTrue(app.descendants(matching: .any)["automatic-import-disclosure"].exists)
+    func testProcessingShowsMandatoryReviewAsNextStep() throws {
+        try assertVisualState("processing", rootIdentifier: "processing-screen") { app in
+            XCTAssertTrue(reveal(app.staticTexts["Next: Import Review"], in: app))
+            XCTAssertFalse(app.descendants(matching: .any)["automatic-import-disclosure"].exists)
         }
     }
 
@@ -1416,11 +1513,11 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_UNAVAILABLE_ORIGINAL"] = "1"
         app.launchEnvironment["UI_TEST_SCENARIO"] = "workbookPicker"
+        app.launchEnvironment["UI_TEST_LEGACY_REVIEW_OPT_OUT"] = "1"
         app.launchArguments += [
             "-AppleLanguages", "(en)", "-AppleLocale", "en_GB",
             "-health-data-importer.settings.v1.requireFaceID", "NO",
-            "-health-data-importer.settings.v1.enableIntermediateScreen", "YES",
-            "-health-data-importer.settings.v1.requireImportReview", "YES"
+            "-health-data-importer.settings.v1.enableIntermediateScreen", "YES"
         ]
         app.launch()
         defer { app.terminate() }
@@ -1494,7 +1591,9 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(original.isHittable)
         XCTAssertEqual(selection.value as? String, "Not selected")
         XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 59 Metrics")
+        assertWorkbookPreviewScopes("1:1", in: app)
         assertWorkbookPreviewRecovery(in: app)
+        assertWorkbookPreviewPrivacyTransition(in: app)
     }
 
     private func assertWorkbookPreviewRecovery(in app: XCUIApplication) {
@@ -1515,6 +1614,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(original.isHittable)
         XCTAssertEqual(selection.value as? String, "Not selected")
         XCTAssertEqual(importButton.label, "Import 59 Metrics")
+        assertWorkbookPreviewScopes("2:2", in: app)
 
         original.tap()
         XCTAssertTrue(preview.staticTexts["Timestamp (UTC)"].waitForExistence(timeout: 10), app.debugDescription)
@@ -1531,6 +1631,52 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(original.isHittable)
         XCTAssertEqual(selection.value as? String, "Not selected")
         XCTAssertEqual(importButton.label, "Import 59 Metrics")
+        assertWorkbookPreviewScopes("3:3", in: app)
+    }
+
+    private func assertWorkbookPreviewPrivacyTransition(in app: XCUIApplication) {
+        let original = app.buttons["review-view-original-file"]
+        let preview = app.otherElements["QLPreviewControllerView"]
+        let timestamp = preview.staticTexts["Timestamp (UTC)"]
+        original.tap()
+        guard timestamp.waitForExistence(timeout: 10) else {
+            XCTFail("The native workbook preview did not open before backgrounding.")
+            return
+        }
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        guard preview.waitForNonExistence(timeout: 10) else {
+            XCTFail("The native workbook preview remained open after backgrounding.")
+            return
+        }
+        assertWorkbookPreviewScopes("4:4", in: app)
+        XCTAssertTrue(original.isHittable)
+        XCTAssertEqual(app.buttons["select-measurement-0"].value as? String, "Not selected")
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 59 Metrics")
+
+        original.tap()
+        XCTAssertTrue(timestamp.waitForExistence(timeout: 10), app.debugDescription)
+        preview.buttons["QLOverlayDoneButtonAccessibilityIdentifier"].tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 10), app.debugDescription)
+        assertWorkbookPreviewScopes("5:5", in: app)
+    }
+
+    private func assertWorkbookPreviewScopes(
+        _ counts: String,
+        in app: XCUIApplication,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let scopeCounts = app.staticTexts["workbook-preview-scope-counts"]
+        let expected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == YES AND label == %@", counts),
+            object: scopeCounts
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 5), .completed,
+                       "Expected workbook preview scope starts:stops to be \(counts).",
+                       file: file, line: line)
     }
 
     private static func waitForFilesLocation(
@@ -1968,13 +2114,11 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
         let before = app.switches["enable-intermediate-screen"]
-        let after = app.switches["require-import-review"]
         XCTAssertTrue(reveal(before, in: app))
         XCTAssertTrue(app.staticTexts["IMPORT WORKFLOW"].exists)
         XCTAssertTrue(app.staticTexts["Before analysis"].exists)
-        XCTAssertTrue(app.staticTexts["After analysis"].exists)
-        XCTAssertTrue(after.isHittable)
-        XCTAssertGreaterThan(after.frame.minY, before.frame.minY)
+        XCTAssertFalse(app.staticTexts["After analysis"].exists)
+        XCTAssertFalse(app.switches["require-import-review"].exists)
         let workflowScreenshot = XCTAttachment(screenshot: app.screenshot())
         workflowScreenshot.name = "settings-grouped-workflow"
         workflowScreenshot.lifetime = .keepAlways
@@ -2071,6 +2215,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         rootIdentifier: String,
         buttonIdentifiers: [String],
         horizontalInset: CGFloat,
+        contentOffsetX: CGFloat = 0,
         launchArguments: [String] = [],
         launchEnvironment: [String: String] = [:],
         screenshotName: String? = nil
@@ -2098,7 +2243,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
                 }
                 return ActionFrames(root: root.frame, button: button.frame)
             }, "\(identifier) and its content column did not settle within five seconds.")
-            let expectedFrame = frames.root.insetBy(dx: horizontalInset, dy: 0)
+            let expectedFrame = frames.root.insetBy(dx: horizontalInset, dy: 0).offsetBy(dx: contentOffsetX, dy: 0)
             XCTAssertEqual(
                 frames.button.width,
                 expectedFrame.width,

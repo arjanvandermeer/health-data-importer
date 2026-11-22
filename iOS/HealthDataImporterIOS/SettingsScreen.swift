@@ -145,25 +145,6 @@ struct SettingsScreen: View {
                     )
                 }
                 .accessibilityIdentifier("enable-intermediate-screen")
-                Toggle(isOn: requireImportReviewBinding) {
-                    settingLabel(
-                        "After analysis",
-                        subtitle: "Review extracted values before writing to Apple Health"
-                    )
-                }
-                .accessibilityIdentifier("require-import-review")
-                .simultaneousGesture(
-                    TapGesture().onEnded {
-                        guard settings.requireImportReview else {
-                            return
-                        }
-                        confirmation = .automaticImport
-                    }
-                )
-
-                if !settings.requireImportReview {
-                    AutomaticImportDisclosure()
-                }
             }
 
             Section {
@@ -257,15 +238,6 @@ struct SettingsScreen: View {
                     },
                     secondaryButton: .cancel()
                 )
-            case .automaticImport:
-                Alert(
-                    title: Text("Turn Off Import Review?"),
-                    message: Text("Validated health data will be written to Apple Health automatically after extraction. You will not be asked to confirm each import."),
-                    primaryButton: .destructive(Text("Turn Off Review")) {
-                        settings.requireImportReview = false
-                    },
-                    secondaryButton: .cancel()
-                )
             }
         }
         .sheet(isPresented: $isPresentingExport, onDismiss: removeCurrentExport) {
@@ -350,17 +322,6 @@ struct SettingsScreen: View {
         .accessibilityIdentifier("export-apple-health-data")
         .accessibilityLabel("Export Apple Health Data")
         .accessibilityHint("Creates a protected temporary CSV and opens the save or share sheet")
-    }
-
-    private var requireImportReviewBinding: Binding<Bool> {
-        Binding(
-            get: { settings.requireImportReview },
-            set: { newValue in
-                if newValue {
-                    settings.requireImportReview = true
-                }
-            }
-        )
     }
 
     private var tokenizationBinding: Binding<Bool> {
@@ -545,7 +506,6 @@ struct SettingsScreen: View {
 
     private enum Confirmation: String, Identifiable {
         case hostedModel
-        case automaticImport
         case tokenizationOff
 
         var id: Self { self }
@@ -800,20 +760,6 @@ private struct OwnModelActionButton: View {
         .controlSize(.large)
         .frame(minHeight: 50)
         .listRowBackground(Color.clear)
-    }
-}
-
-struct AutomaticImportDisclosure: View {
-    var body: some View {
-        Label {
-            Text("Review is off. Validated health data will be written to Apple Health automatically after extraction.")
-        } icon: {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-        }
-        .font(.footnote)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("automatic-import-disclosure")
     }
 }
 
