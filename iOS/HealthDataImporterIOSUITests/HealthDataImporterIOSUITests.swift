@@ -418,6 +418,12 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(app.buttons["upload-health-document"].exists)
             XCTAssertTrue(app.buttons["view-uploaded-documents"].exists)
         }
+        try assertVisualState("uploadEmpty", rootIdentifier: "upload-screen") { app in
+            XCTAssertTrue(app.buttons["home-settings"].exists)
+            XCTAssertTrue(app.buttons["upload-health-document"].isHittable)
+            XCTAssertFalse(app.buttons["view-uploaded-documents"].exists)
+            XCTAssertFalse(app.staticTexts["home-record-summary"].exists)
+        }
         try assertVisualState("beforeAnalysis", rootIdentifier: "before-analysis-screen") { app in
             XCTAssertTrue(app.buttons["analyze-document"].exists)
             XCTAssertTrue(app.buttons["cancel-before-analysis"].exists)
@@ -799,7 +805,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             scenario: "upload",
             rootIdentifier: "upload-screen",
             buttonIdentifiers: ["upload-health-document", "view-uploaded-documents"],
-            horizontalInset: 20
+            horizontalInset: 36,
+            contentOffsetX: 12
         )
         try assertFullWidthActions(
             scenario: "beforeAnalysis",
@@ -841,9 +848,10 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertEqual(upload.label, "Upload Health Document")
             XCTAssertTrue((upload.value as? String ?? "").isEmpty)
             XCTAssertFalse(app.staticTexts[modelDetails].exists)
-            XCTAssertGreaterThanOrEqual(upload.frame.height, 66)
+            XCTAssertEqual(upload.frame.height, 58, accuracy: 1)
             let documents = app.buttons["view-uploaded-documents"]
             XCTAssertEqual(documents.label, "View Uploaded Documents")
+            XCTAssertEqual(documents.frame.height, 46, accuracy: 1)
             XCTAssertGreaterThan(upload.frame.height, documents.frame.height)
             XCTAssertFalse(app.staticTexts["On-device extraction"].exists)
             XCTAssertFalse(app.staticTexts["Remote extraction through OpenRouter"].exists)
@@ -854,6 +862,95 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             upload.tap()
             XCTAssertTrue(app.alerts["Document selection requested"].waitForExistence(timeout: 3))
             app.terminate()
+        }
+    }
+
+    func testHomeTimelineShowsStoredReportSummaryAndPreservesHeadlineOnReturn() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "homeTimeline"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        defer { app.terminate() }
+
+        let record = app.staticTexts["home-record-summary"]
+        XCTAssertTrue(record.waitForExistence(timeout: 10))
+        XCTAssertTrue(record.label.hasPrefix("2 reports"), record.label)
+        XCTAssertTrue(record.label.contains("Last imported 16 Jun 2025"), record.label)
+        let headline = app.staticTexts["home-headline"]
+        let initialHeadline = headline.label
+        XCTAssertFalse(initialHeadline.isEmpty)
+        let documents = app.buttons["view-uploaded-documents"]
+        XCTAssertTrue(reveal(documents, in: app))
+        documents.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["documents-screen"].waitForExistence(timeout: 10))
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        XCTAssertTrue(headline.waitForExistence(timeout: 10))
+        XCTAssertEqual(headline.label, initialHeadline)
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(headline.waitForExistence(timeout: 10))
+        XCTAssertEqual(headline.label, initialHeadline)
+    }
+
+    func testAllHomeHeadlinesFitNarrowColumnsAndKeepUploadReachable() throws {
+        let phrases = [
+            "LESS PAPER. MORE YOU.",
+            "YOUR HEALTH. MADE CLEARER.",
+            "YOUR REPORTS. ONE CLEAR PICTURE.",
+            "FROM DOCUMENTS. TO UNDERSTANDING.",
+            "MORE CLARITY. LESS SEARCHING.",
+            "YOUR HEALTH STORY. COMING TOGETHER.",
+            "REPORTS INTO RECORDS.",
+            "BRING YOUR HEALTH INTO FOCUS."
+        ]
+        for (index, phrase) in phrases.enumerated() {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "uploadEmpty"
+            app.launchEnvironment["UI_TEST_NARROW_LAYOUT"] = "1"
+            app.launchEnvironment["UI_TEST_HOME_HEADLINE_INDEX"] = String(index)
+            if index == 3 || index == 5 {
+                app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = "accessibility5"
+                app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = "dark"
+            }
+            app.launch()
+            let headline = app.staticTexts["home-headline"]
+            let upload = app.buttons["upload-health-document"]
+            XCTAssertTrue(headline.waitForExistence(timeout: 10))
+            XCTAssertEqual(headline.label, phrase)
+            XCTAssertLessThanOrEqual(headline.frame.width, 272, phrase)
+            XCTAssertGreaterThan(headline.frame.height, 44, phrase)
+            XCTAssertFalse(app.buttons["view-uploaded-documents"].exists)
+            if index == 3 || index == 5 {
+                XCTAssertLessThan(headline.frame.height, 420, "The long headline should wrap without splitting words.")
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = "home-long-headline-\(index)"
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+            }
+            XCTAssertTrue(reveal(upload, in: app), phrase)
+            XCTAssertGreaterThanOrEqual(upload.frame.height, 44)
+            app.terminate()
+        }
+    }
+
+    func testHomeTimelineKeepsActionsReachableInLandscape() {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "upload"
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+        }
+        XCTAssertTrue(app.staticTexts["home-headline"].waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        XCTAssertTrue(app.buttons["home-settings"].isHittable)
+        for id in ["upload-health-document", "view-uploaded-documents"] {
+            let button = app.buttons[id]
+            XCTAssertTrue(reveal(button, in: app))
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
         }
     }
 
@@ -2118,6 +2215,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         rootIdentifier: String,
         buttonIdentifiers: [String],
         horizontalInset: CGFloat,
+        contentOffsetX: CGFloat = 0,
         launchArguments: [String] = [],
         launchEnvironment: [String: String] = [:],
         screenshotName: String? = nil
@@ -2145,7 +2243,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
                 }
                 return ActionFrames(root: root.frame, button: button.frame)
             }, "\(identifier) and its content column did not settle within five seconds.")
-            let expectedFrame = frames.root.insetBy(dx: horizontalInset, dy: 0)
+            let expectedFrame = frames.root.insetBy(dx: horizontalInset, dy: 0).offsetBy(dx: contentOffsetX, dy: 0)
             XCTAssertEqual(
                 frames.button.width,
                 expectedFrame.width,

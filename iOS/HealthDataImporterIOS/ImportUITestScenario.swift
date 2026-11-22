@@ -6,6 +6,8 @@ import SwiftUI
 enum ImportUITestScenario: String {
     case upload
     case uploadHosted
+    case uploadEmpty
+    case homeTimeline
     case beforeAnalysis
     case partialBefore, partialBeforeLow, partialBeforeQuarter, partialProcessing, partialReview, tooLong, noReadableText
     case beforeAnalysisHosted
@@ -65,13 +67,14 @@ struct ImportUITestScenarioView: View {
     )
 
     var body: some View {
-        if scenario == .startupStorageFailure || scenario == .workbookPicker {
+        if scenario == .startupStorageFailure || scenario == .workbookPicker || scenario == .homeTimeline {
             ImportHomeView(
                 faceIDAuthenticator: UITestFaceIDAuthenticator(
                     availability: .available,
                     authenticationResult: true
                 ),
-                dependencies: scenario == .workbookPicker ? Self.workbookPickerDependencies : Self.startupStorageFailureDependencies,
+                dependencies: scenario == .workbookPicker ? Self.workbookPickerDependencies :
+                    Self.homeDependencies(storageFailure: scenario == .startupStorageFailure),
                 previewAccess: previewAccess
             )
             .task {
@@ -121,15 +124,17 @@ struct ImportUITestScenarioView: View {
         } else {
             NavigationStack {
             switch scenario {
-            case .upload, .uploadHosted:
+            case .upload, .uploadHosted, .uploadEmpty:
                 UploadScreen(
-                    providerCapability: scenario == .uploadHosted ? Self.hostedPreparation.providerCapability : providerCapability,
-                    portraitAssetName: "DoctorFemaleSoutheastAsian",
+                    headline: homeHeadline,
+                    record: HomeRecordSummary(files: scenario == .uploadEmpty ? [] :
+                        [Self.sampleFileWithoutOriginal, Self.sampleFile]),
                     storageWarning: nil,
                     openSettings: {},
                     selectDocument: { uploadRequested = true },
                     viewDocuments: {}
                 )
+                .frame(maxWidth: ProcessInfo.processInfo.environment["UI_TEST_NARROW_LAYOUT"] == "1" ? 320 : .infinity)
                 .alert("Document selection requested", isPresented: $uploadRequested) {
                     Button("OK", role: .cancel) {}
                 }
@@ -263,7 +268,7 @@ struct ImportUITestScenarioView: View {
                 .alert(partialAction ?? "", isPresented: Binding(
                     get: { partialAction != nil }, set: { if !$0 { partialAction = nil } }
                 )) { Button("OK") { partialAction = nil } }
-            case .reviewPushed, .startupStorageFailure, .workbookPicker:
+            case .reviewPushed, .startupStorageFailure, .workbookPicker, .homeTimeline:
                 EmptyView()
             case .documents:
                 DocumentsScreen(
@@ -689,13 +694,23 @@ struct ImportUITestScenarioView: View {
         )
     }
 
-    private static let startupStorageFailureDependencies = ImportViewModelDependencies(
-        process: { _, _, _ in throw UITestScenarioError.unexpectedImport },
-        archive: { _, _, _ in throw UITestScenarioError.unexpectedImport },
-        scanStoredFiles: { throw UITestScenarioError.storageUnavailable },
-        startSecurityScopedAccess: { _ in false },
-        stopSecurityScopedAccess: { _ in }
-    )
+    private var homeHeadline: String {
+        let index = Int(ProcessInfo.processInfo.environment["UI_TEST_HOME_HEADLINE_INDEX"] ?? "") ?? 0
+        return HomeTimeline.headlines.indices.contains(index) ? HomeTimeline.headlines[index] : HomeTimeline.headlines[0]
+    }
+
+    private static func homeDependencies(storageFailure: Bool) -> ImportViewModelDependencies {
+        ImportViewModelDependencies(
+            process: { _, _, _ in throw UITestScenarioError.unexpectedImport },
+            archive: { _, _, _ in throw UITestScenarioError.unexpectedImport },
+            scanStoredFiles: {
+                if storageFailure { throw UITestScenarioError.storageUnavailable }
+                return ImportedFileListing(files: [sampleFileWithoutOriginal, sampleFile], issues: [])
+            },
+            startSecurityScopedAccess: { _ in false },
+            stopSecurityScopedAccess: { _ in }
+        )
+    }
 }
 
 private struct FailedAnalysisUITestScenarioView: View {
