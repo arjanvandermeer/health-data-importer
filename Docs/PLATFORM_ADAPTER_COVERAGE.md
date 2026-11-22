@@ -13,8 +13,8 @@ It does not reopen accepted #170, #208 or #259 work or claim full issue completi
 | macOS Contacts My Card | This follow-up adds synthetic tests against the production reader's injected authorization and contact-fetch operations. | Real permission dialogs, system My Card access and platform callback behavior remain integration checks. |
 | iOS Contacts identity | `IOSActiveUserIdentityProvider` intentionally skips My Card lookup; no iOS Contacts access is added. | Do not require a nonexistent iOS My Card API. |
 | HealthKit identity | `HealthKitIdentityReaderTests.swift` exercises the production reader with injected availability/type, authorization and component-read operations: unavailable data/type, all incomplete date combinations, errors/cancellation and exact successful dates. Errors use a generic status without SDK details. | Actual HealthKit authorization completion, platform callbacks and device data remain integration checks, not established by these tests. |
-| HealthKit import orchestration | `HealthKitImportTests.swift` covers availability/denial, authorization errors, partial-save failure/retry, cancellation, exact payloads and stable references. | Mock store tests do not establish coverage of the iOS system adapter's query/save/delete callbacks or error mapping. |
-| HealthKit deletion | `ImportedDocumentDeletionTests.swift` covers absent objects, partial deletion/retry, cancellation and preservation of cloud data on failure. | Actual `HKHealthStore.deleteObjects` failure/count callbacks remain unqualified. |
+| HealthKit import orchestration | `HealthKitImportTests.swift` covers availability/denial, authorization errors, partial-save failure/retry, cancellation, exact payloads and stable references. | The system query and save paths still need direct integration coverage. |
+| HealthKit deletion | `ImportedDocumentDeletionTests.swift` covers orchestration and preserving cloud data on failure. `HealthKitDeletionCallbackTests.swift` drives the native adapter's callback-to-async conversion with synthetic results. | Actual `HKHealthStore.deleteObjects` delivery, authorization and persistence are not exercised. |
 | HealthKit metadata | `HealthKitSampleMetadataTests.swift` checks shared metadata in native quantity and pressure samples, legacy metadata and identity wiring. | This is not signed-device persistence or SDK save-failure validation. |
 | Apple Foundation components | Component, budget and prepared-request tests exercise availability, options, generated content, injected token counts, complete requests, and cancellation before generation and after a late return. | Real SDK session behavior, cancellation of an in-flight SDK operation, and signed-device behavior remain unqualified. |
 
@@ -128,3 +128,21 @@ generation or transport, accept a late exchange, or attempt to parse a late
 malformed response. No live provider or device is needed for these tests.
 #294 remains open for real SDK/session integration and the system HealthKit
 query/save/delete boundaries.
+
+## HealthKit Deletion Callback
+
+The iOS adapter still deletes only the validated sample type matching the
+receipt's exact external UUID. It now calls a shared callback bridge that can
+be tested on macOS without constructing a store or requesting authorization.
+A confirmed deletion returns the exact framework count, including zero for
+an already absent object. An unconfirmed deletion with no error throws even
+if a positive count was reported. A framework error takes precedence over
+the success flag and count. Known authorization, restriction and availability
+errors use the same fixed messages; errors outside the mapping pass through
+unchanged. The other iOS operations still use the same error mapping.
+
+Twelve synthetic callback cases cover these outcomes, including unknown
+HealthKit codes and unrelated domains with the same code. They do not
+exercise the system query/save paths, real HealthKit callback delivery,
+permissions or persistence. No HealthKit operation or live model is needed.
+Keep #294 open for the remaining integration work.
