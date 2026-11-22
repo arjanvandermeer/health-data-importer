@@ -1,0 +1,115 @@
+# OpenRouter Extraction Models
+
+The hosted model picker includes **ScaleDown Extract** (`scaledown/extract`) and
+**Cloudflare Clairic** (`cloudflare/clairic`). Both use OpenRouter's alpha
+Extractions API, not chat completions. Existing saved model selections are unchanged;
+these selections persist as `scaledown-extract` and `cloudflare-clairic`.
+
+## Deploy the Proxy First
+
+Deploy the updated `Backend/openrouter-worker` before selecting either model in an
+app using the managed proxy. The worker now accepts exactly:
+
+- `POST /v1/chat/completions` for the existing chat model catalogue.
+- `POST /api/alpha/extractions` for the two extraction models.
+
+In the deployment configuration, retain the existing chat-model `ALLOWED_MODELS`
+value and set the separate variable:
+
+```json
+{
+  "ALLOWED_EXTRACTION_MODELS": "scaledown/extract,cloudflare/clairic"
+}
+```
+
+The checked-in `wrangler.jsonc` already includes it. Custom deployment environments
+must include it too. Keep the existing `OPENROUTER_API_KEY` and
+`OPENROUTER_PROXY_AUTH_TOKEN` secrets, client/IP rate limiter bindings, and optional
+exact browser origin configuration. Do not place the upstream API key in the app.
+
+Run the worker tests, then deploy through the existing authorized deployment flow:
+
+```sh
+npm --prefix Backend/openrouter-worker test
+npm --prefix Backend/openrouter-worker run deploy
+```
+
+This implementation does not deploy the worker or change production secrets.
+Deployment remains a separate release action. A proxy still running the previous
+worker will return 404 for the extraction route; there is no silent chat fallback.
+
+The app can keep its configured `https://<worker>/v1/chat/completions` endpoint:
+selecting an extractor preserves the HTTPS host and credentials and changes only
+the path to `/api/alpha/extractions`. Direct OpenRouter configurations similarly
+use `https://openrouter.ai/api/alpha/extractions`. Unknown paths, embedded URL
+credentials, queries, fragments, insecure HTTP, and nonstandard ports are rejected.
+Redirects are refused both by the app transport and the worker's upstream request.
+
+## Request and Safety Contract
+
+Requests contain `model`, `state`, `fields`, and `provider`. `state` is the existing
+prepared document text. Only `text` and `list` of `text` fields are requested, which
+both models support. No PDFs, images, assets, chat messages, generated numeric
+fields, estimated dates, or unit conversions are sent or requested.
+
+Clairic receives `provider.options.cloudflare.return_state_text: true`; an echoed
+state must match the submitted text exactly. ScaleDown receives no provider-specific
+options. In particular, no `null_threshold` is sent: ScaleDown does not support it.
+Both routes retain `provider.require_parameters: true`.
+
+Every non-null answer used by the adapter needs `[start, end)` offsets counted in
+Unicode code points, with an exact byte-for-byte matching source quote. List spans
+must align one-to-one with values. Missing offsets, null entries for non-null
+items, normalized cross-line quotes, partial placeholders, malformed values,
+unsupported types, wrong model IDs, conflicting state echoes, and explicit
+truncation fail validation. There is no approximate text matching.
+
+The API reference requires response `model` and `answers`; `usage` is required
+billing metadata and is not consumed by this adapter. `truncated`, `state_text`,
+confidence scores, and null probabilities are optional. Omitted `truncated` is
+accepted; explicit `true` is rejected. Missing/null answers remain unknown; `guess`
+is never used. Present probability scores must be within zero and one, and
+per-item confidences must align with values. A non-null value with `p_null > 0.5`
+is rejected because the request uses the default null threshold.
+
+Confidence scores are not treated as evidence or as a calibrated acceptance
+threshold. Low confidence cannot bypass source checks, and missing confidence does
+not invalidate an otherwise exact source span. All extracted roles and
+classifications still pass through existing local validation and import review.
+
+The adapter produces the existing metadata and `observationClassifications`
+response shape. Candidate values, units, source rows, repeated occurrences,
+measurement dates, and identity checks remain owned by deterministic local code.
+An extractor cannot add a numeric observation or rewrite its value or unit. A
+classification must identify the exact candidate label on its source row;
+conflicting category assignments are omitted. All local candidates remain present
+even when the model omits their classifications.
+
+## Limits and Validation
+
+- Alpha API changes may require adapter updates; these models are marked `alpha`
+  rather than presented as version-pinned releases.
+- Original names and some other personal information can remain in prepared text.
+  Existing tokenization is limited and is not anonymization. Disabling it sends
+  original text under the existing hosted consent flow.
+- Raw PDF/image extraction is intentionally unsupported, even though the providers
+  support some assets: this integration requires text offsets for provenance.
+- Numeric extraction completeness is limited by the local candidate/table parser.
+  The model cannot recover rows that local parsing does not support.
+- The extraction schema is fixed. Chat prompt overrides are rejected rather than
+  silently ignored. Prompt provenance records the built-in field schema, not an
+  unused chat-prompt file. Patient identifier lists and inferred primary dates are
+  not requested; existing deterministic identity/date policies still run.
+- Tests use synthetic text and mocked responses. No real health data is sent to a
+  provider. Live model accuracy, account availability, proxy deployment, and full
+  device behavior have not been validated by this integration work.
+- The old `scripts/check-openrouter-models.mjs` probes chat models only. The new
+  extraction allowlist is separate so that script does not accidentally send
+  extraction models to the chat endpoint.
+
+Verified API references:
+
+- [Extractions API guide](https://openrouter.ai/docs/guides/community/extractions)
+- [API reference](https://openrouter.ai/docs/api/api-reference/alphaextractions/submit-an-extractions-request)
+- [ScaleDown Extract](https://openrouter.ai/scaledown/extract)
+- [Cloudflare Clairic](https://openrouter.ai/cloudflare/clairic)

@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 struct ValidationOutput: Encodable {
@@ -69,10 +70,12 @@ enum JSONValue: Encodable, Equatable, Sendable {
             self = .object(try value.mapValues(JSONValue.init(any:)))
         case let value as String:
             self = .string(value)
-        case let value as Bool:
-            self = .bool(value)
         case let value as NSNumber:
-            self = .number(value.doubleValue)
+            if CFGetTypeID(value) == CFBooleanGetTypeID() {
+                self = .bool(value.boolValue)
+            } else {
+                self = .number(value.doubleValue)
+            }
         case _ as NSNull:
             self = .null
         default:

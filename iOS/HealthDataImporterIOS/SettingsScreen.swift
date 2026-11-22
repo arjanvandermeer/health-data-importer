@@ -45,6 +45,11 @@ struct SettingsScreen: View {
         Form {
             Section("MODEL") {
                 modelChoice(
+                    title: "Apple Vision",
+                    subtitle: "On-device · Document extraction",
+                    value: .appleVision
+                )
+                modelChoice(
                     title: "Apple Foundation Models",
                     subtitle: "On-device · Private",
                     value: .appleFoundation

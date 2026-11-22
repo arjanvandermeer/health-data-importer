@@ -5,6 +5,8 @@ import {
 } from "./app-store-webhook.js";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+const EXTRACTIONS_URL = "https://openrouter.ai/api/alpha/extractions";
+const EXTRACTION_MODELS = new Set(["scaledown/extract", "cloudflare/clairic"]);
 const DEFAULT_MODEL = "google/gemini-2.5-flash-lite";
 const MAX_REQUEST_BYTES = 1_500_000;
 const MIN_AUTH_TOKEN_LENGTH = 32;
@@ -46,7 +48,8 @@ export default {
         return response(webhookResponse.body, webhookResponse.status, request, env);
       }
 
-      if (url.pathname !== "/v1/chat/completions") {
+      const isExtraction = url.pathname === "/api/alpha/extractions";
+      if (url.pathname !== "/v1/chat/completions" && !isExtraction) {
         return jsonResponse({ error: "Not found." }, 404, request, env);
       }
 
@@ -66,8 +69,8 @@ export default {
       await enforceRateLimits(request, env);
 
       const body = await readJSONBody(request);
-      const openRouterBody = validateChatRequest(body, env);
-      return await forwardToOpenRouter(openRouterBody, request, env);
+      const openRouterBody = isExtraction ? validateExtractionRequest(body, env) : validateChatRequest(body, env);
+      return await forwardToOpenRouter(openRouterBody, request, env, isExtraction ? EXTRACTIONS_URL : OPENROUTER_URL);
     } catch (error) {
       if (error instanceof HTTPError || error instanceof AppStoreWebhookError) {
         return jsonResponse({ error: error.publicMessage }, error.status, request, env, error.headers);
@@ -82,10 +85,10 @@ export default {
   },
 };
 
-async function forwardToOpenRouter(body, request, env) {
+async function forwardToOpenRouter(body, request, env, endpoint) {
   let upstream;
   try {
-    upstream = await fetch(OPENROUTER_URL, {
+    upstream = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${env.OPENROUTER_API_KEY}`,
@@ -94,6 +97,7 @@ async function forwardToOpenRouter(body, request, env) {
       },
       body: JSON.stringify(body),
       cache: "no-store",
+      redirect: "manual",
     });
   } catch (error) {
     console.error(JSON.stringify({
@@ -235,6 +239,56 @@ function validateChatRequest(body, env) {
     }
   }
   return validated;
+}
+
+function validateExtractionRequest(body, env) {
+  requirePlainObject(body, "Request body must be a JSON object.");
+  requireExactFields(body, ["fields", "model", "provider", "state"], "Extraction request");
+  const configured = new Set(String(env.ALLOWED_EXTRACTION_MODELS ?? "").split(",").map((value) => value.trim()));
+  if (!EXTRACTION_MODELS.has(body.model) || !configured.has(body.model)) {
+    throw new HTTPError(400, "Extraction model is not allowed.");
+  }
+  if (typeof body.state !== "string" || body.state.trim().length === 0) {
+    throw new HTTPError(400, "Extraction state must be non-empty text.");
+  }
+  requirePlainObject(body.fields, "Extraction fields must be an object.");
+  const fields = Object.entries(body.fields);
+  if (fields.length === 0 || fields.length > 128) {
+    throw new HTTPError(400, "Extraction must contain between 1 and 128 fields.");
+  }
+  for (const [name, field] of fields) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,127}$/.test(name)) {
+      throw new HTTPError(400, "Extraction field name is invalid.");
+    }
+    requirePlainObject(field, "Extraction field must be an object.");
+    if (field.type !== "text" && field.type !== "list") {
+      throw new HTTPError(400, "Only source-backed text extraction is allowed.");
+    }
+    requireExactFields(field, field.type === "text" ? ["instructions", "type"] : ["instructions", "items", "type"], "Extraction field");
+    if (typeof field.instructions !== "string" || field.instructions.trim().length === 0 || field.instructions.length > 4_000) {
+      throw new HTTPError(400, "Extraction instructions are invalid.");
+    }
+    if (field.type === "list" && field.items !== "text") {
+      throw new HTTPError(400, "Extraction list items must be text.");
+    }
+  }
+  if (body.model === "scaledown/extract") {
+    validateProviderPreferences(body.provider);
+  } else {
+    requirePlainObject(body.provider, "provider must be an object.");
+    requireExactFields(body.provider, ["options", "require_parameters"], "provider");
+    if (body.provider.require_parameters !== true) {
+      throw new HTTPError(400, "provider.require_parameters must be true.");
+    }
+    requirePlainObject(body.provider.options, "provider.options must be an object.");
+    requireExactFields(body.provider.options, ["cloudflare"], "provider.options");
+    requirePlainObject(body.provider.options.cloudflare, "Cloudflare options must be an object.");
+    requireExactFields(body.provider.options.cloudflare, ["return_state_text"], "Cloudflare options");
+    if (body.provider.options.cloudflare.return_state_text !== true) {
+      throw new HTTPError(400, "return_state_text must be true.");
+    }
+  }
+  return body;
 }
 
 function validateMessages(messages) {

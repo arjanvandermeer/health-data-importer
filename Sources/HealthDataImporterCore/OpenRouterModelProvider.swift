@@ -66,6 +66,12 @@ struct OpenRouterRequestBuilder: Sendable {
             else { throw HostedModelConfigurationError.proxyRequired }
         }
         let selectedModel = HostedImportModel.find(modelID: configuration.model)
+        if selectedModel?.usesExtractionsAPI == true {
+            return try OpenRouterExtractionRequest.makeRequest(
+                document: document, configuration: configuration,
+                authorizationToken: authorizationToken(for: configuration)
+            )
+        }
         var request = URLRequest(url: configuration.endpoint)
         request.httpMethod = "POST"
         if let authToken = authorizationToken(for: configuration) {
@@ -123,23 +129,28 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
         configuration: LLMConfiguration,
         prompt: ResolvedPrompt
     ) async throws -> String {
-        let request = try requestBuilder.makeRequest(
-            for: document,
-            configuration: configuration,
-            prompt: prompt
-        )
-        return try await responseContent(for: request, configuration: configuration)
+        let request = try requestBuilder.makeRequest(for: document, configuration: configuration, prompt: prompt)
+        return try await responseContent(for: request, configuration: configuration, document: document)
+    }
+
+    func modelInputPreview(for document: ImportedDocument, configuration: LLMConfiguration, prompt: ResolvedPrompt) async throws -> String {
+        HostedImportModel.find(modelID: configuration.model)?.usesExtractionsAPI == true
+            ? document.text : Prompt.userMessage(for: document)
+    }
+
+    func extractAppleHealthDataExchange(from document: ImportedDocument, configuration: LLMConfiguration, prompt: ResolvedPrompt) async throws -> ModelProviderExchange {
+        try await prepareRequest(for: document, configuration: configuration, prompt: prompt).send()
     }
 
     func prepareRequest(for document: ImportedDocument, configuration: LLMConfiguration, prompt: ResolvedPrompt) async throws -> PreparedProviderRequest {
         let request = try requestBuilder.makeRequest(for: document, configuration: configuration, prompt: prompt)
-        let input = Prompt.userMessage(for: document)
+        let input = try await modelInputPreview(for: document, configuration: configuration, prompt: prompt)
         return PreparedProviderRequest(modelInput: input) {
-            try ModelProviderExchange(modelInput: input, rawResponse: await responseContent(for: request, configuration: configuration))
+            try ModelProviderExchange(modelInput: input, rawResponse: await responseContent(for: request, configuration: configuration, document: document))
         }
     }
 
-    private func responseContent(for request: URLRequest, configuration: LLMConfiguration) async throws -> String {
+    private func responseContent(for request: URLRequest, configuration: LLMConfiguration, document: ImportedDocument) async throws -> String {
         let (data, response) = try await transport.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw LLMClientError.invalidResponse
@@ -160,6 +171,9 @@ struct OpenRouterModelProvider: HealthDataModelProvider {
             throw LLMClientError.requestFailed(httpResponse.statusCode, responseText)
         }
 
+        if HostedImportModel.find(modelID: configuration.model)?.usesExtractionsAPI == true {
+            return try OpenRouterExtractionAdapter.adapt(data, document: document, model: configuration.model)
+        }
         let decoded = try JSONDecoder().decode(OpenRouterResponse.self, from: data)
         if let finishReason = decoded.choices.first?.finishReason,
            Self.isTokenLimitFinishReason(finishReason) {

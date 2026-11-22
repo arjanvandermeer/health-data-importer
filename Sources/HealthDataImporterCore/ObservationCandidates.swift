@@ -54,10 +54,31 @@ enum ObservationCandidateExtractor {
     static func extract(from documentText: String) throws -> [ObservationCandidate] {
         let catalog = try HealthKitMetricCatalog.load()
         let registry = try DigitBearingTermRegistry.loadBundled()
+        let tables = StructuredTableText.analyze(documentText)
+        let tableMeasurements = Dictionary(grouping: tables.measurements, by: \.lineIndex)
         var sectionScope = SectionScope.unscoped
         var drafts: [Draft] = []
 
-        for rawLine in documentText.components(separatedBy: .newlines) {
+        for (lineIndex, rawLine) in documentText.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
+            if tables.tableLineIndices.contains(lineIndex) {
+                for measurement in tableMeasurements[lineIndex] ?? [] {
+                    guard isMeasurementName(measurement.label) else { continue }
+                    let classification = deterministicClassification(
+                        for: measurement.label, sectionCategory: sectionScope.category,
+                        catalog: catalog, registry: registry
+                    )
+                    guard acceptsCandidate(
+                        rawLabel: measurement.label, unit: measurement.unit,
+                        classificationIsKnown: classification.isKnown, sectionScope: sectionScope
+                    ) else { continue }
+                    drafts.append(Draft(
+                        rawLabel: measurement.label, value: measurement.value, unit: measurement.unit,
+                        sourceText: measurement.sourceText, deterministicName: classification.name,
+                        deterministicCategory: classification.category
+                    ))
+                }
+                continue
+            }
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else {
                 continue

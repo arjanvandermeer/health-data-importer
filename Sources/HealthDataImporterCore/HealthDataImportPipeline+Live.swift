@@ -43,7 +43,8 @@ extension HealthDataImportPipeline {
             prepareModelRequest: { document, configuration in
                 try await ExtractionPipeline(providerFactory: ModelProviderFactory(providerOverride: providerOverride))
                     .prepare(document: document, configuration: configuration)
-            }
+            },
+            readStructuredDocument: { try await DocumentReader.importVisionDocument(from: $0) }
         )
     }
 }

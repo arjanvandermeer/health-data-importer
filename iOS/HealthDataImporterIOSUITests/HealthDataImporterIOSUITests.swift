@@ -654,6 +654,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
     func testSettingsScreenMatchesApprovedControls() throws {
         try assertVisualState("settings", rootIdentifier: "settings-screen") { app in
+            XCTAssertTrue(app.descendants(matching: .any)["model-appleVision"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["model-appleFoundation"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["model-hosted"].exists)
             XCTAssertTrue(reveal(app.switches["require-import-review"], in: app))
@@ -735,7 +736,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         for name in [
             "Gemini 2.5 Flash-Lite", "Gemini 3.8 Flash",
             "Claude Sonnet 5", "Claude Sonnet 5.5",
-            "GPT-5.4", "GPT-6 Luna", "GPT-6.1 Sol", "o3 Mini"
+            "GPT-5.4", "GPT-6 Luna", "GPT-6.1 Sol", "o3 Mini",
+            "ScaleDown Extract", "Cloudflare Clairic"
         ] {
             XCTAssertTrue(app.buttons[name].waitForExistence(timeout: 3), app.debugDescription)
         }

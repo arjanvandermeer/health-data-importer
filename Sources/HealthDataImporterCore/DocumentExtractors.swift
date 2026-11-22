@@ -33,6 +33,7 @@ struct DocumentTextExtraction: Sendable {
     let documentType: String
     let text: String
     var completeness: DocumentCompleteness = .complete
+    var layout: DocumentLayout? = nil
 }
 
 protocol DocumentExtracting: Sendable {

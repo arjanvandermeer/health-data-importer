@@ -11,15 +11,22 @@ import {
 
 const models = ["google/gemini-3.8-flash", "openai/gpt-6-luna"];
 
-test("app catalog and Worker allowlist contain the same model IDs in the same order", async () => {
+test("app catalog and separate Worker allowlists contain the same models on the correct routes", async () => {
   const [source, configuration] = await Promise.all([
     readFile(new URL("../Sources/HealthDataImporterCore/HostedImportModel.swift", import.meta.url), "utf8"),
     readFile(new URL("../Backend/openrouter-worker/wrangler.jsonc", import.meta.url), "utf8").then(JSON.parse),
   ]);
   const modelSwitch = source.match(/public var modelID:[\s\S]+?public var displayName/)?.[0];
   assert.ok(modelSwitch, "HostedImportModel.modelID switch must remain discoverable");
-  const appModels = [...modelSwitch.matchAll(/case \.\w+: "([^"]+\/[^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(parseConfiguredModels(configuration), appModels);
+  const appModels = [...modelSwitch.matchAll(/case \.(\w+): "([^"]+\/[^"]+)"/g)].map((match) => ({ name: match[1], id: match[2] }));
+  const extractionSwitch = source.match(/var usesExtractionsAPI: Bool \{([^}]+)\}/)?.[1];
+  assert.ok(extractionSwitch, "Extraction routing must remain discoverable");
+  const extractionNames = new Set([...extractionSwitch.matchAll(/self == \.(\w+)/g)].map((match) => match[1]));
+  const chatModels = parseConfiguredModels(configuration);
+  const extractionModels = parseConfiguredModels(configuration, "ALLOWED_EXTRACTION_MODELS");
+  assert.deepEqual(chatModels, appModels.filter((model) => !extractionNames.has(model.name)).map((model) => model.id));
+  assert.deepEqual(extractionModels, appModels.filter((model) => extractionNames.has(model.name)).map((model) => model.id));
+  assert.equal(new Set([...chatModels, ...extractionModels]).size, appModels.length, "Each model must have exactly one allowed route");
 });
 
 test("configured models are unique, ordered, and structurally valid", () => {
@@ -27,6 +34,16 @@ test("configured models are unique, ordered, and structurally valid", () => {
   assert.throws(() => parseConfiguredModels({ vars: {} }), /must define/);
   assert.throws(() => parseConfiguredModels({ vars: { ALLOWED_MODELS: "not-a-model" } }), /invalid/);
   assert.throws(() => parseConfiguredModels({ vars: { ALLOWED_MODELS: `${models[0]},${models[0]}` } }), /duplicate/);
+});
+
+test("extraction allowlist has the same validation and cannot be probed as chat", () => {
+  const key = "ALLOWED_EXTRACTION_MODELS";
+  const extractors = ["scaledown/extract", "cloudflare/clairic"];
+  assert.deepEqual(parseConfiguredModels({ vars: { [key]: extractors.join(",") } }, key), extractors);
+  assert.throws(() => parseConfiguredModels({ vars: {} }, key), /must define/);
+  assert.throws(() => parseConfiguredModels({ vars: { [key]: "invalid" } }, key), /invalid/);
+  assert.throws(() => parseConfiguredModels({ vars: { [key]: "scaledown/extract,scaledown/extract" } }, key), /duplicate/);
+  for (const model of extractors) assert.throws(() => makeProbeBody(model), /requires the Extractions API/);
 });
 
 test("probe uses a tiny fictional strict-schema request", () => {
