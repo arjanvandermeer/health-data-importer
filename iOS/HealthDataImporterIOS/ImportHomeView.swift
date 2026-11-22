@@ -17,13 +17,15 @@ private enum ImportRoute: Hashable {
 }
 
 struct ImportHomeView: View {
+    // Shared across all Home instances so navigation or scene changes never advance the headline.
+    private static let launchHeadline = HomeTimeline.headlineForLaunch(defaults: .standard)
+
     @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: ImportViewModel
     @State private var path: [ImportRoute] = []
     @State private var originalPreviewURL: URL?
     @State private var originalPreviewFailed = false
     @State private var previewAccess: DocumentPreviewAccess
-    @State private var portraitAssetName: String
     @State private var settings: ImportSettingsStore
     @State private var ownModel: OwnModelSelectionStore
     @State private var faceIDLockController: FaceIDLockController
@@ -64,17 +66,14 @@ struct ImportHomeView: View {
         _ownModel = State(initialValue: ownModel)
         _faceIDLockController = State(initialValue: faceIDLockController)
         _previewAccess = State(initialValue: previewAccess ?? DocumentPreviewAccess())
-        _portraitAssetName = State(
-            initialValue: DoctorPortrait.assetNames.randomElement() ?? DoctorPortrait.assetNames[0]
-        )
     }
 
     var body: some View {
         ZStack {
             NavigationStack(path: $path) {
                 UploadScreen(
-                    providerCapability: viewModel.providerCapability,
-                    portraitAssetName: portraitAssetName,
+                    headline: Self.launchHeadline,
+                    record: HomeRecordSummary(files: viewModel.storedFiles),
                     storageWarning: viewModel.storageWarning,
                     openSettings: {
                         SentryImportTelemetry.recordAction("open_settings_from_home")
@@ -438,8 +437,13 @@ struct ImportHomeView: View {
 }
 
 struct UploadScreen: View {
-    let providerCapability: ImportProviderCapability
-    let portraitAssetName: String
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .largeTitle) private var headlineSize: CGFloat = 48
+    @State private var headlineColumnWidth: CGFloat = 0
+    @State private var unwrappedHeadlineWordWidth: CGFloat = 0
+
+    let headline: String
+    let record: HomeRecordSummary
     let storageWarning: String?
     let openSettings: () -> Void
     let selectDocument: () -> Void
@@ -447,44 +451,77 @@ struct UploadScreen: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                Text("Health Report Importer")
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Health Report Importer")
+                            .textCase(.uppercase)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(secondary)
+                        Spacer(minLength: 8)
+                        Button(action: openSettings) {
+                            Label("Settings", systemImage: "gearshape")
+                                .labelStyle(.iconOnly)
+                                .font(.system(size: 22))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("home-settings")
+                    }
 
-                Image(portraitAssetName)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 260, height: 260)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .frame(maxWidth: .infinity)
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Bring your health data together")
-                        .font(.title2.bold())
+                    Text(headline.replacingOccurrences(of: ". ", with: ".\n"))
+                        .font(.system(size: fittingHeadlineSize, weight: .bold).width(.condensed))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headlineColumnWidth = $0 }
+                        .background(alignment: .topLeading) {
+                            headlineWordProbe
+                        }
+                        .accessibilityLabel(headline)
+                        .accessibilityIdentifier("home-headline")
                         .accessibilityAddTraits(.isHeader)
-                    Text("Upload a health document to securely extract the test date, clinician, and key results.")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
                 }
 
-                Button(action: selectDocument) {
-                    Label("Upload Health Document", systemImage: "doc.badge.plus")
-                        .frame(maxWidth: .infinity, minHeight: 66)
+                timelineSection("01 / START HERE", title: "Add a health document") {
+                    Text("Turn a report into measurements\nyou can keep in Apple Health.")
+                        .font(.subheadline)
+                        .foregroundStyle(secondary)
+                    Button(action: selectDocument) {
+                        Text("Upload Health Document")
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 58)
+                            .foregroundStyle(.white)
+                            .background(actionFill)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("upload-health-document")
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .accessibilityLabel("Upload Health Document")
-                .accessibilityIdentifier("upload-health-document")
 
-                Button(action: viewDocuments) {
-                    Label("View Uploaded Documents", systemImage: "doc.on.doc")
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                if let latestImport = record.latestImport {
+                    timelineSection("02 / KEEP THE STORY", title: "Your growing record") {
+                        let count = record.count == 1 ? "1 report" : "\(record.count) reports"
+                        Text("\(count) · Last imported \(latestImport, format: .dateTime.day().month(.abbreviated).year())")
+                            .font(.footnote)
+                            .foregroundStyle(secondary)
+                            .accessibilityIdentifier("home-record-summary")
+                        Button(action: viewDocuments) {
+                            Text("View Uploaded Documents")
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, minHeight: 46)
+                                .foregroundStyle(primary)
+                                .background(panel)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("view-uploaded-documents")
+                    }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .accessibilityIdentifier("view-uploaded-documents")
 
                 if let storageWarning {
                     StatusMessageView(
@@ -497,27 +534,66 @@ struct UploadScreen: View {
 
                 Text(AppBuildIdentity.displayName)
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .accessibilityLabel("Application \(AppBuildIdentity.displayName)")
             }
+            .foregroundStyle(primary)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
         }
         .accessibilityIdentifier("upload-screen")
-        .background(Color(uiColor: .systemGroupedBackground))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: openSettings) {
-                    Label("Settings", systemImage: "gearshape")
-                }
-                .accessibilityIdentifier("home-settings")
+        .background(canvas.ignoresSafeArea())
+        .toolbarVisibility(.hidden, for: .navigationBar)
+    }
+
+    private var fittingHeadlineSize: CGFloat {
+        // Keep words intact only when the scaled display face cannot fit them at full size.
+        guard headlineColumnWidth > 4,
+              unwrappedHeadlineWordWidth > headlineColumnWidth - 4 else { return headlineSize }
+        return headlineSize * (headlineColumnWidth - 4) / unwrappedHeadlineWordWidth
+    }
+
+    private var headlineWordProbe: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(headline.split(separator: " ").enumerated()), id: \.offset) { _, word in
+                Text(String(word))
             }
+        }
+        .font(.system(size: headlineSize, weight: .bold).width(.condensed))
+        .fixedSize()
+        .hidden()
+        .accessibilityHidden(true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { unwrappedHeadlineWordWidth = $0 }
+    }
+
+    private func timelineSection<Content: View>(
+        _ step: String, title: String, @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(step)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(accent)
+            Text(title)
+                .font(.title2.weight(.medium))
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 24)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(accent).frame(width: 2).accessibilityHidden(true)
         }
     }
 
+    private var canvas: Color { colorScheme == .dark ? Color(uiColor: .systemBackground) : Color(red: 247/255, green: 247/255, blue: 250/255) }
+    private var primary: Color { colorScheme == .dark ? Color.primary : Color(red: 36/255, green: 43/255, blue: 66/255) }
+    private var secondary: Color { colorScheme == .dark ? Color.secondary : Color(red: 86/255, green: 93/255, blue: 113/255) }
+    private var accent: Color { colorScheme == .dark ? Color(red: 0.68, green: 0.74, blue: 0.96) : actionFill }
+    private var actionFill: Color { Color(red: 89/255, green: 101/255, blue: 168/255) }
+    private var panel: Color { colorScheme == .dark ? Color(uiColor: .secondarySystemGroupedBackground) : Color(red: 231/255, green: 233/255, blue: 244/255) }
 }
 
 struct BeforeAnalysisScreen: View {
@@ -2420,18 +2496,6 @@ private enum RemovalConfirmation: Hashable, CaseIterable {
             "This permanently removes the archived original file, extracted data, and health samples this import added to Apple Health. The document stays available if any part cannot be removed."
         }
     }
-}
-
-private enum DoctorPortrait {
-    static let assetNames = [
-        "DoctorFemaleSoutheastAsian",
-        "DoctorFemaleVietnamese",
-        "DoctorFemaleLatina",
-        "DoctorMaleBlack",
-        "DoctorMaleSouthAsian",
-        "DoctorMaleWhite",
-        "DoctorMaleMiddleEastern"
-    ]
 }
 
 private extension StoredImportedFile {
