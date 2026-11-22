@@ -1363,6 +1363,45 @@ func xlsxPickerAndExternalSelectionReachReview(external: Bool) async {
 }
 
 @MainActor
+@Test func readingAndSafetyCheckKeepTheSelectedFileAndProvider() async {
+    let active = LLMConfiguration(
+        apiKey: "", model: "vendor/test-model-v1", apiKeySource: "test",
+        endpoint: URL(string: "https://provider.example/v1/chat/completions")!,
+        tokenizeModelData: false, hostedAuthentication: .directAPIKey
+    )
+    let replacement = LLMConfiguration(
+        provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "test"
+    )
+    let safetyCheck = AsyncSignal()
+    let finish = AsyncSignal()
+    let source = URL(fileURLWithPath: "/tmp/Fictional report.pdf")
+    let model = ImportViewModel(configuration: active, dependencies: makeDependencies(process: {
+        url, configuration, progress in
+        #expect(url == source)
+        #expect(configuration == active)
+        await progress(.validatingInput)
+        await safetyCheck.signal()
+        await finish.wait()
+        return makeValidatedImport()
+    }))
+
+    model.startImport(at: source)
+    #expect(model.state == .reading(fileName: source.lastPathComponent))
+    model.apply(configuration: replacement, workflowOptions: .init())
+    #expect(model.selectedFileName == source.lastPathComponent)
+    #expect(model.providerCapability.modelName == "vendor/test-model-v1")
+    #expect(model.providerCapability.processingDetail == "Remote · Your provider · Not tokenized")
+
+    await safetyCheck.wait()
+    #expect(model.state == .validatingInput(fileName: source.lastPathComponent))
+    model.apply(configuration: replacement, workflowOptions: .init())
+    #expect(model.providerCapability == ImportProviderCapability(configuration: active))
+    await finish.signal()
+    await model.waitForCurrentImport()
+    #expect(model.state.reviewResult != nil)
+}
+
+@MainActor
 @Test(arguments: [0, 1, 2])
 func staleStoredFileRefreshCannotOverwriteNewerListing(oldFailure: Int) async {
     let started = AsyncSignal()

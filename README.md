@@ -212,9 +212,11 @@ missing-page warning and mandatory partial-result review remain in place. A
 document with no readable text is blocked before analysis. Processing-limit
 omissions never receive the preferred-continue treatment.
 
-Processing preserves the filename and selected-model context, and reports the
-real OCR, model-analysis, and Apple Health compatibility-validation stages. Its
-diagnostic buttons expose only representations that are available at that moment;
+Processing reports reading, source-safety checks, model analysis and Apple
+Health compatibility validation as separate stages. The filename, active model,
+processing destination and tokenization disclosure remain visible before
+preparation finishes, including for user-configured providers. Diagnostic
+buttons expose only representations that are available at that moment;
 model response and untokenized output stay disabled until produced.
 PDF, HTML and XLSX are also registered as document types. From Files, Mail, or another
 document provider, choose **Open in Health Importer** to launch the existing app
