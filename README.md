@@ -175,11 +175,12 @@ backend check does not replace verifying the new TestFlight app build.
 
 The import flow is Upload, optional Before Analysis, Processing, optional Import
 Review, Documents, and Summary.
-Upload shows one of seven approved doctor portraits for the current app session.
-The Upload Health Document button shows only its action label, including for
-VoiceOver, and remains larger than View Uploaded Documents. Model and processing
-details belong in Settings and the before-analysis/import-detail screens.
-View Uploaded Documents opens the archive. The picker offers PDF, HTML and XLSX,
+Home uses the Record Timeline layout and advances through eight local headlines
+once per app launch, with no animation or changes while navigating. Upload Health
+Document remains the primary action. When the archive has reports, Home shows
+the stored report count and latest import date; View Uploaded Documents opens
+the archive. The record section is hidden for an empty archive. Model and
+processing details stay off Home. The picker offers PDF, HTML and XLSX,
 which can be extracted locally on iOS. OCR and prompt-injection
 validation happen locally first. When **Before analysis** is on under Settings >
 **Import Workflow**,
@@ -195,9 +196,8 @@ provider configuration even after temporary preparation data is released; later
 settings changes cannot relabel a remote extraction as on-device.
 Turning **Before analysis** off starts model analysis immediately after local preparation.
 
-The same **Import Workflow** section contains **After analysis**, which controls
-review before writing extracted values to Apple Health. Disabling review retains
-the explicit automatic-import confirmation and warning. **Install Sample Files**
+Import Review is required after analysis. Settings does not offer a review
+opt-out, and a previously saved opt-out has no effect. **Install Sample Files**
 and its success/error feedback appear while **Enable developer tools** is on,
 independently of **Show processing/debug buttons**. Turning the master switch off
 hides sample installation, feedback, export and the debug toggle; it preserves
@@ -245,8 +245,8 @@ enabled. It contains an allowlisted error category/status, never raw provider
 responses, credentials, or model output. Processing-data controls retain their
 existing availability checks.
 
-When **After analysis** is enabled, successful extraction pauses at Import
-Review before any Apple Health write or document archive. Every extracted metric appears exactly once as Ready
+Successful analysis pauses at Import Review before any Apple Health write or
+document archive, including when no metrics are ready. Every extracted metric appears exactly once as Ready
 to import, Rejected with its validator reason, or Not supported by Apple Health.
 Accept submits only the ready observations through the Apple Health import
 capability. When Apple Health explicitly denies write access before any samples

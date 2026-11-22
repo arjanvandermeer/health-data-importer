@@ -6,6 +6,8 @@ import SwiftUI
 enum ImportUITestScenario: String {
     case upload
     case uploadHosted
+    case uploadEmpty
+    case homeTimeline
     case beforeAnalysis
     case partialBefore, partialBeforeLow, partialBeforeQuarter, partialProcessing, partialReview, tooLong, noReadableText
     case beforeAnalysisHosted
@@ -15,7 +17,6 @@ enum ImportUITestScenario: String {
     case processingDebug
     case processingHosted
     case processingHostedAlternative
-    case processingAutomatic
     case processingFailed
     case processingFailedDebug
     case review
@@ -52,6 +53,8 @@ struct ImportUITestScenarioView: View {
     @State private var mobileVitals = "waiting"
     @State private var partialAction: String?
     @State private var workbookFixtureStatus = "installing"
+    @State private var workbookPreviewStarts = 0
+    @State private var workbookPreviewStops = 0
 
     private let providerCapability = ImportProviderCapability(
         configuration: LLMConfiguration(
@@ -63,13 +66,14 @@ struct ImportUITestScenarioView: View {
     )
 
     var body: some View {
-        if scenario == .startupStorageFailure || scenario == .workbookPicker {
+        if scenario == .startupStorageFailure || scenario == .workbookPicker || scenario == .homeTimeline {
             ImportHomeView(
                 faceIDAuthenticator: UITestFaceIDAuthenticator(
                     availability: .available,
                     authenticationResult: true
                 ),
-                dependencies: scenario == .workbookPicker ? Self.workbookPickerDependencies : Self.startupStorageFailureDependencies,
+                dependencies: scenario == .workbookPicker ? Self.workbookPickerDependencies :
+                    Self.homeDependencies(storageFailure: scenario == .startupStorageFailure),
                 previewAccess: previewAccess
             )
             .task {
@@ -83,7 +87,14 @@ struct ImportUITestScenarioView: View {
             }
             .overlay(alignment: .bottom) {
                 if scenario == .workbookPicker {
-                    Text(workbookFixtureStatus).accessibilityIdentifier("workbook-fixture-status")
+                    VStack {
+                        Text(workbookFixtureStatus).accessibilityIdentifier("workbook-fixture-status")
+                        if observesWorkbookPreview {
+                            Text("\(workbookPreviewStarts):\(workbookPreviewStops)")
+                                .accessibilityIdentifier("workbook-preview-scope-counts")
+                        }
+                    }
+                    .allowsHitTesting(false)
                 } else if ProcessInfo.processInfo.environment["UI_TEST_MOBILE_VITALS"] == "1" {
                     Text(mobileVitals).accessibilityIdentifier("mobile-vitals-measurements")
                         .task {
@@ -112,15 +123,17 @@ struct ImportUITestScenarioView: View {
         } else {
             NavigationStack {
             switch scenario {
-            case .upload, .uploadHosted:
+            case .upload, .uploadHosted, .uploadEmpty:
                 UploadScreen(
-                    providerCapability: scenario == .uploadHosted ? Self.hostedPreparation.providerCapability : providerCapability,
-                    portraitAssetName: "DoctorFemaleSoutheastAsian",
+                    headline: homeHeadline,
+                    record: HomeRecordSummary(files: scenario == .uploadEmpty ? [] :
+                        [Self.sampleFileWithoutOriginal, Self.sampleFile]),
                     storageWarning: nil,
                     openSettings: {},
                     selectDocument: { uploadRequested = true },
                     viewDocuments: {}
                 )
+                .frame(maxWidth: ProcessInfo.processInfo.environment["UI_TEST_NARROW_LAYOUT"] == "1" ? 320 : .infinity)
                 .alert("Document selection requested", isPresented: $uploadRequested) {
                     Button("OK", role: .cancel) {}
                 }
@@ -158,7 +171,6 @@ struct ImportUITestScenarioView: View {
                     context: scenario == .partialProcessing ? Self.partialPreparation : Self.applePreparation,
                     usesHostedModel: false,
                     hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -172,7 +184,6 @@ struct ImportUITestScenarioView: View {
                     context: Self.applePreparation,
                     usesHostedModel: false,
                     hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: Self.sampleReview.processingData,
                     canRetry: false,
@@ -186,7 +197,6 @@ struct ImportUITestScenarioView: View {
                     context: Self.applePreparation,
                     usesHostedModel: false,
                     hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: true,
                     processingData: nil,
                     canRetry: false,
@@ -200,7 +210,6 @@ struct ImportUITestScenarioView: View {
                     context: Self.hostedPreparation,
                     usesHostedModel: true,
                     hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                    requiresImportReview: true,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -214,21 +223,6 @@ struct ImportUITestScenarioView: View {
                     context: Self.hostedPreparation,
                     usesHostedModel: true,
                     hostedModelDisplayName: "GPT-4o mini",
-                    requiresImportReview: true,
-                    showProcessingDebugButtons: false,
-                    processingData: nil,
-                    canRetry: false,
-                    retry: {},
-                    cancel: {},
-                    continueToReview: {}
-                )
-            case .processingAutomatic:
-                ProcessingScreen(
-                    state: .extracting(fileName: "Health report.pdf"),
-                    context: Self.applePreparation,
-                    usesHostedModel: false,
-                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                    requiresImportReview: false,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -254,7 +248,7 @@ struct ImportUITestScenarioView: View {
                 .alert(partialAction ?? "", isPresented: Binding(
                     get: { partialAction != nil }, set: { if !$0 { partialAction = nil } }
                 )) { Button("OK") { partialAction = nil } }
-            case .reviewPushed, .startupStorageFailure, .workbookPicker:
+            case .reviewPushed, .startupStorageFailure, .workbookPicker, .homeTimeline:
                 EmptyView()
             case .documents:
                 DocumentsScreen(
@@ -622,20 +616,38 @@ struct ImportUITestScenarioView: View {
     }
     """#
 
+    private var observesWorkbookPreview: Bool {
+        scenario == .workbookPicker
+            && ProcessInfo.processInfo.environment["UI_TEST_UNAVAILABLE_ORIGINAL"] == "1"
+    }
+
     @MainActor
     private var previewAccess: DocumentPreviewAccess? {
-        guard scenario == .workbookPicker,
-              ProcessInfo.processInfo.environment["UI_TEST_UNAVAILABLE_ORIGINAL"] == "1" else {
-            return nil
-        }
+        guard observesWorkbookPreview else { return nil }
         var attempts = 0
-        return DocumentPreviewAccess(canRead: { url in
-            if url.lastPathComponent == "dummy_health_measurements.xlsx" {
-                attempts += 1
-                if attempts == 2 { return false }
+        return DocumentPreviewAccess(
+            start: { url in
+                guard url.lastPathComponent == "dummy_health_measurements.xlsx" else {
+                    return url.startAccessingSecurityScopedResource()
+                }
+                workbookPreviewStarts += 1
+                return true
+            },
+            stop: { url in
+                if url.lastPathComponent == "dummy_health_measurements.xlsx" {
+                    workbookPreviewStops += 1
+                } else {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            },
+            canRead: { url in
+                if url.lastPathComponent == "dummy_health_measurements.xlsx" {
+                    attempts += 1
+                    if attempts == 2 { return false }
+                }
+                return FileManager.default.isReadableFile(atPath: url.path)
             }
-            return FileManager.default.isReadableFile(atPath: url.path)
-        })
+        )
     }
 
     private static var workbookPickerDependencies: ImportViewModelDependencies {
@@ -662,13 +674,23 @@ struct ImportUITestScenarioView: View {
         )
     }
 
-    private static let startupStorageFailureDependencies = ImportViewModelDependencies(
-        process: { _, _, _ in throw UITestScenarioError.unexpectedImport },
-        archive: { _, _, _ in throw UITestScenarioError.unexpectedImport },
-        scanStoredFiles: { throw UITestScenarioError.storageUnavailable },
-        startSecurityScopedAccess: { _ in false },
-        stopSecurityScopedAccess: { _ in }
-    )
+    private var homeHeadline: String {
+        let index = Int(ProcessInfo.processInfo.environment["UI_TEST_HOME_HEADLINE_INDEX"] ?? "") ?? 0
+        return HomeTimeline.headlines.indices.contains(index) ? HomeTimeline.headlines[index] : HomeTimeline.headlines[0]
+    }
+
+    private static func homeDependencies(storageFailure: Bool) -> ImportViewModelDependencies {
+        ImportViewModelDependencies(
+            process: { _, _, _ in throw UITestScenarioError.unexpectedImport },
+            archive: { _, _, _ in throw UITestScenarioError.unexpectedImport },
+            scanStoredFiles: {
+                if storageFailure { throw UITestScenarioError.storageUnavailable }
+                return ImportedFileListing(files: [sampleFileWithoutOriginal, sampleFile], issues: [])
+            },
+            startSecurityScopedAccess: { _ in false },
+            stopSecurityScopedAccess: { _ in }
+        )
+    }
 }
 
 private struct FailedAnalysisUITestScenarioView: View {
@@ -703,7 +725,6 @@ private struct FailedAnalysisUITestScenarioView: View {
                     selectedFileName: viewModel.selectedFileName,
                     usesHostedModel: true,
                     hostedModelDisplayName: "Gemini",
-                    requiresImportReview: true,
                     showProcessingDebugButtons: showDebug,
                     processingData: nil,
                     canRetry: viewModel.canRetry,
@@ -823,7 +844,6 @@ private struct PushedReviewUITestScenarioView: View {
                 context: nil,
                 usesHostedModel: false,
                 hostedModelDisplayName: HostedImportModel.gemini.displayName,
-                requiresImportReview: true,
                 showProcessingDebugButtons: false,
                 processingData: nil,
                 canRetry: false,

@@ -1,8 +1,11 @@
 import Foundation
 
+#if canImport(HealthKit)
+import HealthKit
+#endif
+
 #if canImport(HealthKit) && os(iOS)
 import CryptoKit
-import HealthKit
 
 struct SystemHealthKitImportStore: HealthKitImportStore, @unchecked Sendable {
     private let healthStore: HKHealthStore
@@ -33,7 +36,7 @@ struct SystemHealthKitImportStore: HealthKitImportStore, @unchecked Sendable {
         do {
             try await healthStore.requestAuthorization(toShare: types, read: [])
         } catch {
-            throw mapped(error)
+            throw mappedHealthKitStoreError(error)
         }
     }
 
@@ -51,7 +54,7 @@ struct SystemHealthKitImportStore: HealthKitImportStore, @unchecked Sendable {
                 sortDescriptors: nil
             ) { _, samples, error in
                 if let error {
-                    continuation.resume(throwing: mapped(error))
+                    continuation.resume(throwing: mappedHealthKitStoreError(error))
                 } else {
                     continuation.resume(returning: samples?.isEmpty == false)
                 }
@@ -64,7 +67,7 @@ struct SystemHealthKitImportStore: HealthKitImportStore, @unchecked Sendable {
         do {
             try await healthStore.save(makeSample(for: request))
         } catch {
-            throw mapped(error)
+            throw mappedHealthKitStoreError(error)
         }
     }
 
@@ -74,16 +77,8 @@ struct SystemHealthKitImportStore: HealthKitImportStore, @unchecked Sendable {
             withMetadataKey: HKMetadataKeyExternalUUID,
             allowedValues: [externalUUID.uuidString]
         )
-        return try await withCheckedThrowingContinuation { continuation in
-            healthStore.deleteObjects(of: type, predicate: predicate) { success, count, error in
-                if let error {
-                    continuation.resume(throwing: mapped(error))
-                } else if success {
-                    continuation.resume(returning: count)
-                } else {
-                    continuation.resume(throwing: SystemHealthKitImportStoreError.deletionFailed)
-                }
-            }
+        return try await awaitHealthKitDeletion { completion in
+            healthStore.deleteObjects(of: type, predicate: predicate, withCompletion: completion)
         }
     }
 
@@ -182,52 +177,6 @@ struct SystemHealthKitImportStore: HealthKitImportStore, @unchecked Sendable {
             bytes[12], bytes[13], bytes[14], bytes[15]
         ))
     }
-
-    private func mapped(_ error: Error) -> Error {
-        let nsError = error as NSError
-        guard nsError.domain == HKErrorDomain,
-              let code = HKError.Code(rawValue: nsError.code) else {
-            return error
-        }
-        switch code {
-        case .errorHealthDataUnavailable:
-            return SystemHealthKitImportStoreError.healthDataUnavailable
-        case .errorHealthDataRestricted:
-            return SystemHealthKitImportStoreError.healthDataRestricted
-        case .errorAuthorizationDenied:
-            return SystemHealthKitImportStoreError.authorizationDenied
-        case .errorAuthorizationNotDetermined:
-            return SystemHealthKitImportStoreError.authorizationNotDetermined
-        default:
-            return error
-        }
-    }
-}
-
-private enum SystemHealthKitImportStoreError: LocalizedError {
-    case authorizationDenied
-    case authorizationNotDetermined
-    case healthDataRestricted
-    case healthDataUnavailable
-    case invalidTypeIdentifier(String)
-    case deletionFailed
-
-    var errorDescription: String? {
-        switch self {
-        case .authorizationDenied:
-            "Apple Health denied permission to save this metric."
-        case .authorizationNotDetermined:
-            "Apple Health permission has not been decided yet."
-        case .healthDataRestricted:
-            "Apple Health access is restricted on this device."
-        case .healthDataUnavailable:
-            "Apple Health data is unavailable on this device."
-        case .invalidTypeIdentifier(let identifier):
-            "The validated Apple Health type \(identifier) is unavailable on this device."
-        case .deletionFailed:
-            "Apple Health did not confirm that the imported data was removed."
-        }
-    }
 }
 
 private extension String {
@@ -260,6 +209,70 @@ struct SystemHealthKitImportStore: HealthKitImportStore {
 
     func deleteSample(externalUUID: UUID, typeIdentifier: String) async throws -> Int {
         throw HealthKitMetricImportError.unavailable
+    }
+}
+#endif
+
+#if canImport(HealthKit)
+func awaitHealthKitDeletion(
+    _ perform: (@escaping @Sendable (Bool, Int, (any Error)?) -> Void) -> Void
+) async throws -> Int {
+    try await withCheckedThrowingContinuation { continuation in
+        perform { success, count, error in
+            if let error {
+                continuation.resume(throwing: mappedHealthKitStoreError(error))
+            } else if success {
+                continuation.resume(returning: count)
+            } else {
+                continuation.resume(throwing: SystemHealthKitImportStoreError.deletionFailed)
+            }
+        }
+    }
+}
+
+private func mappedHealthKitStoreError(_ error: Error) -> Error {
+    let nsError = error as NSError
+    guard nsError.domain == HKErrorDomain,
+          let code = HKError.Code(rawValue: nsError.code) else {
+        return error
+    }
+    switch code {
+    case .errorHealthDataUnavailable:
+        return SystemHealthKitImportStoreError.healthDataUnavailable
+    case .errorHealthDataRestricted:
+        return SystemHealthKitImportStoreError.healthDataRestricted
+    case .errorAuthorizationDenied:
+        return SystemHealthKitImportStoreError.authorizationDenied
+    case .errorAuthorizationNotDetermined:
+        return SystemHealthKitImportStoreError.authorizationNotDetermined
+    default:
+        return error
+    }
+}
+
+private enum SystemHealthKitImportStoreError: LocalizedError {
+    case authorizationDenied
+    case authorizationNotDetermined
+    case healthDataRestricted
+    case healthDataUnavailable
+    case invalidTypeIdentifier(String)
+    case deletionFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .authorizationDenied:
+            "Apple Health denied permission to save this metric."
+        case .authorizationNotDetermined:
+            "Apple Health permission has not been decided yet."
+        case .healthDataRestricted:
+            "Apple Health access is restricted on this device."
+        case .healthDataUnavailable:
+            "Apple Health data is unavailable on this device."
+        case .invalidTypeIdentifier(let identifier):
+            "The validated Apple Health type \(identifier) is unavailable on this device."
+        case .deletionFailed:
+            "Apple Health did not confirm that the imported data was removed."
+        }
     }
 }
 #endif

@@ -333,9 +333,14 @@ unreadable for one attempt. It checks the production alert and recovery
 instructions, dismisses the alert, and retries the same file using the real
 readability check and native preview. Review selection and import count must
 survive the failure and retry. The category/debug-independence callback tests still run.
-This covers presentation, selection and the simulated unavailable-file recovery
-path for #292. It does not establish security-scope release across lifecycle
-events, physical-device or cloud-provider recovery, or approved visual references.
+The review closes Quick Look and releases preview access when the app obscures
+its content for privacy. The native workbook test backgrounds the app with
+Quick Look open, verifies dismissal and balanced synthetic scope callbacks,
+then reopens the original without changing the review selection. It also checks
+scope release on native dismissal and on the failed readability check. This
+covers those simulator paths for #292, not separate root-view disappearance,
+archived-file integrity, physical-device or cloud-provider recovery, or approved
+visual references.
 
 ### Accessibility Coverage Inventory
 
@@ -387,6 +392,14 @@ screenshots remain diagnostic attachments.
 Image comparisons would supplement, not replace, the existing runtime
 assertions or the full gate. The runtime gaps in the inventory stay open
 independently of whether the pilot is adopted.
+
+Completed analysis always enters Import Review, even with a legacy saved
+review opt-out. The review setting and automatic write path no longer exist.
+The prepared and direct workflow regressions require zero HealthKit writes and
+archives before acceptance and exactly one of each afterward. The production
+workbook UI test reaches review with the legacy opt-out set; the Settings UI
+checks that it cannot be enabled again. Existing partial and re-analysis
+tests still exercise their consent and persistence requirements.
 
 ## Operational troubleshooting
 

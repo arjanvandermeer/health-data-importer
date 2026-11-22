@@ -40,7 +40,6 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
     public var modelSelection: ImportModelSelection
     public var hostedModel: HostedImportModel
     public var enableIntermediateScreen: Bool
-    public var requireImportReview: Bool
     public var enableDeveloperTools: Bool
     public var showProcessingDebugButtons: Bool
     public var requireFaceID: Bool
@@ -50,7 +49,6 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
         modelSelection: ImportModelSelection = .appleFoundation,
         hostedModel: HostedImportModel = .gemini,
         enableIntermediateScreen: Bool = true,
-        requireImportReview: Bool = true,
         enableDeveloperTools: Bool = false,
         showProcessingDebugButtons: Bool = false,
         requireFaceID: Bool = false,
@@ -59,7 +57,6 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
         self.modelSelection = modelSelection
         self.hostedModel = hostedModel
         self.enableIntermediateScreen = enableIntermediateScreen
-        self.requireImportReview = requireImportReview
         self.enableDeveloperTools = enableDeveloperTools
         self.showProcessingDebugButtons = showProcessingDebugButtons
         self.requireFaceID = requireFaceID
@@ -97,7 +94,6 @@ public final class ImportSettingsStore {
     public var modelSelection: ImportModelSelection { didSet { persist() } }
     public var hostedModel: HostedImportModel { didSet { persist() } }
     public var enableIntermediateScreen: Bool { didSet { persist() } }
-    public var requireImportReview: Bool { didSet { persist() } }
     public var enableDeveloperTools: Bool { didSet { persist() } }
     public var showProcessingDebugButtons: Bool { didSet { persist() } }
     public var requireFaceID: Bool { didSet { persist() } }
@@ -111,7 +107,6 @@ public final class ImportSettingsStore {
             modelSelection: modelSelection,
             hostedModel: hostedModel,
             enableIntermediateScreen: enableIntermediateScreen,
-            requireImportReview: requireImportReview,
             enableDeveloperTools: enableDeveloperTools,
             showProcessingDebugButtons: showProcessingDebugButtons,
             requireFaceID: requireFaceID,
@@ -144,10 +139,6 @@ public final class ImportSettingsStore {
             defaults: defaults,
             key: "\(keyPrefix).enableIntermediateScreen"
         ) ?? fallback.enableIntermediateScreen
-        requireImportReview = Self.boolValue(
-            defaults: defaults,
-            key: "\(keyPrefix).requireImportReview"
-        ) ?? fallback.requireImportReview
         enableDeveloperTools = Self.boolValue(
             defaults: defaults,
             key: "\(keyPrefix).enableDeveloperTools"
@@ -167,7 +158,6 @@ public final class ImportSettingsStore {
         defaults.set(modelSelection.rawValue, forKey: "\(keyPrefix).modelSelection")
         defaults.set(hostedModel.rawValue, forKey: "\(keyPrefix).hostedModel")
         defaults.set(enableIntermediateScreen, forKey: "\(keyPrefix).enableIntermediateScreen")
-        defaults.set(requireImportReview, forKey: "\(keyPrefix).requireImportReview")
         defaults.set(enableDeveloperTools, forKey: "\(keyPrefix).enableDeveloperTools")
         defaults.set(showProcessingDebugButtons, forKey: "\(keyPrefix).showProcessingDebugButtons")
         defaults.set(requireFaceID, forKey: "\(keyPrefix).requireFaceID")
