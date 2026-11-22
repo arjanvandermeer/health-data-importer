@@ -58,11 +58,15 @@ public struct OwnModelCatalog: Sendable {
               catalog.data.count <= 10_000 else { throw OwnModelCatalogError.invalidResponse }
         var seen = Set<String>()
         return catalog.data.compactMap { model in
-            guard model.supported_parameters?.contains("structured_outputs") == true,
-                  model.architecture?.input_modalities?.contains("text") == true,
-                  model.architecture?.output_modalities?.contains("text") == true,
-                  let id = model.id, Self.safeText(id, limit: 256),
+            guard let id = model.id, Self.safeText(id, limit: 256),
                   let name = model.name, Self.safeText(name, limit: 256),
+                  model.architecture?.input_modalities?.contains("text") == true else { return nil }
+            let outputs = model.architecture?.output_modalities ?? []
+            let supportsChat = model.supported_parameters?.contains("structured_outputs") == true
+                && outputs.contains("text")
+            let supportsExtraction = HostedImportModel.find(modelID: id)?.usesExtractionsAPI == true
+                && (outputs.contains("text") || outputs.contains("decisions"))
+            guard supportsChat || supportsExtraction,
                   seen.insert(id).inserted else { return nil }
             return Entry(id: id, name: name)
         }.sorted { $0.name == $1.name ? $0.id < $1.id : $0.name < $1.name }

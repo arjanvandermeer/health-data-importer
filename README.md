@@ -762,7 +762,9 @@ it is not a fourth option. **Remove Configuration** removes its selected Keychai
 For the OpenRouter preset, **Find Models** offers discovery after a separate
 confirmation to send the draft key to OpenRouter's `/api/v1/models/user` endpoint.
 This account-filtered catalog respects provider preferences/privacy/guardrails;
-the app lists only entries advertising text input/output and structured outputs.
+the app lists entries advertising text input/output and structured outputs, plus
+the two explicitly supported text-input extraction models (ScaleDown Extract and
+Cloudflare Clairic), which use their separate typed-fields API instead of chat.
 Names and exact model identifiers appear together. Discovery sends no documents,
 does not activate a model, and does not replace the fictional connection test.
 Responses are limited to 4 MiB/10,000 entries and a 30-second resource timeout,

@@ -4,6 +4,11 @@ The hosted model picker includes **ScaleDown Extract** (`scaledown/extract`) and
 **Cloudflare Clairic** (`cloudflare/clairic`). Both use OpenRouter's alpha
 Extractions API, not chat completions. Existing saved model selections are unchanged;
 these selections persist as `scaledown-extract` and `cloudflare-clairic`.
+The user-owned OpenRouter model discovery list also includes these exact model
+IDs when the account-filtered response permits them, without requiring chat-only
+structured-output capabilities. Other unstructured or decision models remain
+excluded. Discovery still requires consent, followed by the existing fictional
+connection test before activation.
 
 ## Deploy the Proxy First
 

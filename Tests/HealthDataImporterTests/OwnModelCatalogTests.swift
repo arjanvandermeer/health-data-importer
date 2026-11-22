@@ -2,6 +2,21 @@ import Foundation
 import Testing
 @testable import HealthDataImporterCore
 
+@Test func ownCatalogIncludesOnlyTheSupportedExtractorsWithoutChatSchemaCapabilities() throws {
+    var clairic = catalogModel("cloudflare/clairic", "Clairic", parameters: [], output: ["decisions"])
+    clairic.removeValue(forKey: "supported_parameters")
+    let models = [
+        catalogModel("scaledown/extract", "Extract", parameters: []), clairic,
+        catalogModel("scaledown/extract-other", "Not a supported extractor", parameters: []),
+        catalogModel("other/decisions", "Other decisions", output: ["decisions"]),
+        catalogModel("cloudflare/clairic", "Image only", parameters: [], input: ["image"]),
+        catalogModel("scaledown/extract", "Unsupported output", parameters: [], output: ["image"])
+    ]
+    let data = try JSONSerialization.data(withJSONObject: ["data": models])
+    #expect(try OwnModelCatalog.decode(data).map(\.id) == ["cloudflare/clairic", "scaledown/extract"])
+    #expect(try OwnModelCatalog.decode(Data(#"{"data":[]}"#.utf8)).isEmpty)
+}
+
 @Test func ownCatalogFiltersCapabilitiesAndRejectsUnsafeLabels() throws {
     let models: [[String: Any]] = [
         catalogModel("z/model", "Z model"), catalogModel("a/model", "A model"),
