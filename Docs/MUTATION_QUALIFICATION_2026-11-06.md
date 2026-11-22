@@ -264,3 +264,60 @@ The linked issue/PR records fresh baseline and candidate outcomes, exact SHAs
 and retained evidence before assigning any new assertion kills. Other scopes
 are not requalified. A timeout is not an assertion kill or an equivalence
 claim; the historical evidence remains intact.
+
+## Current-Main Tokenizer Search-Order Audit
+
+The unchanged pinned runner ran locally on clean main
+`d5e7fd3bed122169a018d6fe7f1639393e211306`:
+
+```sh
+python3 scripts/run-mutation-tests.py --file DocumentTokenizer.swift --artifacts <new-directory>
+```
+
+The activation probe passed (six assertion kills and one survivor). The
+tokenizer had **37 assertion kills, seven survivors and zero timeouts**
+(37/44, **84.09%**). The exact point IDs, reported positions, operator snapshots
+and outcomes all match the retained #309 candidate run at
+`93af14ddc1312bdd9c61a306e830ff4c507ed1c5`. There were no crash, compile-error
+or no-coverage results. The local evidence retains both reports, exact-point
+comparison, provenance, smoke logs and the dictionary audit. The raw
+current-main report SHA-256 is
+`97a63caa73c55b1ec0e7cbbf4f9ae6779c3c3737d3dd2ac65d3bfae952ecaa0c`.
+
+### Why the number-word order mutation survives
+
+The runner's line-522 point `19908` reverses the length comparison
+in `numberWordsByLength`. The tokenizer source SHA-256 is
+`73c262c80f6cb610b7644d401aa020579129aea38193d08d2de26a07967f492b`.
+The search returns the first **complete** parse, backtracking after failed
+prefixes. Its fixed dictionary of 31 words has nine proper-prefix pairs:
+
+| Shorter prefix | Longer word(s) | Remaining letters |
+| --- | --- | --- |
+| eight | eighteen, eighty | een, y |
+| four | fourteen | teen |
+| nine | nineteen, ninety | teen, ty |
+| seven | seventeen, seventy | teen, ty |
+| six | sixteen, sixty | teen, ty |
+
+Enumerating all pairs of literal dictionary words produced exactly the four
+tails above. For every tail and every dictionary word, neither starts with the
+other. The same check detects the conflict in the control dictionary
+`a, ab, b`. If two complete parses first diverged, their next words would
+have to be a shorter prefix and its longer match. The shorter parse's
+following word must then either start with the tail or be a prefix of it.
+Both are impossible. Therefore any successful parse has exactly one sequence
+of segments, regardless of search order; failed parses remain failures.
+Standalone whole words are handled before the search.
+
+For this dictionary, the mutation is equivalent for observable segment and
+redaction output, including exact source spans and detokenization. This is
+not a claim about runtime cost, timeouts, or a future dictionary. The point
+remains a survivor in the score, not a kill or an exclusion. No new regression
+is needed for a documentation-only equivalence assessment. No production,
+test, fixture, tool, operator, timeout or floor changed.
+
+The six other tokenizer survivors (6421, 6517, 6614, 6699, 17446, 17502)
+remain open. Offset 6614 survived again; the historical timeout's cause is
+not established. This local run does not requalify other files or establish
+hosted, live-model or device validation.

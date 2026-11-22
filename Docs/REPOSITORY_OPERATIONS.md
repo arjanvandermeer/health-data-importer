@@ -337,6 +337,57 @@ This covers presentation, selection and the simulated unavailable-file recovery
 path for #292. It does not establish security-scope release across lifecycle
 events, physical-device or cloud-provider recovery, or approved visual references.
 
+### Accessibility Coverage Inventory
+
+This inventory supports [#295](https://github.com/arjanvandermeer/health-data-importer/issues/295).
+Keep the existing geometry, dark appearance, large-text and Reduce Motion
+assertions. XCTest accessibility queries and screenshots are evidence for the
+assertions they accompany, not VoiceOver transcripts or image comparisons.
+
+| Requirement | Existing evidence | Still needed |
+| --- | --- | --- |
+| VoiceOver reading and focus order | The [iOS UI suite](../iOS/HealthDataImporterIOSUITests/HealthDataImporterIOSUITests.swift) finds labelled controls, checks selected states, and checks the large-text filter stack. | Observe the actual VoiceOver traversal and focus restoration around the document context, filters and review actions. A spatial ordering or element identifier is not proof of that traversal. |
+| Representative iPhone sizes | [The device selector](../scripts/select-ios-test-device.mjs) chooses one available iPhone template per gate. The suite exercises different text sizes, appearance and motion on that device. | Record results for a narrow supported iPhone width and a standard width, including title/context and actions without clipping. The compact review layout test alone is not a multi-device matrix. |
+| Exact clipboard payload | `testProcessingDataSheets` checks Copy availability, the button label and its accessibility confirmation for all four representations. [Policy tests](../Tests/HealthDataImporterAppSupportTests/ProcessingDataCopyPolicyTests.swift) check exact string preservation before writing. | In an isolated simulator using synthetic content, compare what was actually copied against the complete expected representation, including whitespace. Do not inspect or log a user's clipboard. |
+| Abandoning review without writes | [View-model tests](../Tests/HealthDataImporterAppSupportTests/ImportViewModelTests.swift) verify that returning home drops pending state, makes no HealthKit or archive calls, and allows a fresh import. The production navigation hook has a [source contract](../Tests/HealthDataImporterTests/WorkflowContractTests.swift). | Exercise the actual back navigation from Import Review with recording stores and a second synthetic import. Assert zero writes and no stale review selection; rejecting a review is a separate action. |
+
+[#291](https://github.com/arjanvandermeer/health-data-importer/issues/291)
+owns the settled-frame observation and its retained historical failure.
+[#270](https://github.com/arjanvandermeer/health-data-importer/issues/270)
+owns the separate maintainer design choice. Neither is reopened or decided by
+this inventory.
+
+### Proposed Visual Reference Pilot
+
+**Status: proposal only.** No screenshot has been approved as a baseline and
+no comparison or quality threshold is enabled by this policy. Current
+screenshots remain diagnostic attachments.
+
+1. Limit the first proposal to two portrait Import Review states built from
+   bundled fictional data: standard width with default text and light
+   appearance, and narrow width with accessibility5 text and dark appearance.
+   Capture settled document context, filters and review actions. Do not expand
+   to other screens or include any real document, credential or account data.
+2. Record the exact app commit, fixture revision, Xcode and iOS builds,
+   simulator model, viewport/scale, appearance, text size, locale, time zone
+   and motion settings. Specify the comparison region and rationale for any
+   excluded system chrome. Check reproducibility in two clean captures before
+   proposing a reference; retain mismatches rather than retrying to green.
+3. Before storing or enforcing a reference, a maintainer must explicitly
+   approve the named images, their digests, the environment, the comparison
+   region and any tolerance in a dedicated PR. Show the captures and relevant
+   geometry/accessibility results. Approval of this proposal or a passing test
+   run does not approve images, masks or tolerances.
+4. Treat an unexpected difference as evidence to inspect. Keep the previous
+   reference, candidate and diff; investigate the app or environment first.
+   A baseline replacement, mask, tolerance increase or simulator migration
+   requires an explained change and separate explicit maintainer approval.
+   Never regenerate a reference automatically to clear a failing check.
+
+Image comparisons would supplement, not replace, the existing runtime
+assertions or the full gate. The runtime gaps in the inventory stay open
+independently of whether the pilot is adopted.
+
 ## Operational troubleshooting
 
 ### Apple webhook does not start an Action
