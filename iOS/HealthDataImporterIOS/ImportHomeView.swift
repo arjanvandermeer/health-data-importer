@@ -21,7 +21,8 @@ struct ImportHomeView: View {
     @State private var viewModel: ImportViewModel
     @State private var path: [ImportRoute] = []
     @State private var originalPreviewURL: URL?
-    @State private var previewAccess = DocumentPreviewAccess()
+    @State private var originalPreviewFailed = false
+    @State private var previewAccess: DocumentPreviewAccess
     @State private var portraitAssetName: String
     @State private var settings: ImportSettingsStore
     @State private var ownModel: OwnModelSelectionStore
@@ -38,7 +39,8 @@ struct ImportHomeView: View {
     @MainActor
     init(
         faceIDAuthenticator: any FaceIDAuthenticating,
-        dependencies: ImportViewModelDependencies = .live
+        dependencies: ImportViewModelDependencies = .live,
+        previewAccess: DocumentPreviewAccess? = nil
     ) {
         let settings = ImportSettingsStore()
         let faceIDLockController = FaceIDLockController(
@@ -61,6 +63,7 @@ struct ImportHomeView: View {
         _settings = State(initialValue: settings)
         _ownModel = State(initialValue: ownModel)
         _faceIDLockController = State(initialValue: faceIDLockController)
+        _previewAccess = State(initialValue: previewAccess ?? DocumentPreviewAccess())
         _portraitAssetName = State(
             initialValue: DoctorPortrait.assetNames.randomElement() ?? DoctorPortrait.assetNames[0]
         )
@@ -136,6 +139,11 @@ struct ImportHomeView: View {
             refreshModelConfiguration()
         }
         .quickLookPreview($originalPreviewURL)
+        .alert("Original file unavailable", isPresented: $originalPreviewFailed) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("The original file could not be opened. Your review is unchanged. Make the file available in Files and try again.")
+        }
         .onChange(of: originalPreviewURL) { _, newValue in
             if newValue == nil {
                 previewAccess.close()
@@ -307,7 +315,12 @@ struct ImportHomeView: View {
     }
 
     private static func configuration(for settings: ImportSettingsSnapshot, ownModel: OwnModelSelectionStore) -> OwnModelSelectionStore.Resolution {
-        ownModel.resolve(tokenizeModelData: settings.tokenizeModelData) {
+        #if HDI_HOSTED_MODEL
+        let allowManagedHostedModel = true
+        #else
+        let allowManagedHostedModel = false
+        #endif
+        return ownModel.resolve(tokenizeModelData: settings.tokenizeModelData, allowManagedHostedModel: allowManagedHostedModel) {
             settings.configuration(environment: EnvLoader.loadLLMConfiguration())
         }
     }
@@ -363,8 +376,10 @@ struct ImportHomeView: View {
     }
 
     private func previewOriginalDocument() {
-        guard let url = viewModel.originalDocumentURL else { return }
-        previewAccess.open(url)
+        guard let url = viewModel.originalDocumentURL, previewAccess.open(url) else {
+            originalPreviewFailed = true
+            return
+        }
         originalPreviewURL = url
     }
 
@@ -457,19 +472,12 @@ struct UploadScreen: View {
                 }
 
                 Button(action: selectDocument) {
-                    VStack(spacing: 6) {
-                        Label("Upload Health Document", systemImage: "doc.badge.plus")
-                        Text(uploadModelDescription)
-                            .font(.caption)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 66)
+                    Label("Upload Health Document", systemImage: "doc.badge.plus")
+                        .frame(maxWidth: .infinity, minHeight: 66)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .accessibilityLabel("Upload Health Document")
-                .accessibilityValue(uploadModelDescription)
                 .accessibilityIdentifier("upload-health-document")
 
                 Button(action: viewDocuments) {
@@ -512,9 +520,6 @@ struct UploadScreen: View {
         }
     }
 
-    private var uploadModelDescription: String {
-        "\(providerCapability.modelName) · \(providerCapability.detail)"
-    }
 }
 
 struct BeforeAnalysisScreen: View {
@@ -1118,6 +1123,13 @@ struct ImportReviewScreen: View {
                 VStack(alignment: .leading, spacing: 10) {
                     documentContext
                         .id("review-document-context")
+                    Button(action: viewOriginal) {
+                        Text("View Original File")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("review-view-original-file")
                     if result.completeness.isPartial {
                         DocumentCoverageCard(completeness: result.completeness, title: "Partial document", viewOriginal: viewOriginal)
                     }
@@ -1274,8 +1286,16 @@ struct ImportReviewScreen: View {
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
-            .disabled((selectedIndices.isEmpty && !result.isReanalysis) || isSubmitting)
+            .disabled(isSubmitting)
             .accessibilityIdentifier("accept-ready-metrics")
+
+            if selectedIndices.isEmpty && !result.isReanalysis {
+                Text("The original will be saved in Documents. No measurements will be added to Apple Health.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("document-only-import-detail")
+            }
 
             Button(role: .destructive, action: reject) {
                 Text("Reject Import")
@@ -1307,7 +1327,8 @@ struct ImportReviewScreen: View {
     }
 
     private var acceptButtonTitle: String {
-        "Import \(selectedIndices.count) \(selectedIndices.count == 1 ? "Metric" : "Metrics")"
+        if selectedIndices.isEmpty { return "Import Document Only" }
+        return "Import \(selectedIndices.count) \(selectedIndices.count == 1 ? "Metric" : "Metrics")"
     }
 
     private var reanalysisAcceptButtonTitle: String {
@@ -1995,18 +2016,8 @@ struct SummaryScreen: View {
         ScrollView {
             VStack(spacing: 16) {
                 documentOverview
-                if let reanalyse {
-                    Button { reanalyse(file) } label: {
-                        Label("Re-analyse document", systemImage: "arrow.clockwise")
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!file.hasOriginal || isPerformingDocumentAction)
-                    .accessibilityIdentifier("reanalyse-document")
-                }
-                if let coverage = presentation?.completeness, coverage.isPartial {
-                    DocumentCoverageCard(completeness: coverage, title: "Partial document")
-                }
+                importDetails
+                sectionHeading("Health Values", identifier: "summary-health-values")
 
                 if let presentation, !presentation.observationsForHealthSummary.isEmpty {
                     LazyVGrid(
@@ -2028,17 +2039,7 @@ struct SummaryScreen: View {
                     .frame(minHeight: 220)
                 }
 
-                ForEach(RemovalConfirmation.allCases, id: \.self) { action in
-                    Button(role: .destructive) { confirmation = action } label: {
-                        Text(action.buttonTitle)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
-                    .disabled(isPerformingDocumentAction || (action == .original && !file.hasOriginal))
-                    .accessibilityHint(action.message)
-                    .accessibilityIdentifier(action.identifier)
-                }
+                manageData
 
                 if let errorMessage {
                     StatusMessageView(
@@ -2090,25 +2091,108 @@ struct SummaryScreen: View {
 
     private var documentOverview: some View {
         VStack(alignment: .leading, spacing: 8) {
+            sectionHeading("Health Check", identifier: "summary-health-check")
             Text(presentation?.documentTitle ?? file.displayTitle)
                 .font(.title3.bold())
-            Text(documentDetails)
+            Text(ImportedDocumentsPresentation.displayDocumentDate(for: file))
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("summary-document-date")
+            if let clinician = presentation?.clinicianName {
+                Text(clinician)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
 
             if file.hasOriginal {
                 ViewThatFits {
                     HStack(spacing: 20) { documentActionButtons }
                     VStack(alignment: .leading, spacing: 10) { documentActionButtons }
                 }
-                Text("Original document available")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func sectionHeading(_ title: String, identifier: String) -> some View {
+        Text(title.uppercased())
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(identifier)
+    }
+
+    private var importDetails: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeading("Import Details", identifier: "summary-import-details")
+            Text(ImportedDocumentsPresentation.importModel(for: file))
+                .font(.body.weight(.medium))
+                .accessibilityIdentifier("summary-import-model")
+            if let processing = ImportedDocumentsPresentation.importProcessing(for: file) {
+                Text(processing)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text("Imported \(ImportedDocumentsPresentation.displayImportedDate(for: file))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("summary-import-date")
+            if let coverage = presentation?.completeness, coverage.isPartial {
+                DocumentCoverageCard(completeness: coverage, title: "Partial document")
+            }
+            if let reanalyse {
+                Button { reanalyse(file) } label: {
+                    Label("Re-analyse document", systemImage: "arrow.clockwise")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.tint))
+                .disabled(!file.hasOriginal || isPerformingDocumentAction)
+                .accessibilityIdentifier("reanalyse-document")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var manageData: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeading("Manage Data", identifier: "summary-manage-data")
+            VStack(spacing: 0) {
+                ForEach(RemovalConfirmation.allCases, id: \.self) { action in
+                    if action != .original { Divider() }
+                    Button(role: .destructive) { confirmation = action } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(action.buttonTitle).foregroundStyle(.red)
+                                Text(action.consequence)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(.red)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isPerformingDocumentAction || (action == .original && !file.hasOriginal))
+                    .accessibilityLabel(action.buttonTitle)
+                    .accessibilityHint(action.message)
+                    .accessibilityIdentifier(action.identifier)
+                }
+            }
+            .padding(.horizontal, 16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
     }
 
     @ViewBuilder
@@ -2117,7 +2201,7 @@ struct SummaryScreen: View {
             if isPerformingDocumentAction {
                 ProgressView()
             } else {
-                Label("View original", systemImage: "text.page.badge.magnifyingglass")
+                Label("View original document", systemImage: "text.page.badge.magnifyingglass")
             }
         }
         .buttonStyle(.plain)
@@ -2125,15 +2209,6 @@ struct SummaryScreen: View {
         .frame(minHeight: 44)
         .disabled(isPerformingDocumentAction)
 
-    }
-
-    private var documentDetails: String {
-        [
-            file.documentDate ?? file.uploadedAt.formatted(date: .abbreviated, time: .omitted),
-            presentation?.clinicianName
-        ]
-        .compactMap { $0 }
-        .joined(separator: " · ")
     }
 
     private func viewOriginal() {
@@ -2273,6 +2348,14 @@ private enum RemovalConfirmation: Hashable, CaseIterable {
     case original
     case analysis
     case healthData
+
+    var consequence: String {
+        switch self {
+        case .original: "Keep analysed values and Apple Health data"
+        case .analysis: "Keep the original document"
+        case .healthData: "Remove the original, values, and Apple Health data"
+        }
+    }
 
     var buttonTitle: String {
         switch self {

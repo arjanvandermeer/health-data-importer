@@ -1,5 +1,21 @@
 # health-data-importer
 
+### Hosted-service build switch
+
+The iOS target defaults to `ENABLE_HOSTED_MODEL=YES`. Set this Xcode build setting
+to `NO` (for example, `xcodebuild ... ENABLE_HOSTED_MODEL=NO`) to build an app with
+only on-device and bring-your-own-model choices. This controls the compile-time
+`HDI_HOSTED_MODEL` condition; do not override that condition separately.
+Disabled builds omit the hosted choice and picker, reject a saved hosted selection
+with an actionable error, and replace bundled AppEnv.local with on-device-only
+configuration. Shared proxy credentials are not included, even when supplied by
+the build environment. User-owned credentials and tokenization options still work.
+Use the same setting for Debug and Release when changing the target in Xcode.
+The switch does not disable the deployed Worker or revoke credentials in older
+builds. While enabled, the existing shared-token risk remains. The App Attest plan
+in Docs/PROXY_DEVICE_AUTH_PLAN.md is superseded by this product decision (#168),
+not implemented by this flag.
+
 A standalone Swift command-line app for importing a local PDF, HTML, or Office document and asking an LLM to extract Apple Health-ready JSON. The current target is macOS, with the identity validation code kept portable for a later iOS app.
 
 For the complete map of the Swift targets, iOS and Apple services, Cloudflare
@@ -144,8 +160,13 @@ The app target has a **Generate App Environment** build phase. Debug builds may
 load the ignored root `.env` or `AppEnv.local`; process-environment values take
 precedence. An Xcode Cloud archive must provide `OPENROUTER_ENDPOINT` and
 `OPENROUTER_PROXY_AUTH_TOKEN` as workflow environment variables. The endpoint
-must be the HTTPS Cloudflare Worker URL and the proxy token must contain at least
-32 characters. The archive fails when either value is missing or when the
+must be a valid HTTPS Cloudflare Worker URL ending in `/v1/chat/completions`,
+with a valid hostname and port and no username, password, query, or fragment.
+Custom proxy domains and explicit HTTPS ports are supported. Direct OpenRouter
+hosts are rejected regardless of capitalization, port, path, or trailing dot.
+The proxy token must contain at least 32 characters. Release validation uses
+Python 3 (available with the Xcode command-line tools), parses locally without
+contacting the endpoint, and never includes input values in errors. The archive fails when either value is missing or when the
 endpoint points directly at OpenRouter, preventing a release with a broken
 hosted-model option. The generated `AppEnv.local` resource contains only
 `LLM_PROVIDER`, `OPENROUTER_ENDPOINT`, `OPENROUTER_MODEL`, and
@@ -172,8 +193,9 @@ backend check does not replace verifying the new TestFlight app build.
 The import flow is Upload, optional Before Analysis, Processing, optional Import
 Review, Documents, and Summary.
 Upload shows one of seven approved doctor portraits for the current app session.
-The Upload Health Document button includes the selected model and on-device or
-remote processing description beneath its title, also available to VoiceOver.
+The Upload Health Document button shows only its action label, including for
+VoiceOver, and remains larger than View Uploaded Documents. Model and processing
+details belong in Settings and the before-analysis/import-detail screens.
 View Uploaded Documents opens the archive. The picker offers PDF, HTML and XLSX,
 which can be extracted locally on iOS. OCR and prompt-injection
 validation happen locally first. When **Before analysis** is on under Settings >
@@ -193,8 +215,10 @@ Turning **Before analysis** off starts model analysis immediately after local pr
 The same **Import Workflow** section contains **After analysis**, which controls
 review before writing extracted values to Apple Health. Disabling review retains
 the explicit automatic-import confirmation and warning. **Install Sample Files**
-and its success/error feedback appear only while **Show processing/debug buttons**
-is enabled. Removing the Settings storage reminder does not change automatic
+and its success/error feedback appear while **Enable developer tools** is on,
+independently of **Show processing/debug buttons**. Turning the master switch off
+hides sample installation, feedback, export and the debug toggle; it preserves
+the saved debug preference. Removing the Settings storage reminder does not change automatic
 original-document storage or temporary-data cleanup.
 
 For partially readable documents, Before Analysis prioritizes **Analyze Readable
@@ -271,6 +295,18 @@ It does not contain filenames, names, raw OCR, prompts, model responses, or the
 source line itself. The encrypted archived extraction retains the source text
 that can be verified against the evidence hash.
 
+New Apple Health samples use readable metadata labels: **Source Document Reference**,
+**Source Evidence Reference**, **Original Value**, **Original Unit**, and
+**Observation Index**. The exact values are unchanged across quantity samples,
+blood-pressure correlations and their components. Apple's metadata API permits
+custom string keys and string/number/date values ([Apple documentation](https://developer.apple.com/documentation/healthkit/hkobject/metadata)).
+These custom labels do not use Apple's `HK` prefix or replace Apple-defined keys.
+Existing samples keep their legacy `com.arjanvandermeer.health-data-importer.*`
+labels. No sample is rewritten or duplicated: retries and deletion use the unchanged
+`HKMetadataKeyExternalUUID` and stored type/UUID receipts, not the custom labels.
+The app does not read those old custom fields, so no dual-key migration is required.
+Actual label appearance in Apple Health Details still requires physical-device validation.
+
 Each Import Review metric shows its own measurement date in both the visible row
 and its accessibility label, including rejected and unsupported metrics. Dates
 retain their extracted precision; absent dates say "Measurement date unavailable"
@@ -295,8 +331,18 @@ times without offsets use the device's local time zone. Older archives without
 verified times remain date-only. HealthKit requires an instant for date-only
 samples, so the existing local-noon storage convention remains, without displaying
 that convention as an extracted time.
+Every Import Review includes `View Original File` immediately below the document
+title, independently of model, debug controls, or completeness warnings. Preview
+uses the selected source, not OCR/model text, and does not change measurement
+selection. An inaccessible original produces a retryable message without leaving
+review. Any granted file security scope is released when preview closes or the
+screen disappears; preview does not delete a saved original.
 Ready metrics have checkboxes, selected by default. The `Import N Metrics` button
-counts only selected rows and is disabled at zero. Only those selected observation
+counts only selected rows. With no selected measurements, it becomes
+`Import Document Only`: the original is archived and appears in Documents without
+requesting or writing Apple Health data. This also works when extraction returns
+no measurements or all measurements are rejected/unsupported. Rejecting the import
+still discards the pending import instead. Only selected accepted observation
 identities reach the HealthKit writer. Rejected, unsupported, and already-saved
 rows cannot be selected. The post-parsing header retains only the document title;
 destination/privacy disclosures remain before and during analysis.
@@ -380,14 +426,26 @@ title, report date, and clinician metadata. Summary displays only observations
 that have a deterministic Apple Health key and passed validation; rejected and
 unsupported values are never presented as importable health data. Removing the
 original file keeps the validated summary but permanently removes access to the
-source document. Remove All Health Data deletes both the local extracted record
-and any remaining original after confirmation. It does not delete or modify
-Apple Health data, because this app does not write to Apple Health yet.
+source document. The three separately confirmed Manage Data actions preserve
+the independent original/analysis deletion behavior described below, including
+receipt-backed removal of Apple Health samples created by this import.
+
+Summary groups Health Check, Import Details, Health Values, and Manage Data in
+that order. Import Details records the selected model identifier, on-device or
+hosted execution, and whether tokenization was enabled for that analysis. This
+application-generated provenance is stored within the existing encrypted
+extraction result, including after re-analysis; no additional CloudKit field or
+schema deployment is required. It never contains API keys or endpoint URLs.
+Older records show "Analysis details not recorded" rather than inferring a model
+from current settings. Apple does not expose a model version here, so none is
+invented. Partial-source warnings and the re-analysis action sit with provenance.
+Manage Data uses compact neutral rows and retains all destructive confirmations.
 
 After a successful save, the document list immediately shows the confirmed
-archived record before navigating there. The Imported label shows the local date
-without a time of day; full import timestamps remain stored and determine sort
-order. Measurement dates and times are unchanged. If no usable report date is
+archived record before navigating there. The Imported label uses the native
+localized date and shortened time, respecting the user's time zone and 12/24-hour
+preference; full timestamps remain stored and determine sort order.
+Measurement dates and times are unchanged. If no usable report date is
 stored, the list uses source-verified measurement dates from saved validation:
 one date, or the earliest-to-latest range. Unverified dates are never used. This
 also works for existing archives without rewriting them. The list omits the
@@ -445,6 +503,25 @@ no longer needed. The app never falls back to a public or shared CloudKit
 database. Advanced Data Protection, when enabled by the user for their Apple
 Account, provides Apple's strongest iCloud protection; the app cannot enable
 that account setting itself.
+
+CloudKit upload staging is explicitly excluded from device backup before copying
+document bytes. Directory and file protection/exclusion failures stop the upload;
+partial copies are cleaned up without replacing the original error. Staging
+leases remain active through CloudKit completion, including duplicate checks,
+errors and cancellation. Store instances in the app share a synchronized lease
+registry so recovery cannot remove an active upload.
+
+On each new staging operation, cleanup retries up to 100 previously failed
+removals and examines at most 200 direct entries for abandoned UUID-named regular
+files older than 24 hours. Recent files, active leases, unrelated names, nested
+directories and symlink targets are not removed. This bounds recovery work after
+an interrupted process; additional passes may be needed for a large backlog.
+Cleanup failures emit only a fixed diagnostic, never filenames, document content
+or paths. Originals and cloud/HealthKit records are untouched. Ordinary file
+deletion is not a guarantee of secure erasure, and a failed deletion may retain
+protected temporary bytes until recovery succeeds. This registry covers the app
+process; a future extension sharing this staging directory would require a
+cross-process lease mechanism before adoption.
 
 Before extraction, the app computes the selected file's byte length and
 SHA-256 digest locally from a protected staging copy. It compares both values
@@ -585,6 +662,16 @@ ignored `.env` (for example, its `Package.swift`); the test uses the existing
 environment loader without copying credentials. Authentication failures remain
 failures and must not be replaced with successful reruns in the same report.
 
+To run the remaining live release checks in GitHub Actions, dispatch **Live
+model canary** with `suite=full-matrix`, `providers=openrouter`, and `runs=5`.
+This opt-in mode uses the same repository credential as the standard canary.
+It runs the multiple-date regression five times, then 80 synthetic report trials
+(two documents × eight models × five repetitions) and 40 fictional workbook
+trials. Each suite runs once; a failed suite does not prevent the other suites
+from running, and any failure fails the job. Logs and exit statuses are retained
+as an artifact for 14 days, including failed runs. The scheduled canary remains
+unchanged. Apple Foundation requires a separate run on compatible hardware.
+
 For repeated reliability evaluation, set `LIVE_HOSTED_CATALOG_RUNS=3` before
 starting (default 1, strict range 1 through 10). The harness prints the complete
 model/document/trial plan before requests, executes every planned trial once,
@@ -632,11 +719,13 @@ PDF extraction records which pages have readable text. A page with no extractabl
 
 All app paths prepare before execution. Complete documents pause only when Before Analysis is enabled; missing-page consent cannot be disabled. Changing provider, credentials, endpoint, model, or prompt-path settings rebuilds a paused preparation. The model request and token mapping are immutable after preparation. Deadline and cancellation handling is shared, and late completions cannot overwrite a newer import.
 
+The shared pipeline also rejects empty or whitespace-only source text before date inference, input validation or model-request preparation, independently of the document reader. This safeguard does not yet provide a document-only recovery screen or remove the Before Analysis gate; those workflow changes remain tracked in issue #283.
+
 Sample PDF, HTML and XLSX inputs live in `Samples/`. The iOS target includes that directory as
 a folder resource rather than listing individual files. Add or remove a supported sample in
 `Samples/` and the next app build picks it up without a Swift or Xcode project
-edit. In the app, open **Home → Settings → Developer Options** and choose
-**Install Sample Files**. The app copies every bundled PDF, HTML (`.html`/`.htm`) and XLSX byte-for-byte to the
+edit. In the app, enable **Home → Settings → Developer Tools → Enable developer tools**,
+then choose **Install Sample Files**. The processing/debug toggle is independent. The app copies every bundled PDF, HTML (`.html`/`.htm`) and XLSX byte-for-byte to the
 on-device **Health Importer Samples** folder, replaces the folder safely when
 run again, applies complete file protection, and excludes the copies from
 backup. The folder is available in Files under **On My iPhone → Health Importer**.
@@ -661,14 +750,27 @@ proxy credentials, environment keys or another server. Explicit direct-key
 requests require HTTPS, refuse proxy-required configurations, and omit
 OpenRouter-specific routing preferences when targeting another server. The
 shared extraction schema, source validation and redirect protections remain in
-place. In iOS Settings, **Your Model > Configure Your Model** offers an OpenRouter
-preset or a custom OpenAI-compatible HTTPS chat-completions endpoint. Enter the
-model identifier manually and an API key, confirm the destination and billing,
+place. In iOS Settings, select **Configure Model**, then its configuration button for an OpenRouter
+preset or a custom OpenAI-compatible HTTPS chat-completions endpoint. Enter an
+API key and a model identifier, confirm the destination and billing,
 and pass **Test Connection** before saving. Saving activates this selection;
-choosing Apple/managed hosting or disabling **Use Your Model** explicitly restores
-the existing choice. **Remove Configuration** removes its selected Keychain key.
-Arbitrary custom servers are not certified compatible; model discovery and
-physical-device acceptance remain outstanding in #178.
+choosing Apple or managed hosting explicitly restores that provider. The hosted
+picker appears only with Hosted selected. Configure Model reveals setup controls
+without changing the active provider until setup succeeds. An active custom
+configuration replaces that choice with **Your Model** and **Manage Model**;
+it is not a fourth option. **Remove Configuration** removes its selected Keychain key.
+For the OpenRouter preset, **Find Models** offers discovery after a separate
+confirmation to send the draft key to OpenRouter's `/api/v1/models/user` endpoint.
+This account-filtered catalog respects provider preferences/privacy/guardrails;
+the app lists only entries advertising text input/output and structured outputs.
+Names and exact model identifiers appear together. Discovery sends no documents,
+does not activate a model, and does not replace the fictional connection test.
+Responses are limited to 4 MiB/10,000 entries and a 30-second resource timeout,
+with redirects, cookies, cache and shared credentials disabled. Draft changes or
+dismissal invalidate pending results. Manual entry remains available for custom
+servers, empty catalogs and discovery failures. See the [OpenRouter catalog API](https://openrouter.ai/docs/api/api-reference/models/list-models-filtered-by-user-provider-preferences-privacy-settings-and-guardrails).
+Arbitrary custom servers are not certified compatible; physical-device and live
+user-owned acceptance remain outstanding in #178.
 
 The internal `OwnModelConnectionTester` tests a user-owned configuration against
 two fixed fictional measurements using shared tokenization, extraction, date
@@ -703,6 +805,9 @@ prepared analysis if its configuration becomes unavailable. Applying a resolved
 configuration restores selection. Import entry points resolve the selection
 before file access and analysis. Retries preserve the failed model/input choices,
 but refresh matching credentials and honor revoked/unavailable keys.
+The home upload action remains label-only even for an invalid saved selection.
+Tapping it shows the model-unavailable setup guidance instead of opening the
+document picker; the missing home subtitle is not a fallback to another model.
 
 `OwnModelSelectionStore` provides persistence/resolution for that integration.
 Saving requires the setup controller's verified draft; only endpoint,
@@ -773,7 +878,7 @@ Run the complete local quality gate with:
 ```
 
 The gate includes coverage thresholds, Worker tests, credential scanning, diff
-hygiene, warnings-as-errors, and an unsigned iOS simulator build. See
+hygiene, warnings-as-errors, and the complete iOS simulator UI suite with retained test results. See
 [`QUALITY.md`](QUALITY.md) for metrics, CI, mutation testing, live-model canaries,
 and release procedures.
 

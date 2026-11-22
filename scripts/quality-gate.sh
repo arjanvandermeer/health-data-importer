@@ -5,6 +5,21 @@ gate_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 project_root="${QUALITY_PROJECT_ROOT:-$gate_root}"
 quality_scope="${QUALITY_SCOPE:-all}"
 cd "$project_root"
+case "$quality_scope" in
+  all|apple|portable) ;;
+  *)
+    echo "Unknown QUALITY_SCOPE '$quality_scope'; expected all, apple, or portable." >&2
+    exit 2
+    ;;
+esac
+
+QUALITY_DIFF_BASE="$(node "$gate_root/scripts/quality-diff-base.mjs")"
+export QUALITY_DIFF_BASE
+# Keep legacy consumers on the same validated commit throughout this run.
+export COVERAGE_DIFF_BASE="$QUALITY_DIFF_BASE"
+export CORPUS_DIFF_BASE="$QUALITY_DIFF_BASE"
+export PARITY_DIFF_BASE="$QUALITY_DIFF_BASE"
+echo "Quality comparison base: $QUALITY_DIFF_BASE"
 
 temporary_paths=()
 cleanup() {
@@ -32,27 +47,12 @@ run_apple_checks() {
   node "$gate_root/scripts/check-coverage.mjs" "$coverage_path"
 
   if [[ "${QUALITY_SKIP_IOS:-0}" != "1" ]]; then
-    echo "==> iOS simulator build"
+    echo "==> iOS simulator tests"
     derived_data="$(mktemp -d "${TMPDIR:-/tmp}/health-data-importer-quality-derived-data.XXXXXX")"
     temporary_paths+=("$derived_data")
-    xcodebuild_arguments=(
-      -project iOS/HealthDataImporterIOS.xcodeproj
-      -scheme HealthDataImporterIOS
-      -destination 'generic/platform=iOS Simulator'
-      -derivedDataPath "$derived_data"
-    )
-    if [[ -n "${XCODE_SOURCE_PACKAGES_PATH:-}" ]]; then
-      mkdir -p "$XCODE_SOURCE_PACKAGES_PATH"
-      xcodebuild_arguments+=(
-        -clonedSourcePackagesDirPath "$XCODE_SOURCE_PACKAGES_PATH"
-      )
-    fi
-    xcodebuild \
-      "${xcodebuild_arguments[@]}" \
-      CODE_SIGNING_ALLOWED=NO \
-      build
+    "$gate_root/scripts/test-ios.sh" "$project_root" "$derived_data"
   else
-    echo "SKIPPED: iOS simulator build (QUALITY_SKIP_IOS=1)."
+    echo "SKIPPED: iOS simulator tests (QUALITY_SKIP_IOS=1)."
   fi
 }
 
@@ -76,7 +76,7 @@ run_portable_checks() {
   bash "$gate_root/scripts/credential-scan.sh"
 
   echo "==> Diff hygiene"
-  git diff --check
+  node "$gate_root/scripts/quality-diff-base.mjs" --check
 }
 
 case "$quality_scope" in
@@ -89,10 +89,6 @@ case "$quality_scope" in
     ;;
   portable)
     run_portable_checks
-    ;;
-  *)
-    echo "Unknown QUALITY_SCOPE '$quality_scope'; expected all, apple, or portable." >&2
-    exit 2
     ;;
 esac
 

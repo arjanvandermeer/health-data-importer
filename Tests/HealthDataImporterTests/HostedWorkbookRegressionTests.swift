@@ -45,7 +45,10 @@ func liveHostedWorkbookCatalogRegression() async throws {
     try HostedWorkbookRegression.requireCredentials(base)
     let plan = try HostedCatalogTrialPlan(
         runs: ProcessInfo.processInfo.environment["LIVE_HOSTED_CATALOG_RUNS"],
-        models: try HostedImportModel.allCases.map { try #require($0.modelID) },
+        models: try HostedCatalogTrialPlan.selectedModels(
+            ProcessInfo.processInfo.environment["LIVE_WORKBOOK_MODEL"],
+            catalog: HostedImportModel.allCases.map { try #require($0.modelID) }
+        ),
         documents: ["synthetic-thirty-row-workbook"]
     )
     print("WORKBOOK PLAN: \(plan.trials.count) trials; no retries or replacements")

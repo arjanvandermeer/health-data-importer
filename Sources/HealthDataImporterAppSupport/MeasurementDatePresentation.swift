@@ -23,7 +23,6 @@ public enum MeasurementDatePresentation {
         }
         let output = DateFormatter()
         output.locale = locale
-        output.calendar = Calendar(identifier: .gregorian)
         output.dateStyle = .medium
 
         // Date-only evidence is a calendar day, not midnight in a different time zone.

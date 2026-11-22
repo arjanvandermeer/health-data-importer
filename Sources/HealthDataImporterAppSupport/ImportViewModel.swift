@@ -803,13 +803,6 @@ public final class ImportViewModel {
             return
         }
         let readyObservations = presentation.readyObservations.filter { selectedIndices?.contains($0.index) ?? true }
-        guard !readyObservations.isEmpty || presentation.isReanalysis else {
-            reviewFailure = ImportWorkflowFailure(
-                title: "No metrics are ready",
-                message: "Reject this import or review the validation results before continuing."
-            )
-            return
-        }
         guard let processedImport = pendingProcessedImport,
               let sourceURL = pendingSourceURL else {
             reviewFailure = ImportWorkflowFailure(

@@ -13,7 +13,7 @@ struct LiveModelFailureDiagnostic: LocalizedError, Equatable {
             message = switch error {
             case .appleFoundationGenerationFailed: "apple_generation_failed"
             case .appleFoundationModelsUnavailable: "apple_model_unavailable"
-            case .emptyCompletion: "empty_completion"
+            case .unusableCompletion(let failure): failure.diagnostic
             case .invalidResponse: "invalid_http_response"
             case .outputIncomplete: "incomplete_json"
             case .outputTruncated: "output_token_limit"

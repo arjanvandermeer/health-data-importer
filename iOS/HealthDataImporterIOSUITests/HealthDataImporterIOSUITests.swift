@@ -5,11 +5,130 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testModelSelectionOnlyShowsControlsForSelectedState() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        defer { app.terminate() }
+        let configureChoice = app.buttons["model-configure"]
+        XCTAssertTrue(configureChoice.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["configure-own-model"].exists)
+        XCTAssertFalse(app.buttons["hosted-model-picker"].exists)
+        XCTAssertFalse(app.switches["use-own-model"].exists)
+        configureChoice.tap()
+        XCTAssertEqual(configureChoice.value as? String, "Selected")
+        XCTAssertTrue(app.buttons["configure-own-model"].exists)
+        XCTAssertFalse(app.buttons["hosted-model-picker"].exists)
+        app.buttons["model-hosted"].tap()
+        let consent = app.alerts["Use Hosted Model?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 3))
+        consent.buttons["Cancel"].tap()
+        XCTAssertEqual(configureChoice.value as? String, "Selected")
+        app.buttons["model-hosted"].tap()
+        consent.buttons["Use Hosted Model"].tap()
+        XCTAssertTrue(app.buttons["hosted-model-picker"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["configure-own-model"].exists)
+        configureChoice.tap()
+        XCTAssertFalse(app.buttons["hosted-model-picker"].exists)
+        XCTAssertTrue(app.buttons["configure-own-model"].exists)
+        app.buttons["model-appleFoundation"].tap()
+        XCTAssertFalse(app.buttons["configure-own-model"].exists)
+        XCTAssertFalse(app.buttons["hosted-model-picker"].exists)
+    }
+
+    func testActiveOwnModelReplacesConfigureChoiceUntilExplicitProviderSwitch() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launchEnvironment["UI_TEST_ACTIVE_OWN_MODEL"] = "1"
+        app.launch()
+        defer { app.terminate() }
+        let choice = app.buttons["model-configure"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 10))
+        XCTAssertTrue(choice.label.contains("Your Model"))
+        XCTAssertEqual(choice.value as? String, "Selected")
+        XCTAssertTrue(app.buttons["configure-own-model"].label.contains("Manage Model"))
+        XCTAssertFalse(app.buttons["hosted-model-picker"].exists)
+        app.buttons["model-hosted"].tap()
+        let consent = app.alerts["Use Hosted Model?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 3))
+        consent.buttons["Cancel"].tap()
+        XCTAssertTrue(choice.label.contains("Your Model"))
+        app.buttons["model-appleFoundation"].tap()
+        XCTAssertTrue(choice.label.contains("Configure Model"))
+        XCTAssertFalse(choice.label.contains("Your Model"))
+        XCTAssertFalse(app.buttons["configure-own-model"].exists)
+        XCTAssertEqual(app.buttons["model-appleFoundation"].value as? String, "Selected")
+    }
+
+    func testOwnModelDiscoveryRequiresSeparateConsentWithoutModelSelection() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["model-configure"].waitForExistence(timeout: 10))
+        app.buttons["model-configure"].tap()
+        let configure = app.buttons["configure-own-model"]
+        XCTAssertTrue(configure.waitForExistence(timeout: 10))
+        configure.tap()
+        let find = app.buttons["own-find-models"]
+        XCTAssertTrue(reveal(find, in: app))
+        find.tap()
+        XCTAssertFalse(app.alerts["List your OpenRouter models?"].exists)
+        let key = app.secureTextFields["own-api-key"]
+        XCTAssertTrue(reveal(key, in: app))
+        key.tap()
+        key.typeText("fictional-ui-key")
+        XCTAssertTrue(reveal(find, in: app))
+        find.tap()
+        let consent = app.alerts["List your OpenRouter models?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 3))
+        XCTAssertTrue(consent.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "/models/user")).firstMatch.exists)
+        XCTAssertTrue(consent.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "No documents")).firstMatch.exists)
+        consent.buttons["Cancel"].tap()
+        XCTAssertFalse(app.buttons["own-discovered-models"].exists)
+        let save = app.buttons["own-save-configuration"]
+        XCTAssertTrue(reveal(save, in: app))
+        XCTAssertFalse(save.isEnabled)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "own-model-discovery-consent-cancelled"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    func testOwnModelSaveUsesStandardActionSizeAndRemainsDisabledWithoutVerification() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["model-configure"].waitForExistence(timeout: 10))
+        app.buttons["model-configure"].tap()
+        app.buttons["configure-own-model"].tap()
+
+        let testConnection = app.buttons["own-test-connection"]
+        XCTAssertTrue(revealFully(testConnection, in: app))
+        let standardWidth = testConnection.frame.width
+        let standardHeight = testConnection.frame.height
+        XCTAssertGreaterThanOrEqual(standardHeight, 50)
+        let save = app.buttons["own-save-configuration"]
+        XCTAssertTrue(revealFully(save, in: app))
+        XCTAssertEqual(save.label, "Save Configuration")
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertEqual(save.frame.width, standardWidth, accuracy: 1)
+        XCTAssertEqual(save.frame.height, standardHeight, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(save.frame.width, app.frame.width - 120)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "issue-255-standard-save-button"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testOwnModelSetupRequiresConsentAndClearsDraftOnBack() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
         app.launch()
         defer { app.terminate() }
+        XCTAssertTrue(app.buttons["model-configure"].waitForExistence(timeout: 10))
+        app.buttons["model-configure"].tap()
         let configure = app.buttons["configure-own-model"]
         XCTAssertTrue(configure.waitForExistence(timeout: 10))
         configure.tap()
@@ -50,6 +169,9 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = "dark"
         app.launch()
         defer { app.terminate() }
+        let configureChoice = app.buttons["model-configure"]
+        XCTAssertTrue(reveal(configureChoice, in: app))
+        configureChoice.tap()
         let configure = app.buttons["configure-own-model"]
         XCTAssertTrue(reveal(configure, in: app))
         configure.tap()
@@ -57,15 +179,91 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(reveal(test, in: app))
         test.tap()
         XCTAssertTrue(app.staticTexts["own-setup-error"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["own-setup-error"].isHittable)
         XCTAssertFalse(app.alerts["Test this provider?"].exists)
+        let twoLineHeight = test.frame.height
         let save = app.buttons["own-save-configuration"]
-        for _ in 0..<6 where !save.exists { app.swipeUp() }
-        XCTAssertTrue(save.exists)
+        XCTAssertTrue(revealFully(save, in: app))
         XCTAssertFalse(save.isEnabled)
+        XCTAssertEqual(save.label, "Save Configuration")
+        XCTAssertLessThanOrEqual(save.frame.height, twoLineHeight + 1)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "own-model-setup-dark-accessibility"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    func testOwnModelSetupRevealsRepeatedValidationFailureAtLowerViewportEdge() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
+        app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = "accessibility5"
+        app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = "dark"
+        app.launch()
+        defer { app.terminate() }
+        let configureChoice = app.buttons["model-configure"]
+        XCTAssertTrue(reveal(configureChoice, in: app))
+        configureChoice.tap()
+        let configure = app.buttons["configure-own-model"]
+        XCTAssertTrue(reveal(configure, in: app))
+        configure.tap()
+        let test = app.buttons["own-test-connection"]
+        XCTAssertTrue(reveal(test, in: app))
+        let error = app.staticTexts["own-setup-error"]
+        var firstMessage: String?
+
+        for attempt in 0..<2 {
+            // Keep the action hittable while its following error row is below the viewport.
+            for _ in 0..<6 {
+                let frames = try settledOwnModelFrames(in: app, identifier: "own-test-connection", type: .button)
+                let distance = frames.root.minY + frames.root.height * 0.9 - frames.button.midY
+                if abs(distance) <= 8 { break }
+                let travel = ownModelPositioningTravel(distance: distance, viewportHeight: frames.root.height)
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: travel)),
+                            withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            let before = try settledOwnModelFrames(in: app, identifier: "own-test-connection", type: .button)
+            XCTAssertEqual(before.button.midY, before.root.minY + before.root.height * 0.9, accuracy: 8)
+            XCTAssertGreaterThan(before.button.maxY, before.root.maxY - 40)
+            XCTAssertTrue(test.isHittable)
+            XCTAssertFalse(error.isHittable, "Attempt \(attempt) must begin with the error out of view.")
+            test.tap()
+            XCTAssertTrue(error.waitForExistence(timeout: 3))
+            let after = try settledOwnModelFrames(in: app, identifier: "own-setup-error", type: .staticText)
+            XCTAssertTrue(error.isHittable)
+            XCTAssertGreaterThanOrEqual(after.button.minY, app.navigationBars.firstMatch.frame.maxY)
+            XCTAssertLessThanOrEqual(after.button.maxY, after.root.maxY - 40)
+            XCTAssertFalse(app.alerts["Test this provider?"].exists)
+            if let firstMessage {
+                XCTAssertEqual(error.label, firstMessage)
+            } else {
+                firstMessage = error.label
+                XCTAssertFalse(error.label.isEmpty)
+            }
+        }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "own-model-repeated-validation-visible-dark-accessibility"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        let save = app.buttons["own-save-configuration"]
+        XCTAssertTrue(revealFully(save, in: app))
+        XCTAssertFalse(save.isEnabled)
+    }
+
+    func testOwnModelPositioningDragMakesProgressPastTouchSlop() {
+        let viewportHeight: CGFloat = 874
+        let startingDistances: [CGFloat] = [9.933, -9.933, 550, -550]
+        for distance in startingDistances {
+            var remaining = distance
+            for _ in 0..<6 where abs(remaining) > 8 {
+                let travel = ownModelPositioningTravel(distance: remaining, viewportHeight: viewportHeight)
+                XCTAssertLessThanOrEqual(abs(travel), viewportHeight * 0.2)
+                // The hosted failure retained a 10-point gap between drag and scroll displacement.
+                let displacement = max(0, abs(travel) - 10)
+                remaining -= travel < 0 ? -displacement : displacement
+            }
+            XCTAssertLessThanOrEqual(abs(remaining), 8, "Positioning must settle from \(distance) points.")
+        }
     }
 
     func testProductionRootBlocksImportForCorruptOwnModelSelection() throws {
@@ -77,8 +275,12 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         defer { app.terminate() }
         let upload = app.buttons["upload-health-document"]
         XCTAssertTrue(upload.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Model unavailable")).firstMatch.exists)
+        XCTAssertEqual(upload.label, "Upload Health Document")
+        XCTAssertTrue((upload.value as? String ?? "").isEmpty)
+        let unavailable = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Model unavailable")).firstMatch
+        XCTAssertFalse(unavailable.exists, "The home action must remain label-only, including invalid selections.")
         upload.tap()
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Configure and test your model in Settings before importing."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Browse"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["processing-screen"].exists)
@@ -263,7 +465,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertEqual(removeOriginal.label, "Delete Original Document")
         XCTAssertEqual(removeImportedHealthData.label, "Delete Document and Values")
         XCTAssertEqual(app.buttons["remove-analyzed-values"].label, "Delete Analyzed Values")
-        XCTAssertTrue(app.staticTexts["Original document available"].exists)
+        XCTAssertTrue(app.buttons["View original document"].exists)
 
         XCTAssertTrue(reveal(removeOriginal, in: app))
         removeOriginal.tap()
@@ -300,6 +502,60 @@ final class HealthDataImporterIOSUITests: XCTestCase {
                 .element
                 .exists
         )
+    }
+
+    func testSummaryOrdersHealthCheckImportDetailsValuesAndManagement() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_SCENARIO"] = "summary"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        defer { app.terminate() }
+        let health = app.staticTexts["summary-health-check"]
+        let details = app.staticTexts["summary-import-details"]
+        XCTAssertTrue(health.waitForExistence(timeout: 10))
+        XCTAssertLessThan(health.frame.minY, details.frame.minY)
+        XCTAssertEqual(app.staticTexts["summary-import-model"].label, "Analysis details not recorded")
+        XCTAssertFalse(app.staticTexts["summary-document-date"].label.contains("2025-06-16"))
+        XCTAssertTrue(app.buttons["View original document"].exists)
+        let reanalyse = app.buttons["reanalyse-document"]
+        XCTAssertTrue(reveal(reanalyse, in: app))
+        XCTAssertTrue(reanalyse.isEnabled)
+        let values = app.staticTexts["summary-health-values"]
+        XCTAssertTrue(reveal(values, in: app))
+        XCTAssertLessThan(reanalyse.frame.minY, values.frame.minY)
+        let management = app.staticTexts["summary-manage-data"]
+        XCTAssertTrue(reveal(management, in: app))
+        let original = app.buttons["remove-original"]
+        XCTAssertTrue(reveal(original, in: app))
+        XCTAssertLessThan(management.frame.minY, original.frame.minY)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "summary-compact-management"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    func testSummaryPartialProvenanceAndUnavailableOriginal() throws {
+        for scenario in ["summaryPartial", "summaryWithoutOriginal"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+            app.launch()
+            XCTAssertTrue(app.staticTexts["summary-import-details"].waitForExistence(timeout: 10))
+            let reanalyse = app.buttons["reanalyse-document"]
+            XCTAssertTrue(reanalyse.exists)
+            if scenario == "summaryPartial" {
+                XCTAssertEqual(app.staticTexts["summary-import-model"].label, "vendor/test-model-v1")
+                XCTAssertTrue(app.staticTexts["Partial document"].exists)
+                XCTAssertTrue(reanalyse.isEnabled)
+                XCTAssertTrue(app.buttons["View original document"].exists)
+            } else {
+                XCTAssertFalse(app.staticTexts["Partial document"].exists)
+                XCTAssertFalse(reanalyse.isEnabled)
+                XCTAssertFalse(app.buttons["View original document"].exists)
+                XCTAssertFalse(app.buttons["remove-original"].isEnabled)
+                XCTAssertTrue(app.buttons["remove-analyzed-values"].isEnabled)
+            }
+            app.terminate()
+        }
     }
 
     func testDocumentsHasNoSettingsActionAndKeepsSorting() throws {
@@ -360,7 +616,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(reveal(removeImportedHealthData, in: app))
             XCTAssertEqual(removeImportedHealthData.label, "Delete Document and Values")
             XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.height, 44)
-            XCTAssertGreaterThanOrEqual(removeImportedHealthData.frame.width, root.frame.width - 40)
+            // Management rows now sit inside the approved 16-point inset group.
+            XCTAssertEqual(removeImportedHealthData.frame.width, root.frame.width - 64, accuracy: 4)
 
             let screenshot = XCTAttachment(screenshot: app.screenshot())
             screenshot.name = "summary-\(profile.name)-destructive-action"
@@ -474,6 +731,69 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         }
     }
 
+    func testActionFrameObservationUsesSettledRootAfterDelayedLayout() throws {
+        let initial = actionFrames(rootWidth: 102, buttonWidth: 70)
+        let settled = actionFrames(rootWidth: 402, buttonWidth: 370)
+        let result = try observeFrameSequence([initial, settled])
+
+        XCTAssertEqual(result.frames, settled)
+        XCTAssertEqual(result.frames?.root.insetBy(dx: 16, dy: 0).width, 370)
+        XCTAssertGreaterThanOrEqual(result.elapsed, 0.4)
+    }
+
+    func testActionFrameObservationRestartsSettlingWhenOnlyButtonMoves() throws {
+        let initial = actionFrames(rootWidth: 402, buttonWidth: 70)
+        let settled = actionFrames(rootWidth: 402, buttonWidth: 370)
+        let result = try observeFrameSequence([initial, initial, settled])
+
+        XCTAssertEqual(result.frames, settled)
+        XCTAssertGreaterThanOrEqual(result.elapsed, 0.5)
+    }
+
+    func testActionFrameObservationDiscardsMissingAndInvalidFrames() throws {
+        let settled = actionFrames(rootWidth: 402, buttonWidth: 370)
+        for invalid in [
+            nil,
+            actionFrames(rootWidth: 0, buttonWidth: 370),
+            actionFrames(rootWidth: 402, buttonWidth: .infinity)
+        ] as [ActionFrames?] {
+            let result = try observeFrameSequence([settled, settled, invalid, settled])
+            XCTAssertEqual(result.frames, settled)
+            XCTAssertGreaterThanOrEqual(result.elapsed, 0.6)
+        }
+    }
+
+    func testActionFrameObservationReturnsStableIncorrectGeometryForAssertion() throws {
+        let incorrect = actionFrames(rootWidth: 402, buttonWidth: 70)
+        let result = try observeFrameSequence([incorrect])
+
+        // Settling must not wait for a layout defect to turn into a passing layout.
+        XCTAssertEqual(result.frames, incorrect)
+        XCTAssertGreaterThan(
+            abs(try XCTUnwrap(result.frames).button.width - 370),
+            2
+        )
+    }
+
+    func testActionFrameObservationTimesOutWithoutAcceptingMovingOrMissingFrames() throws {
+        let moving = (0..<20).map { actionFrames(rootWidth: CGFloat(400 + $0), buttonWidth: 370) }
+        for samples in [moving.map(Optional.some), [nil]] {
+            let result = try observeFrameSequence(samples, timeout: 1)
+            XCTAssertNil(result.frames)
+            XCTAssertGreaterThanOrEqual(result.elapsed, 1)
+            XCTAssertLessThan(result.elapsed, 1.2)
+        }
+    }
+
+    func testActionFrameObservationPropagatesSnapshotFailures() {
+        enum SnapshotFailure: Error { case unavailable }
+        XCTAssertThrowsError(try waitForSettledActionFrames(observe: {
+            throw SnapshotFailure.unavailable
+        })) { error in
+            XCTAssertTrue(error is SnapshotFailure)
+        }
+    }
+
     func testAuditedContentActionsFillTheirResponsiveColumns() throws {
         try assertFullWidthActions(
             scenario: "upload",
@@ -507,8 +827,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         )
     }
 
-    func testUploadButtonIncludesSelectedModelAndProcessingLocation() throws {
-        for (scenario, expected) in [
+    func testUploadButtonOmitsModelDetailsAndRemainsPrimaryAction() throws {
+        for (scenario, modelDetails) in [
             ("upload", "Apple Foundation Models · On-device extraction"),
             ("uploadHosted", "Gemini 2.5 Flash-Lite · Remote extraction through OpenRouter")
         ] {
@@ -519,12 +839,16 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             let upload = app.buttons["upload-health-document"]
             XCTAssertTrue(reveal(upload, in: app))
             XCTAssertEqual(upload.label, "Upload Health Document")
-            XCTAssertEqual(upload.value as? String, expected)
+            XCTAssertTrue((upload.value as? String ?? "").isEmpty)
+            XCTAssertFalse(app.staticTexts[modelDetails].exists)
             XCTAssertGreaterThanOrEqual(upload.frame.height, 66)
+            let documents = app.buttons["view-uploaded-documents"]
+            XCTAssertEqual(documents.label, "View Uploaded Documents")
+            XCTAssertGreaterThan(upload.frame.height, documents.frame.height)
             XCTAssertFalse(app.staticTexts["On-device extraction"].exists)
             XCTAssertFalse(app.staticTexts["Remote extraction through OpenRouter"].exists)
             let screenshot = XCTAttachment(screenshot: app.screenshot())
-            screenshot.name = "\(scenario)-model-in-upload-action"
+            screenshot.name = "\(scenario)-label-only-upload-action"
             screenshot.lifetime = .keepAlways
             add(screenshot)
             upload.tap()
@@ -774,8 +1098,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 3))
         XCTAssertTrue(disclosure.exists)
         XCTAssertGreaterThanOrEqual(picker.frame.minY, hosted.frame.maxY)
-        XCTAssertLessThan(picker.frame.minY - hosted.frame.maxY, 24,
-                          "The picker belongs directly beneath the hosted option in the same group.")
+        XCTAssertLessThan(picker.frame.minY - app.buttons["model-configure"].frame.maxY, 24,
+                          "The picker belongs directly beneath the three model choices in the same group.")
         XCTAssertGreaterThanOrEqual(disclosure.frame.minY, picker.frame.maxY)
         XCTAssertLessThan(disclosure.frame.minY - picker.frame.maxY, 24,
                           "The warning belongs directly beneath the picker in the same group.")
@@ -800,6 +1124,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
     func testFaceIDSettingMatchesApprovedEnabledAndUnavailableStates() throws {
         try assertVisualState("settingsFaceIDEnabled", rootIdentifier: "settings-screen") { app in
             let toggle = app.switches["require-face-id"]
+            XCTAssertTrue(reveal(app.staticTexts["face-id-availability"], in: app))
+            XCTAssertTrue(reveal(toggle, in: app))
             XCTAssertTrue(toggle.exists)
             XCTAssertEqual(toggle.value as? String, "1")
             XCTAssertTrue(
@@ -811,6 +1137,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
         try assertVisualState("settingsFaceIDUnavailable", rootIdentifier: "settings-screen") { app in
             let toggle = app.switches["require-face-id"]
+            // A disabled switch is not a scroll target; reveal its explanatory footer.
+            XCTAssertTrue(reveal(app.staticTexts["face-id-availability"], in: app))
             XCTAssertTrue(toggle.exists)
             XCTAssertFalse(toggle.isEnabled)
             XCTAssertTrue(app.staticTexts["Face ID isn't available on this device."].exists)
@@ -825,6 +1153,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             enabledApp.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10)
         )
         let enabledToggle = enabledApp.switches["require-face-id"]
+        XCTAssertTrue(reveal(enabledApp.staticTexts["face-id-availability"], in: enabledApp))
         XCTAssertTrue(reveal(enabledToggle, in: enabledApp))
         tapSwitchControl(enabledToggle)
         XCTAssertTrue(
@@ -840,6 +1169,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             failedApp.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10)
         )
         let failedToggle = failedApp.switches["require-face-id"]
+        XCTAssertTrue(reveal(failedApp.staticTexts["face-id-availability"], in: failedApp))
         XCTAssertTrue(reveal(failedToggle, in: failedApp))
         tapSwitchControl(failedToggle)
         XCTAssertTrue(
@@ -990,8 +1320,9 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertEqual(checkbox.value as? String, "Selected")
         checkbox.tap()
         XCTAssertEqual(checkbox.value as? String, "Not selected")
-        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 0 Metrics")
-        XCTAssertFalse(app.buttons["accept-ready-metrics"].isEnabled)
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import Document Only")
+        XCTAssertTrue(app.buttons["accept-ready-metrics"].isEnabled)
+        XCTAssertTrue(app.staticTexts["document-only-import-detail"].exists)
         XCTAssertTrue(ready.label.contains("1"))
         checkbox.tap()
         XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 1 Metric")
@@ -1018,6 +1349,33 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(reject.frame.height, 44)
         XCTAssertGreaterThanOrEqual(accept.frame.width, root.frame.width - 40)
         XCTAssertEqual(accept.frame.width, reject.frame.width, accuracy: 1)
+    }
+
+    func testOriginalFileActionIsIndependentOfReviewCategoryAndDebugSettings() throws {
+        for scenario in ["reviewDebugOff", "reviewHosted", "partialReview", "reviewReadyOnly"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = scenario
+            app.launchEnvironment["UI_TEST_EMPTY_REVIEW"] = scenario == "reviewReadyOnly" ? "1" : "0"
+            app.launch()
+            let original = app.buttons["review-view-original-file"]
+            XCTAssertTrue(original.waitForExistence(timeout: 10))
+            XCTAssertEqual(original.label, "View Original File")
+            XCTAssertTrue(original.isHittable)
+            let selection = app.buttons["select-measurement-0"]
+            if selection.exists { selection.tap() }
+            let selectedValue = selection.exists ? selection.value as? String : nil
+            original.tap()
+            let alert = app.alerts["Original file requested"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 3))
+            alert.buttons["OK"].tap()
+            XCTAssertTrue(original.exists)
+            if selection.exists { XCTAssertEqual(selection.value as? String, selectedValue) }
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "original-preview-action-\(scenario)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
     }
 
     func testWorkbookReviewShowsDistinctTimesAndSelection() throws {
@@ -1056,6 +1414,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
     func testWorkbookCanBeSelectedFromFilesAndReviewed() throws {
         let app = XCUIApplication()
+        app.launchEnvironment["UI_TEST_UNAVAILABLE_ORIGINAL"] = "1"
         app.launchEnvironment["UI_TEST_SCENARIO"] = "workbookPicker"
         app.launchArguments += [
             "-AppleLanguages", "(en)", "-AppleLocale", "en_GB",
@@ -1071,9 +1430,12 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.buttons["upload-health-document"].tap()
 
         let browse = app.buttons["Browse"].firstMatch
-        if browse.waitForExistence(timeout: 5) { browse.tap() }
         let location = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "On My iPhone")).firstMatch
-        XCTAssertTrue(location.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(Self.waitForFilesLocation(
+            locationReady: { location.exists && location.isHittable },
+            browseReady: { browse.exists && browse.isHittable },
+            openBrowse: { browse.tap() }
+        ), "Files picker did not expose On My iPhone after Browse navigation.\n\(app.debugDescription)")
         location.tap()
         for name in ["Health Importer", "Health Importer Samples"] {
             let item = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
@@ -1099,6 +1461,120 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         screenshot.name = "xlsx-files-picker-to-review"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+
+        let selection = app.buttons["select-measurement-0"]
+        let original = app.buttons["review-view-original-file"]
+        XCTAssertEqual(selection.value as? String, "Not selected")
+        XCTAssertTrue(original.isHittable)
+        original.tap()
+
+        let preview = app.otherElements["QLPreviewControllerView"]
+        let previewTitle = preview.navigationBars.matching(NSPredicate(
+            format: "identifier IN %@", ["dummy_health_measurements", "dummy_health_measurements.xlsx"]
+        )).firstMatch
+        XCTAssertTrue(previewTitle.waitForExistence(timeout: 10), app.debugDescription)
+        // Quick Look exposes its own dismissal button, independently of the localized label.
+        let closePreview = preview.buttons["QLOverlayDoneButtonAccessibilityIdentifier"]
+        XCTAssertTrue(closePreview.isHittable, app.debugDescription)
+        XCTAssertFalse(app.alerts["Original file unavailable"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "No Preview Available")).firstMatch.exists)
+        XCTAssertTrue(preview.staticTexts["Timestamp (UTC)"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(preview.staticTexts["Weight (kg)"].exists)
+        XCTAssertTrue(preview.staticTexts["Blood glucose (mmol/L)"].exists)
+        XCTAssertFalse(app.buttons["accept-ready-metrics"].isHittable)
+        let previewScreenshot = XCTAttachment(screenshot: app.screenshot())
+        previewScreenshot.name = "xlsx-production-quick-look"
+        previewScreenshot.lifetime = .keepAlways
+        add(previewScreenshot)
+
+        closePreview.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(original.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(previewTitle.exists)
+        XCTAssertTrue(original.isHittable)
+        XCTAssertEqual(selection.value as? String, "Not selected")
+        XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 59 Metrics")
+        assertWorkbookPreviewRecovery(in: app)
+    }
+
+    private func assertWorkbookPreviewRecovery(in app: XCUIApplication) {
+        let selection = app.buttons["select-measurement-0"]
+        let original = app.buttons["review-view-original-file"]
+        let importButton = app.buttons["accept-ready-metrics"]
+        original.tap()
+
+        let unavailable = app.alerts["Original file unavailable"]
+        let preview = app.otherElements["QLPreviewControllerView"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(unavailable.staticTexts[
+            "The original file could not be opened. Your review is unchanged. Make the file available in Files and try again."
+        ].exists)
+        XCTAssertFalse(preview.exists)
+        unavailable.buttons["OK"].tap()
+        XCTAssertTrue(unavailable.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(original.isHittable)
+        XCTAssertEqual(selection.value as? String, "Not selected")
+        XCTAssertEqual(importButton.label, "Import 59 Metrics")
+
+        original.tap()
+        XCTAssertTrue(preview.staticTexts["Timestamp (UTC)"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(preview.navigationBars.matching(NSPredicate(
+            format: "identifier IN %@", ["dummy_health_measurements", "dummy_health_measurements.xlsx"]
+        )).firstMatch.exists)
+        XCTAssertTrue(preview.staticTexts["Weight (kg)"].exists)
+        XCTAssertTrue(preview.staticTexts["Blood glucose (mmol/L)"].exists)
+        XCTAssertFalse(unavailable.exists)
+        let closePreview = preview.buttons["QLOverlayDoneButtonAccessibilityIdentifier"]
+        XCTAssertTrue(closePreview.isHittable, app.debugDescription)
+        closePreview.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(original.isHittable)
+        XCTAssertEqual(selection.value as? String, "Not selected")
+        XCTAssertEqual(importButton.label, "Import 59 Metrics")
+    }
+
+    private static func waitForFilesLocation(
+        timeout: TimeInterval = 15,
+        now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        pause: () -> Void = { Thread.sleep(forTimeInterval: 0.1) },
+        locationReady: () -> Bool,
+        browseReady: () -> Bool,
+        openBrowse: () -> Void
+    ) -> Bool {
+        let deadline = now() + timeout
+        var openedBrowse = false
+        while now() < deadline {
+            if locationReady() { return true }
+            if !openedBrowse && browseReady() {
+                openBrowse()
+                openedBrowse = true
+            }
+            pause()
+        }
+        return false
+    }
+
+    func testFilesNavigationWaitsForDelayedBrowseTab() {
+        var elapsed: TimeInterval = 0
+        var taps = 0
+        XCTAssertTrue(Self.waitForFilesLocation(
+            now: { elapsed }, pause: { elapsed += 1 },
+            locationReady: { taps == 1 && elapsed >= 9 },
+            browseReady: { elapsed >= 7 }, openBrowse: { taps += 1 }
+        ))
+        XCTAssertEqual(taps, 1)
+        XCTAssertEqual(elapsed, 9)
+    }
+
+    func testFilesNavigationFailsWhenLocationNeverAppears() {
+        var elapsed: TimeInterval = 0
+        var taps = 0
+        XCTAssertFalse(Self.waitForFilesLocation(
+            now: { elapsed }, pause: { elapsed += 1 },
+            locationReady: { false }, browseReady: { true }, openBrowse: { taps += 1 }
+        ))
+        XCTAssertEqual(taps, 1)
+        XCTAssertEqual(elapsed, 15)
     }
 
     func testReviewEmptyFilterAndDebugVisibilityStates() throws {
@@ -1452,8 +1928,17 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         install.tap()
         XCTAssertTrue(app.descendants(matching: .any)["sample-files-installed"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["3 sample files installed on this device."].exists)
+        XCTAssertTrue(revealFully(debug, in: app))
         tapSwitchControl(debug)
         XCTAssertTrue(waitForSwitch(debug, value: "0"))
+        // Diagnostic buttons do not own sample installation or its feedback.
+        XCTAssertTrue(install.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["sample-files-installed"].exists)
+        let developerTools = app.switches["enable-developer-tools"]
+        XCTAssertTrue(reveal(developerTools, in: app))
+        tapSwitchControl(developerTools)
+        XCTAssertTrue(waitForSwitch(developerTools, value: "0"))
+        XCTAssertFalse(debug.exists)
         XCTAssertFalse(install.exists)
         XCTAssertFalse(app.descendants(matching: .any)["sample-files-installed"].exists)
     }
@@ -1477,7 +1962,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Try again."].exists)
     }
 
-    func testSettingsGroupsWorkflowAndHidesSamplesWithoutDebug() throws {
+    func testSettingsGroupsWorkflowAndHidesSamplesWithoutDeveloperTools() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UI_TEST_SCENARIO"] = "settings"
         app.launch()
@@ -1498,7 +1983,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertTrue(reveal(debug, in: app))
         app.swipeUp()
         XCTAssertEqual(debug.value as? String, "0")
-        XCTAssertFalse(app.buttons["install-sample-files"].exists)
+        XCTAssertTrue(app.buttons["install-sample-files"].exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Originals are stored automatically")).firstMatch.exists)
         tapSwitchControl(debug)
         XCTAssertTrue(waitForSwitch(debug, value: "1"))
@@ -1509,7 +1994,19 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         add(debugScreenshot)
         tapSwitchControl(debug)
         XCTAssertTrue(waitForSwitch(debug, value: "0"))
+        XCTAssertTrue(app.buttons["install-sample-files"].exists)
+        let developerTools = app.switches["enable-developer-tools"]
+        XCTAssertTrue(reveal(developerTools, in: app))
+        tapSwitchControl(developerTools)
+        XCTAssertTrue(waitForSwitch(developerTools, value: "0"))
+        XCTAssertFalse(debug.exists)
         XCTAssertFalse(app.buttons["install-sample-files"].exists)
+        XCTAssertFalse(app.buttons["export-apple-health-data"].exists)
+        tapSwitchControl(developerTools)
+        XCTAssertTrue(waitForSwitch(developerTools, value: "1"))
+        XCTAssertTrue(reveal(debug, in: app))
+        XCTAssertEqual(debug.value as? String, "0")
+        XCTAssertTrue(reveal(app.buttons["install-sample-files"], in: app))
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
@@ -1521,6 +2018,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
 
     private func tapSwitchControl(_ element: XCUIElement) {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    }
+
+    private func revealFully(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        let top = app.navigationBars.firstMatch.frame.maxY
+        let bottom = app.frame.maxY - 40
+        for _ in 0..<6 {
+            if element.exists && element.isHittable && element.frame.minY >= top && element.frame.maxY <= bottom {
+                return true
+            }
+            if element.exists && element.frame.minY < top {
+                app.swipeDown()
+            } else {
+                app.swipeUp()
+            }
+        }
+        return element.exists && element.isHittable && element.frame.minY >= top && element.frame.maxY <= bottom
     }
 
     private func waitForSwitch(_ element: XCUIElement, value: String) -> Bool {
@@ -1567,30 +2080,40 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launchEnvironment.merge(launchEnvironment) { _, new in new }
         app.launchArguments += launchArguments
         app.launch()
+        defer { app.terminate() }
 
         let root = app.descendants(matching: .any)[rootIdentifier]
         XCTAssertTrue(root.waitForExistence(timeout: 10), app.debugDescription)
-        let expectedFrame = root.frame.insetBy(dx: horizontalInset, dy: 0)
 
         for identifier in buttonIdentifiers {
             let button = app.buttons[identifier]
             XCTAssertTrue(button.waitForExistence(timeout: 10))
             XCTAssertTrue(reveal(button, in: app), "\(identifier) is not visible or hittable.")
+            let frames = try XCTUnwrap(waitForSettledActionFrames {
+                // Both frames belong to one accessibility snapshot, taken after scrolling.
+                let snapshot = try app.snapshot()
+                guard let root = self.snapshotElement(in: snapshot, identifier: rootIdentifier),
+                      let button = self.snapshotElement(in: snapshot, identifier: identifier, type: .button) else {
+                    return nil
+                }
+                return ActionFrames(root: root.frame, button: button.frame)
+            }, "\(identifier) and its content column did not settle within five seconds.")
+            let expectedFrame = frames.root.insetBy(dx: horizontalInset, dy: 0)
             XCTAssertEqual(
-                button.frame.width,
+                frames.button.width,
                 expectedFrame.width,
                 accuracy: 2,
                 "\(identifier) must fill the responsive content column."
             )
             XCTAssertEqual(
-                button.frame.midX,
+                frames.button.midX,
                 expectedFrame.midX,
                 accuracy: 1,
                 "\(identifier) must align with the content column on both edges."
             )
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(frames.button.height, 44)
             if scenario == "processingFailed", launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] == nil {
-                XCTAssertEqual(button.frame.height, 50, accuracy: 2)
+                XCTAssertEqual(frames.button.height, 50, accuracy: 2)
             }
         }
 
@@ -1598,6 +2121,104 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         screenshot.name = screenshotName ?? "full-width-actions-\(scenario)"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        app.terminate()
     }
+
+    private func snapshotElement(
+        in snapshot: any XCUIElementSnapshot,
+        identifier: String,
+        type: XCUIElement.ElementType? = nil
+    ) -> (any XCUIElementSnapshot)? {
+        if snapshot.identifier == identifier, type == nil || snapshot.elementType == type {
+            return snapshot
+        }
+        for child in snapshot.children {
+            if let match = snapshotElement(in: child, identifier: identifier, type: type) {
+                return match
+            }
+        }
+        return nil
+    }
+
+    private func settledOwnModelFrames(
+        in app: XCUIApplication,
+        identifier: String,
+        type: XCUIElement.ElementType
+    ) throws -> ActionFrames {
+        try XCTUnwrap(waitForSettledActionFrames {
+            let snapshot = try app.snapshot()
+            guard let root = self.snapshotElement(in: snapshot, identifier: "own-model-configuration-screen"),
+                  let element = self.snapshotElement(in: snapshot, identifier: identifier, type: type) else {
+                return nil
+            }
+            return ActionFrames(root: root.frame, button: element.frame)
+        }, "The Own Model viewport and \(identifier) did not settle within five seconds.")
+    }
+
+    private func ownModelPositioningTravel(distance: CGFloat, viewportHeight: CGFloat) -> CGFloat {
+        // Short drags must cross the scroll view's pan activation distance before moving content.
+        let requested = distance + (distance < 0 ? -12 : 12)
+        let limit = viewportHeight * 0.2
+        return max(-limit, min(requested, limit))
+    }
+
+    private func actionFrames(rootWidth: CGFloat, buttonWidth: CGFloat) -> ActionFrames {
+        ActionFrames(
+            root: CGRect(x: 0, y: 0, width: rootWidth, height: 800),
+            button: CGRect(x: 16, y: 200, width: buttonWidth, height: 50)
+        )
+    }
+
+    private func observeFrameSequence(
+        _ samples: [ActionFrames?],
+        timeout: TimeInterval = 2
+    ) throws -> (frames: ActionFrames?, elapsed: TimeInterval) {
+        var step = 0
+        let frames = waitForSettledActionFrames(
+            timeout: timeout,
+            now: { Double(step) / 10 },
+            pause: { step += 1 },
+            observe: { samples[min(step, samples.count - 1)] }
+        )
+        return (frames, Double(step) / 10)
+    }
+}
+
+private struct ActionFrames: Equatable {
+    let root: CGRect
+    let button: CGRect
+
+    var isMeasurable: Bool {
+        [root, button].allSatisfy { frame in
+            frame.width > 0 && frame.height > 0
+                && [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite)
+        }
+    }
+}
+
+private func waitForSettledActionFrames(
+    timeout: TimeInterval = 5,
+    now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+    pause: () -> Void = { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+    observe: () throws -> ActionFrames?
+) rethrows -> ActionFrames? {
+    let deadline = now() + timeout
+    var candidate: ActionFrames?
+    var stableSince = now()
+    while now() < deadline {
+        let frames = try observe()
+        let observedAt = now()
+        guard observedAt < deadline else { return nil }
+        if let frames, frames.isMeasurable {
+            if frames != candidate {
+                candidate = frames
+                stableSince = observedAt
+            } else if observedAt - stableSince >= 0.3 {
+                return frames
+            }
+        } else {
+            candidate = nil
+        }
+        pause()
+    }
+    return nil
 }

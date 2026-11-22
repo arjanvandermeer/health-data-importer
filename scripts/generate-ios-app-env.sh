@@ -19,6 +19,17 @@ done
 
 mkdir -p "$(dirname "$output_path")"
 
+case "${ENABLE_HOSTED_MODEL-YES}" in
+    YES) ;;
+    NO)
+        # Replace stale output as well as ignoring all configured shared credentials.
+        printf 'LLM_PROVIDER=apple-foundation\n' > "$output_path"
+        chmod 644 "$output_path"
+        exit 0
+        ;;
+    *) echo "ENABLE_HOSTED_MODEL must be YES or NO." >&2; exit 2 ;;
+esac
+
 if [[ ${#input_files[@]} -eq 0 ]]; then
     input_files+=(/dev/null)
 fi
@@ -69,11 +80,42 @@ if [[ "$requirement" == "require-hosted" ]]; then
     if [[ -z "$endpoint" ]]; then
         echo "OPENROUTER_ENDPOINT is required for a release archive." >&2
         invalid=1
-    elif [[ "$endpoint" != https://* ]]; then
-        echo "OPENROUTER_ENDPOINT must use HTTPS for a release archive." >&2
-        invalid=1
-    elif [[ "$endpoint" == https://openrouter.ai/* ]]; then
-        echo "OPENROUTER_ENDPOINT must use the Cloudflare Worker proxy, not direct OpenRouter access." >&2
+    elif ! python3 - "$endpoint" <<'PYTHON'
+import ipaddress
+import re
+import sys
+from urllib.parse import urlsplit
+
+# Parse without contacting the endpoint. Never include input in diagnostics.
+endpoint = sys.argv[1]
+try:
+    if any(character.isspace() or ord(character) < 32 for character in endpoint):
+        raise ValueError()
+    if not endpoint.startswith("https://") or any(character in endpoint for character in "\\?#"):
+        raise ValueError()
+    parsed = urlsplit(endpoint)
+    host = parsed.hostname
+    if not host or parsed.username is not None or parsed.password is not None:
+        raise ValueError()
+    if parsed.netloc.endswith(":") or (parsed.port is not None and not 1 <= parsed.port <= 65535):
+        raise ValueError()
+    host = host.lower()
+    host = host[:-1] if host.endswith(".") else host
+    if host == "openrouter.ai":
+        print("OPENROUTER_ENDPOINT must use the Cloudflare Worker proxy, not direct OpenRouter access.", file=sys.stderr)
+        sys.exit(1)
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        if len(host) > 253 or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split(".")):
+            raise ValueError()
+    if parsed.path != "/v1/chat/completions":
+        raise ValueError()
+except ValueError:
+    print("OPENROUTER_ENDPOINT must be a valid HTTPS proxy URL ending in /v1/chat/completions, without credentials, query, or fragment.", file=sys.stderr)
+    sys.exit(1)
+PYTHON
+    then
         invalid=1
     fi
 

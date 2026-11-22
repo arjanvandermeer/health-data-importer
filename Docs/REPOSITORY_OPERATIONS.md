@@ -77,9 +77,15 @@ file described in the primary README.
 Non-secret configuration is in `Backend/openrouter-worker/wrangler.jsonc`:
 
 - `OPENROUTER_MODEL` and `ALLOWED_MODELS` select the proxy models;
+- `ALLOWED_EXTRACTION_MODELS` separately permits ScaleDown Extract and Cloudflare
+  Clairic on `/api/alpha/extractions`; these must not be routed through chat;
 - `GITHUB_REPOSITORY` identifies the one repository that can receive feedback
   dispatches;
 - Cloudflare rate-limit bindings protect model requests.
+
+Deploy the proxy before releasing an app that selects the extraction models. The
+read-only `scripts/check-deployed-models.mjs` check verifies both allowlists on
+every version receiving traffic. See [the extraction deployment guide](openrouter-extraction.md).
 
 Store these with `wrangler secret put`; never place values in `wrangler.jsonc`:
 
@@ -240,7 +246,7 @@ retrievable image is deliberately retained rather than copied incompletely.
 | `ci.yml` | Push to `main`; Ubuntu plus macOS | Full portable and Apple quality gates. The macOS job includes the simulator build and is the expensive path. |
 | `openrouter-pr-review.yml` | PR events, two daily recovery schedules, manual; Ubuntu plus conditional macOS | Trusted validation and owner-only automated review. Apple validation is selected from changed paths. |
 | `live-model-canary.yml` | Daily and manual; macOS | Repeated live provider regressions. Consumes model calls and macOS minutes. |
-| `mutation.yml` | Manual; macOS | Currently fails explicitly because no trusted pinned mutation runner is available. |
+| `mutation.yml` | Manual; macOS | Runs the checksum-pinned, smoke-verified runner on five critical files and enforces the unchanged 40% floor per file. |
 | `testflight-feedback.yml` | Apple dispatch, daily recovery, manual; Ubuntu | Copies TestFlight feedback. Does not build iOS. |
 
 All third-party Actions must remain pinned to immutable commit SHAs. Keep the
@@ -288,11 +294,48 @@ The gate runs Swift warnings-as-errors, Swift tests and coverage, an iOS
 simulator build, JavaScript governance tests, corpus checks, Worker tests and
 coverage, PR-reviewer tests, credential scanning, and diff hygiene. Live model
 checks remain separate because they require secrets and incur external cost.
-Mutation testing is currently unavailable and must be reported as skipped.
+Mutation testing is a separate manual workflow, not part of this gate. See the
+[runner review](MUTATION_RUNNER_REVIEW.md) and the exact-SHA
+[6 November qualification](MUTATION_QUALIFICATION_2026-11-06.md) for its scope,
+retained evidence, survivors and timeout limitations. A passing score does not
+complete survivor assessment or establish whole-application mutation coverage.
 
 Do not merge a failing required check, reduce thresholds, overwrite approved
 fixtures without explaining the behavior change, or pick up an issue labeled
 `human action required`.
+
+Responsive-column UI assertions reveal each action before sampling its frame
+and the content-column frame from the same accessibility snapshot. The pair
+must remain unchanged for at least 300 ms within a five-second observation
+window. Missing, empty or non-finite frames reset settling; stable incorrect
+geometry still fails the original 2-point width, 1-point midpoint and 44-point
+minimum touch-target assertions. Deterministic clock-driven regressions cover
+delayed layout without sleeping or retrying failed tests. Retain the historical
+370-point button versus 102-point root failure in #291; a later passing run does
+not erase it. The complete iOS suite still runs once per quality-gate invocation.
+
+Own Model configuration scrolls its inline validation error into view on every
+failure, including an identical retry after scrolling away. Editing focus is
+cleared before revealing the error; safe error copy, destination consent and
+verified-before-save requirements are unchanged. The dark accessibility5
+regression positions Test Connection near the lower viewport edge and requires
+the complete error to become visible on both attempts. The existing three-second
+missing-credentials assertion remains intact. This is bounded runtime coverage
+for #295, not approval of visual references, VoiceOver ordering, or the separate
+product decisions in #270.
+
+The workbook Files-picker regression opens the fictional selected workbook via
+the production Import Review Quick Look action, verifies worksheet headers in
+the native preview, dismisses it, and checks that the review's deselected row
+and import count are unchanged.
+After the successful preview, the test simulates the same workbook becoming
+unreadable for one attempt. It checks the production alert and recovery
+instructions, dismisses the alert, and retries the same file using the real
+readability check and native preview. Review selection and import count must
+survive the failure and retry. The category/debug-independence callback tests still run.
+This covers presentation, selection and the simulated unavailable-file recovery
+path for #292. It does not establish security-scope release across lifecycle
+events, physical-device or cloud-provider recovery, or approved visual references.
 
 ## Operational troubleshooting
 

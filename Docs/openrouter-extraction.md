@@ -32,10 +32,13 @@ Run the worker tests, then deploy through the existing authorized deployment flo
 ```sh
 npm --prefix Backend/openrouter-worker test
 npm --prefix Backend/openrouter-worker run deploy
+node scripts/check-deployed-models.mjs
 ```
 
-This implementation does not deploy the worker or change production secrets.
-Deployment remains a separate release action. A proxy still running the previous
+The read-only verification requires `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN` in the environment. It checks both model allowlists on every
+version currently receiving traffic and fails if the deployment changes mid-check.
+Deployment does not change production secrets. A proxy still running the previous
 worker will return 404 for the extraction route; there is no silent chat fallback.
 
 The app can keep its configured `https://<worker>/v1/chat/completions` endpoint:

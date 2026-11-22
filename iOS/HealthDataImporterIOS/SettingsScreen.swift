@@ -8,6 +8,7 @@ struct SettingsScreen: View {
     @Bindable var faceIDLockController: FaceIDLockController
     @Bindable var ownModel: OwnModelSelectionStore
     @State private var ownModelFailure: String?
+    @State private var isConfiguringModel = false
     @State private var confirmation: Confirmation?
     @State private var installFeedback: InstallFeedback?
     @State private var exportFeedback: ExportFeedback?
@@ -54,12 +55,38 @@ struct SettingsScreen: View {
                     subtitle: "On-device · Private",
                     value: .appleFoundation
                 )
+                #if HDI_HOSTED_MODEL
                 modelChoice(
                     title: "Hosted model",
                     subtitle: settings.tokenizeModelData ? "Tokenized data leaves this device" : "Untokenized data leaves this device",
                     value: .hosted
                 )
-                if settings.modelSelection == .hosted && !ownModel.isEnabled {
+                #endif
+                Button {
+                    isConfiguringModel = true
+                } label: {
+                    HStack {
+                        settingLabel(
+                            ownModel.isEnabled && ownModel.configuration != nil ? "Your Model" : "Configure Model",
+                            subtitle: ownModel.isEnabled
+                                ? (ownModel.configuration?.model ?? "Model unavailable")
+                                : "Connect your own provider"
+                        )
+                        Spacer()
+                        Image(systemName: ownModel.isEnabled || isConfiguringModel ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(ownModel.isEnabled || isConfiguringModel ? Color.accentColor : .secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("model-configure")
+                .accessibilityValue(ownModel.isEnabled || isConfiguringModel ? "Selected" : "Not selected")
+                .accessibilityAddTraits(ownModel.isEnabled || isConfiguringModel ? .isSelected : [])
+
+                #if HDI_HOSTED_MODEL
+                if settings.modelSelection == .hosted && !ownModel.isEnabled && !isConfiguringModel {
                     Picker("Hosted model", selection: $settings.hostedModel) {
                         if settings.hostedModel.modelID == nil {
                             Text("Unavailable model").tag(settings.hostedModel)
@@ -74,26 +101,14 @@ struct SettingsScreen: View {
                         tokenizeModelData: settings.tokenizeModelData
                     )
                 }
-            }
-
-            Section("YOUR MODEL") {
-                NavigationLink {
-                    OwnModelConfigurationScreen(selection: ownModel)
-                } label: {
-                    settingLabel("Configure Your Model", subtitle: ownModel.configuration?.model ?? "Your server and API key")
-                }
-                .accessibilityIdentifier("configure-own-model")
-                if ownModel.configuration != nil || ownModel.isEnabled {
-                    Toggle("Use Your Model", isOn: Binding(
-                        get: { ownModel.isEnabled },
-                        set: { enabled in
-                            do {
-                                if enabled { try ownModel.enable() } else { try ownModel.disable() }
-                                ownModelFailure = nil
-                            } catch { ownModelFailure = "The model could not be accessed securely. Unlock this device or configure it again." }
-                        }
-                    ))
-                    .accessibilityIdentifier("use-own-model")
+                #endif
+                if ownModel.isEnabled || isConfiguringModel {
+                    NavigationLink {
+                        OwnModelConfigurationScreen(selection: ownModel)
+                    } label: {
+                        Text(ownModel.isEnabled ? "Manage Model" : "Configure Model")
+                    }
+                    .accessibilityIdentifier("configure-own-model")
                 }
                 if ownModel.isEnabled {
                     Text(ownModel.resolve(tokenizeModelData: settings.tokenizeModelData) {
@@ -397,9 +412,9 @@ struct SettingsScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 12)
-                Image(systemName: settings.modelSelection == value && !ownModel.isEnabled ? "checkmark.circle.fill" : "circle")
+                Image(systemName: settings.modelSelection == value && !ownModel.isEnabled && !isConfiguringModel ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(settings.modelSelection == value && !ownModel.isEnabled ? Color.accentColor : .secondary)
+                    .foregroundStyle(settings.modelSelection == value && !ownModel.isEnabled && !isConfiguringModel ? Color.accentColor : .secondary)
                     .accessibilityHidden(true)
             }
             .frame(minHeight: 44)
@@ -407,8 +422,8 @@ struct SettingsScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title), \(subtitle)")
-        .accessibilityValue(settings.modelSelection == value && !ownModel.isEnabled ? "Selected" : "Not selected")
-        .accessibilityAddTraits(settings.modelSelection == value && !ownModel.isEnabled ? .isSelected : [])
+        .accessibilityValue(settings.modelSelection == value && !ownModel.isEnabled && !isConfiguringModel ? "Selected" : "Not selected")
+        .accessibilityAddTraits(settings.modelSelection == value && !ownModel.isEnabled && !isConfiguringModel ? .isSelected : [])
         .accessibilityIdentifier("model-\(value.rawValue)")
     }
 
@@ -425,6 +440,7 @@ struct SettingsScreen: View {
         do {
             try ownModel.disable()
             settings.modelSelection = value
+            isConfiguringModel = false
             ownModelFailure = nil
         } catch { ownModelFailure = "The model selection could not be saved. Try again." }
     }
@@ -553,8 +569,12 @@ private struct OwnModelConfigurationScreen: View {
     @State private var provider: Provider
     @State private var consent: OwnModelSetupController.DestinationConsent?
     @State private var showsConsent = false
+    @State private var catalogConsent: OwnModelSetupController.CatalogConsent?
+    @State private var showsCatalogConsent = false
+    @State private var discoveryTask: Task<Void, Never>?
     @State private var showsRemoval = false
     @State private var failure: String?
+    @State private var failurePresentationID = UUID()
     @State private var testTask: Task<Void, Never>?
     @FocusState private var focusedField: Field?
 
@@ -573,6 +593,15 @@ private struct OwnModelConfigurationScreen: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            configurationForm
+                .onChange(of: failurePresentationID) { _, _ in
+                    proxy.scrollTo("own-setup-error", anchor: .center)
+                }
+        }
+    }
+
+    private var configurationForm: some View {
         Form {
             Section("CONNECTION") {
                 Picker("Provider", selection: $provider) {
@@ -597,17 +626,42 @@ private struct OwnModelConfigurationScreen: View {
                     .submitLabel(.done)
                     .onSubmit { focusedField = nil }
                     .accessibilityIdentifier("own-model-id")
+                if setup.supportsDiscovery {
+                    Button("Find Models", systemImage: "magnifyingglass") {
+                        focusedField = nil
+                        do {
+                            catalogConsent = try setup.catalogConsentRequest()
+                            failure = nil
+                            showsCatalogConsent = true
+                        } catch { presentFailure(error) }
+                    }
+                    .disabled(setup.isDiscovering || setup.state == .testing)
+                    .accessibilityIdentifier("own-find-models")
+                }
+                if setup.isDiscovering {
+                    ProgressView("Loading models")
+                    Button("Cancel Discovery", role: .cancel) { discoveryTask?.cancel() }
+                }
+                if !setup.discoveredModels.isEmpty {
+                    Menu("Choose Model") {
+                        ForEach(setup.discoveredModels) { entry in
+                            Button("\(entry.name) (\(entry.id))") { setup.model = entry.id }
+                        }
+                    }
+                    .accessibilityIdentifier("own-discovered-models")
+                }
+                if let message = setup.discoveryFailure { Text(message).foregroundStyle(.secondary) }
             }
             Section {
                 Text(setup.disclosure).font(.footnote)
-                Button("Test Connection", systemImage: "network") {
+                OwnModelActionButton("Test Connection") {
                     do {
                         consent = try setup.consentRequest()
                         failure = nil
                         showsConsent = true
-                    } catch { failure = safeMessage(error) }
+                    } catch { presentFailure(error) }
                 }
-                .disabled(setup.state == .testing)
+                .disabled(setup.state == .testing || setup.isDiscovering)
                 .accessibilityIdentifier("own-test-connection")
                 if setup.state == .testing {
                     ProgressView("Testing connection")
@@ -617,12 +671,16 @@ private struct OwnModelConfigurationScreen: View {
                 } else if case .failed(let message) = setup.state {
                     Text(message).foregroundStyle(.red)
                 }
-                if let failure { Text(failure).foregroundStyle(.red).accessibilityIdentifier("own-setup-error") }
+                if let failure {
+                    Text(failure).foregroundStyle(.red)
+                        .accessibilityIdentifier("own-setup-error")
+                        .id("own-setup-error")
+                }
             }
             Section {
-                Button("Save Configuration", systemImage: "checkmark") {
+                OwnModelActionButton("Save Configuration") {
                     do { try selection.save(using: setup); dismiss() }
-                    catch { failure = safeMessage(error) }
+                    catch { presentFailure(error) }
                 }
                 .disabled(!setup.canSave)
                 .accessibilityIdentifier("own-save-configuration")
@@ -643,22 +701,40 @@ private struct OwnModelConfigurationScreen: View {
             Button("Test Connection") {
                 guard let consent else { return }
                 do { try setup.confirmDestinationAndBilling(consent) }
-                catch { failure = safeMessage(error); return }
+                catch { presentFailure(error); return }
                 testTask = Task {
                     do { try await setup.testConnection() }
                     catch is CancellationError { }
-                    catch { failure = safeMessage(error) }
+                    catch { presentFailure(error) }
                 }
             }
             Button("Cancel", role: .cancel) { consent = nil }
         } message: { Text(consent?.message ?? "") }
+        .alert("List your OpenRouter models?", isPresented: $showsCatalogConsent) {
+            Button("Find Models") {
+                guard let catalogConsent else { return }
+                discoveryTask = Task {
+                    do { try await setup.discoverModels(after: catalogConsent) }
+                    catch is CancellationError { }
+                    catch { presentFailure(error) }
+                }
+            }
+            Button("Cancel", role: .cancel) { catalogConsent = nil }
+        } message: { Text(catalogConsent?.message ?? "") }
         .confirmationDialog("Remove your model and its saved API key?", isPresented: $showsRemoval, titleVisibility: .visible) {
             Button("Remove Configuration", role: .destructive) {
                 do { try selection.remove(); dismiss() }
-                catch { failure = safeMessage(error) }
+                catch { presentFailure(error) }
             }
         }
-        .onDisappear { testTask?.cancel(); setup.cancel() }
+        .onDisappear { testTask?.cancel(); discoveryTask?.cancel(); setup.cancel() }
+    }
+
+    private func presentFailure(_ error: Error) {
+        focusedField = nil
+        failure = safeMessage(error)
+        // A repeated validation message still needs to return to the visible error row.
+        failurePresentationID = UUID()
     }
 
     private func safeMessage(_ error: Error) -> String {
@@ -699,6 +775,31 @@ struct HostedModelDisclosure: View {
         .font(.footnote)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("hosted-model-disclosure")
+    }
+}
+
+private struct OwnModelActionButton: View {
+    let title: String
+    let action: () -> Void
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .lineLimit(2)
+                .minimumScaleFactor(0.5)
+                .frame(maxWidth: .infinity)
+        }
+        .font(.body)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .frame(minHeight: 50)
+        .listRowBackground(Color.clear)
     }
 }
 

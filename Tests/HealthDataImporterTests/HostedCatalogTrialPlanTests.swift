@@ -1,6 +1,21 @@
 import Foundation
 import Testing
 
+@Test func hostedWorkbookSelectionIsExactAndDoesNotExpandPaidScope() throws {
+    let catalog = ["google/gemini", "openai/gpt"]
+    #expect(try HostedCatalogTrialPlan.selectedModels(nil, catalog: catalog) == catalog)
+    let selected = try HostedCatalogTrialPlan.selectedModels("google/gemini", catalog: catalog)
+    #expect(selected == ["google/gemini"])
+    let plan = try HostedCatalogTrialPlan(runs: "5", models: selected, documents: ["workbook"])
+    #expect(plan.trials.count == 5)
+    #expect(plan.trials.allSatisfy { $0.model == "google/gemini" })
+    for invalid in ["", " ", "google/gemini ", "unknown", "google/gemini,openai/gpt", "$(echo injected)"] {
+        #expect(throws: HostedCatalogTrialPlan.InvalidPlan.self) {
+            try HostedCatalogTrialPlan.selectedModels(invalid, catalog: catalog)
+        }
+    }
+}
+
 @Test func hostedCatalogPlansEveryTrialBeforeExecution() throws {
     let plan = try HostedCatalogTrialPlan(runs: "3", models: ["gemini", "gpt", "claude"], documents: ["normal", "range"])
     #expect(plan.trials.count == 18)

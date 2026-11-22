@@ -46,11 +46,11 @@ test("Worker lockfile keeps sharp at a patched stable release", async () => {
   ]);
   const sharp = lockfile.packages["node_modules/sharp"];
 
-  assert.equal(manifest.overrides?.sharp, "0.35.2");
+  assert.equal(manifest.overrides?.sharp, "0.35.4");
   assert.ok(sharp, "sharp must remain locked for the Worker toolchain");
   assert.ok(
-    compareStableVersions(sharp.version, "0.35.0") >= 0,
-    `sharp ${sharp.version} must be at least the patched 0.35.0 release`,
+    compareStableVersions(sharp.version, "0.35.4") >= 0,
+    `sharp ${sharp.version} must be at least the patched 0.35.4 release`,
   );
 });
 
@@ -61,11 +61,11 @@ test("Worker lockfile keeps undici at a patched stable release", async () => {
   ]);
   const undici = lockfile.packages["node_modules/undici"];
 
-  assert.equal(manifest.overrides?.undici, "7.29.0");
+  assert.equal(manifest.overrides?.undici, "7.29.1");
   assert.ok(undici, "undici must remain locked for the Worker toolchain");
   assert.ok(
-    compareStableVersions(undici.version, "7.29.0") >= 0,
-    `undici ${undici.version} must be at least the patched 7.29.0 release`,
+    compareStableVersions(undici.version, "7.29.1") >= 0,
+    `undici ${undici.version} must be at least the patched 7.29.1 release`,
   );
 });
 

@@ -7,6 +7,24 @@ struct ValidationOutput: Encodable {
     let validation: HealthKitValidationReport
     var documentCompleteness: DocumentCompleteness? = nil
     var partialInputAccepted: Bool? = nil
+    var importProvenance: ImportProvenance? = nil
+}
+
+/// Application-generated metadata, never copied from the model's response.
+public struct ImportProvenance: Codable, Hashable, Sendable {
+    public let version: Int
+    public let provider: String
+    public let model: String?
+    public let onDevice: Bool
+    public let tokenized: Bool
+
+    public init(configuration: LLMConfiguration) {
+        version = 1
+        provider = configuration.provider.rawValue
+        onDevice = configuration.provider == .appleFoundation
+        model = onDevice ? nil : configuration.model
+        tokenized = configuration.tokenizeModelData
+    }
 }
 
 struct HealthKitValidationReport: Encodable {

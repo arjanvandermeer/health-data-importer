@@ -139,13 +139,16 @@ private enum LocalAccountIdentityReader {
     }
 }
 
-private enum MacOSContactsMeCardReader {
-    static func read() async -> (name: String?, dateOfBirth: String?, status: String) {
-        #if os(macOS) && canImport(Contacts)
+enum MacOSContactsMeCardReader {
+    #if os(macOS) && canImport(Contacts)
+    static func read(
+        requestingAccess: ((CNContactStore) async throws -> Bool)? = nil,
+        contactReader: ((CNContactStore, [CNKeyDescriptor]) throws -> CNContact)? = nil
+    ) async -> (name: String?, dateOfBirth: String?, status: String) {
         let store = CNContactStore()
 
         do {
-            let granted = try await requestAccess(store: store)
+            let granted = try await (requestingAccess ?? requestAccess(store:))(store)
             guard granted else {
                 return (nil, nil, "Contacts permission was not granted, so My Card identity was skipped.")
             }
@@ -159,7 +162,7 @@ private enum MacOSContactsMeCardReader {
                 CNContactBirthdayKey
             ] as [CNKeyDescriptor]
 
-            let contact = try store.unifiedMeContactWithKeys(toFetch: keys)
+            let contact = try (contactReader ?? { try $0.unifiedMeContactWithKeys(toFetch: $1) })(store, keys)
             let birthday = isoDate(from: contact.birthday)
             let name = [contact.givenName, contact.middleName, contact.familyName]
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -196,12 +199,8 @@ private enum MacOSContactsMeCardReader {
         } catch {
             return (nil, nil, friendlyStatus(for: error))
         }
-        #else
-        return (nil, nil, "Contacts My Card lookup is unavailable for this build target.")
-        #endif
     }
 
-    #if os(macOS) && canImport(Contacts)
     private static func isoDate(from components: DateComponents?) -> String? {
         guard let components,
               let month = components.month,
@@ -243,24 +242,38 @@ private enum MacOSContactsMeCardReader {
             }
         }
     }
+    #else
+    static func read() async -> (name: String?, dateOfBirth: String?, status: String) {
+        (nil, nil, "Contacts My Card lookup is unavailable for this build target.")
+    }
     #endif
 }
 
-private enum HealthKitDateOfBirthReader {
-    static func read() async -> (dateOfBirth: String?, status: String) {
-        #if canImport(HealthKit)
-        guard HKHealthStore.isHealthDataAvailable() else {
+enum HealthKitDateOfBirthReader {
+    #if canImport(HealthKit)
+    static func read(
+        isHealthDataAvailable: () -> Bool = HKHealthStore.isHealthDataAvailable,
+        characteristicType: () -> HKCharacteristicType? = {
+            HKObjectType.characteristicType(forIdentifier: .dateOfBirth)
+        },
+        storeFactory: () -> HKHealthStore = HKHealthStore.init,
+        requestingAuthorization: ((HKHealthStore, Set<HKSampleType>, Set<HKObjectType>) async throws -> Void)? = nil,
+        componentsReader: ((HKHealthStore) throws -> DateComponents)? = nil
+    ) async -> (dateOfBirth: String?, status: String) {
+        guard isHealthDataAvailable() else {
             return (nil, "HealthKit data is not available on this device.")
         }
 
-        guard let dateOfBirthType = HKObjectType.characteristicType(forIdentifier: .dateOfBirth) else {
+        guard let dateOfBirthType = characteristicType() else {
             return (nil, "HealthKit date of birth characteristic type is unavailable.")
         }
 
-        let healthStore = HKHealthStore()
+        let healthStore = storeFactory()
         do {
-            try await healthStore.requestAuthorization(toShare: [], read: [dateOfBirthType])
-            let components = try healthStore.dateOfBirthComponents()
+            try await (requestingAuthorization ?? { try await $0.requestAuthorization(toShare: $1, read: $2) })(
+                healthStore, [], [dateOfBirthType]
+            )
+            let components = try (componentsReader ?? { try $0.dateOfBirthComponents() })(healthStore)
             guard let year = components.year,
                   let month = components.month,
                   let day = components.day else {
@@ -269,10 +282,12 @@ private enum HealthKitDateOfBirthReader {
 
             return (String(format: "%04d-%02d-%02d", year, month, day), "Read HealthKit date of birth.")
         } catch {
-            return (nil, "Could not read HealthKit date of birth: \(error.localizedDescription)")
+            return (nil, "HealthKit date of birth could not be read, so that identity source was skipped.")
         }
-        #else
-        return (nil, "HealthKit framework is not available for this build target.")
-        #endif
     }
+    #else
+    static func read() async -> (dateOfBirth: String?, status: String) {
+        return (nil, "HealthKit framework is not available for this build target.")
+    }
+    #endif
 }

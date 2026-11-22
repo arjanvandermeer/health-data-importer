@@ -140,16 +140,27 @@ enum ObservationCandidateExtractor {
             range: NSRange(line.startIndex..., in: line)
         ).compactMap { match in
             guard let labelRange = Range(match.range(at: 1), in: line),
-                  let valueRange = Range(match.range(at: 2), in: line) else {
+                  let valueRange = Range(match.range(at: 3), in: line) else {
                 return nil
             }
 
-            let rawLabel = String(line[labelRange]).trimmingCharacters(in: labelTrimCharacters)
+            var rawLabel = String(line[labelRange]).trimmingCharacters(in: labelTrimCharacters)
             let value = String(line[valueRange])
                 .replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
-            let unit = Range(match.range(at: 3), in: line).map {
-                String(line[$0]).trimmingCharacters(in: .whitespacesAndNewlines)
-            }.flatMap { $0.isEmpty ? nil : $0 }
+            func capturedUnit(_ index: Int) -> String? {
+                Range(match.range(at: index), in: line).map {
+                    String(line[$0]).trimmingCharacters(in: .whitespacesAndNewlines)
+                }.flatMap { $0.isEmpty ? nil : $0 }
+            }
+            let labelUnit = capturedUnit(2)
+            let valueUnit = capturedUnit(4)
+            let unit = valueUnit ?? labelUnit
+            // Conflicting explicit units must not silently select a conversion.
+            // Retaining the qualifier in the name leaves the candidate unsupported.
+            if let labelUnit, let valueUnit,
+               comparableUnit(labelUnit) != comparableUnit(valueUnit) {
+                rawLabel += " " + labelUnit
+            }
             guard isMeasurementName(rawLabel) else {
                 return nil
             }
@@ -177,6 +188,12 @@ enum ObservationCandidateExtractor {
                 deterministicCategory: classification.category
             )
         }
+    }
+
+    private static func comparableUnit(_ unit: String) -> String {
+        let value = unit.hasPrefix("(") && unit.hasSuffix(")")
+            ? String(unit.dropFirst().dropLast()) : unit
+        return value.lowercased().filter { !$0.isWhitespace }
     }
 
     private static func deterministicClassification(
@@ -315,9 +332,11 @@ enum ObservationCandidateExtractor {
     private static let valuePattern = scalarPattern
         + #"(?:[ \t]*(?:/|-|–|—|to)[ \t]*"# + scalarPattern + #")?"#
     private static let unitPattern = #"(?:TOKEN_[A-Z]{4}|%|[A-Za-zµμ°][A-Za-z0-9µμ°²]*(?:[/.^][A-Za-z0-9µμ°²]+)*)"#
+    private static let parenthesizedUnitPattern = #"\([ \t]*"# + unitPattern + #"[ \t]*\)"#
     private static let candidatePattern = #"(?<![A-Za-z0-9_])("#
         + semanticLabelPattern + "|" + textLabelPattern
-        + #")[ \t]*[:=]?[ \t]+("# + valuePattern + #")[ \t]*("# + unitPattern + #")?"#
+        + #")[ \t]*("# + parenthesizedUnitPattern + #")?[ \t]*[:=]?[ \t]+("#
+        + valuePattern + #")[ \t]*("# + parenthesizedUnitPattern + "|" + unitPattern + #")?"#
 }
 
 enum ObservationReconciler {

@@ -37,6 +37,8 @@ enum ImportUITestScenario: String {
     case startupStorageFailure
     case workbookPicker
     case summary
+    case summaryPartial
+    case summaryWithoutOriginal
     case reanalysisReview
 
     static var current: Self? {
@@ -67,7 +69,8 @@ struct ImportUITestScenarioView: View {
                     availability: .available,
                     authenticationResult: true
                 ),
-                dependencies: scenario == .workbookPicker ? Self.workbookPickerDependencies : Self.startupStorageFailureDependencies
+                dependencies: scenario == .workbookPicker ? Self.workbookPickerDependencies : Self.startupStorageFailureDependencies,
+                previewAccess: previewAccess
             )
             .task {
                 guard scenario == .workbookPicker else { return }
@@ -238,14 +241,19 @@ struct ImportUITestScenarioView: View {
                     .frame(maxWidth: ProcessInfo.processInfo.environment["UI_TEST_NARROW_LAYOUT"] == "1" ? 320 : .infinity)
             case .review, .reviewHosted, .reviewDebug, .reviewDebugOff, .reviewReadyOnly, .partialReview:
                 ImportReviewScreen(
-                    result: scenario == .partialReview ? Self.partialReview : (scenario == .reviewReadyOnly ? Self.sampleReadyOnlyReview : Self.sampleReview),
+                    result: ProcessInfo.processInfo.environment["UI_TEST_EMPTY_REVIEW"] == "1" ? Self.emptyReview :
+                        (scenario == .partialReview ? Self.partialReview : (scenario == .reviewReadyOnly ? Self.sampleReadyOnlyReview : Self.sampleReview)),
                     isSubmitting: false,
                     failure: nil,
                     providerCapability: scenario == .reviewHosted ? Self.hostedPreparation.providerCapability : Self.applePreparation.providerCapability,
                     showProcessingDebugButtons: scenario == .reviewDebug,
+                    viewOriginal: { partialAction = "Original file requested" },
                     accept: {},
                     reject: {}
                 )
+                .alert(partialAction ?? "", isPresented: Binding(
+                    get: { partialAction != nil }, set: { if !$0 { partialAction = nil } }
+                )) { Button("OK") { partialAction = nil } }
             case .reviewPushed, .startupStorageFailure, .workbookPicker:
                 EmptyView()
             case .documents:
@@ -315,8 +323,8 @@ struct ImportUITestScenarioView: View {
                     failureMessage: nil,
                     unlock: {}
                 )
-            case .summary:
-                SummaryScreen(file: Self.sampleFile, recordChanged: {}, recordDeleted: {}, reanalyse: { _ in partialAction = "Re-analysis requested" })
+            case .summary, .summaryPartial, .summaryWithoutOriginal:
+                SummaryScreen(file: summaryFile, recordChanged: {}, recordDeleted: {}, reanalyse: { _ in partialAction = "Re-analysis requested" })
                     .alert(partialAction ?? "", isPresented: Binding(get: { partialAction != nil }, set: { if !$0 { partialAction = nil } })) {
                         Button("OK") { partialAction = nil }
                     }
@@ -425,6 +433,14 @@ struct ImportUITestScenarioView: View {
         modelInput: "Weight TOKEN_AAAA TOKEN_AAAB"
     )
 
+    private var summaryFile: StoredImportedFile {
+        switch scenario {
+        case .summaryPartial: Self.partialDatedFile
+        case .summaryWithoutOriginal: Self.sampleFileWithoutOriginal
+        default: Self.sampleFile
+        }
+    }
+
     private static let sampleFile = StoredImportedFile(
         id: UUID(uuidString: "8F7367B4-8B8F-4C2C-A2D3-1CC0B71A3210")!,
         fileName: "Health Check - June 2025.pdf",
@@ -445,6 +461,7 @@ struct ImportUITestScenarioView: View {
         }
         validation["observations"] = observations
         root["validation"] = validation
+        root["importProvenance"] = ["version": 1, "provider": "openrouter", "model": "vendor/test-model-v1", "onDevice": false, "tokenized": true]
         return StoredImportedFile(
             id: UUID(), fileName: "Multi-date report.pdf", documentDate: nil,
             uploadedAt: sampleFile.uploadedAt, storedFileName: "fixture",
@@ -489,6 +506,15 @@ struct ImportUITestScenarioView: View {
         ),
         sourceFileName: "Health Check - June 2025.pdf"
     )
+
+    private static let emptyReview: ImportResultPresentation = {
+        var output = try! JSONSerialization.jsonObject(with: Data(sampleOutput.utf8)) as! [String: Any]
+        output["validation"] = ["summary": ["totalObservations": 0, "accepted": 0, "rejected": 0, "unsupported": 0], "observations": []]
+        output["extraction"] = ["observations": []]
+        return try! ImportResultPresentation(processedImport: .init(
+            output: String(decoding: try! JSONSerialization.data(withJSONObject: output), as: UTF8.self), documentDate: nil
+        ), sourceFileName: "Health Check - June 2025.pdf")
+    }()
 
     private static let sampleWorkbookReview: ImportResultPresentation = {
         var output = try! JSONSerialization.jsonObject(with: Data(sampleOutput.utf8)) as! [String: Any]
@@ -596,6 +622,22 @@ struct ImportUITestScenarioView: View {
     }
     """#
 
+    @MainActor
+    private var previewAccess: DocumentPreviewAccess? {
+        guard scenario == .workbookPicker,
+              ProcessInfo.processInfo.environment["UI_TEST_UNAVAILABLE_ORIGINAL"] == "1" else {
+            return nil
+        }
+        var attempts = 0
+        return DocumentPreviewAccess(canRead: { url in
+            if url.lastPathComponent == "dummy_health_measurements.xlsx" {
+                attempts += 1
+                if attempts == 2 { return false }
+            }
+            return FileManager.default.isReadableFile(atPath: url.path)
+        })
+    }
+
     private static var workbookPickerDependencies: ImportViewModelDependencies {
         let output = sampleWorkbookReview.rawJSON
         return ImportViewModelDependencies(
@@ -698,6 +740,7 @@ private enum UITestScenarioError: LocalizedError {
 private struct SettingsTestScenarioView: View {
     @State private var settings: ImportSettingsStore
     @State private var faceIDLockController: FaceIDLockController
+    @State private var ownModel: OwnModelSelectionStore
     private let installSamples: () throws -> SampleFileInstallResult
 
     init(
@@ -711,11 +754,16 @@ private struct SettingsTestScenarioView: View {
             )
         }
     ) {
-        let settings = ImportSettingsStore(
-            defaults: UserDefaults(
-                suiteName: "HealthDataImporterIOSUITests.\(UUID().uuidString)"
-            )!
-        )
+        let defaults = UserDefaults(suiteName: "HealthDataImporterIOSUITests.\(UUID().uuidString)")!
+        let settings = ImportSettingsStore(defaults: defaults)
+        if ProcessInfo.processInfo.environment["UI_TEST_ACTIVE_OWN_MODEL"] == "1" {
+            let selection: [String: Any] = [
+                "isEnabled": true,
+                "configuration": ["endpoint": "https://example.invalid/v1/chat/completions", "model": "fictional/model"],
+            ]
+            defaults.set(try! JSONSerialization.data(withJSONObject: selection), forKey: "health-data-importer.own-model.selection.v1")
+        }
+        _ownModel = State(initialValue: OwnModelSelectionStore(defaults: defaults))
         settings.requireFaceID = requireFaceID
         settings.enableDeveloperTools = true
         _settings = State(initialValue: settings)
@@ -735,6 +783,7 @@ private struct SettingsTestScenarioView: View {
         SettingsScreen(
             settings: settings,
             faceIDLockController: faceIDLockController,
+            ownModel: ownModel,
             installSamples: installSamples
         )
     }

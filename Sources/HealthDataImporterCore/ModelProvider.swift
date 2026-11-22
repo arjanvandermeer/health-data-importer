@@ -1,6 +1,16 @@
 struct PreparedProviderRequest: Sendable {
     let modelInput: String
     let send: @Sendable () async throws -> ModelProviderExchange
+
+    init(modelInput: String, send: @escaping @Sendable () async throws -> ModelProviderExchange) {
+        self.modelInput = modelInput
+        self.send = {
+            try Task.checkCancellation()
+            let exchange = try await send()
+            try Task.checkCancellation()
+            return exchange
+        }
+    }
 }
 
 struct ModelProviderExchange: Sendable, Equatable {
@@ -10,6 +20,7 @@ struct ModelProviderExchange: Sendable, Equatable {
     let modelDocumentText: String?
 
     init(modelInput: String, rawResponse: String, modelDocumentText: String? = nil) throws {
+        try Task.checkCancellation()
         self.modelInput = modelInput
         self.rawResponse = rawResponse
         self.modelDocumentText = modelDocumentText

@@ -39,6 +39,14 @@ public struct StoredImportedFile: Codable, Hashable, Identifiable, Sendable {
 
     public var hasOriginal: Bool { originalRemovedAt == nil }
 
+    public var importProvenance: ImportProvenance? {
+        struct Envelope: Decodable { let importProvenance: ImportProvenance? }
+        guard let data = processedOutput?.data(using: .utf8),
+              let provenance = try? JSONDecoder().decode(Envelope.self, from: data).importProvenance,
+              provenance.version == 1 else { return nil }
+        return provenance
+    }
+
     public init(
         id: UUID,
         fileName: String,
@@ -172,13 +180,14 @@ public struct ImportedFileStore: @unchecked Sendable {
         rootURL: URL? = nil,
         fileManager: FileManager = .default,
         metadataWriter: @escaping (Data, URL) throws -> Void,
-        fileCopier: @escaping (URL, URL) throws -> Void
+        fileCopier: @escaping (URL, URL) throws -> Void,
+        operationLock: NSLock = NSLock()
     ) throws {
         self.fileManager = fileManager
         self.rootURL = try rootURL ?? Self.defaultRootURL(fileManager: fileManager)
         self.metadataWriter = metadataWriter
         self.fileCopier = fileCopier
-        self.operationLock = NSLock()
+        self.operationLock = operationLock
         try fileManager.createDirectory(at: self.rootURL, withIntermediateDirectories: true)
     }
 
