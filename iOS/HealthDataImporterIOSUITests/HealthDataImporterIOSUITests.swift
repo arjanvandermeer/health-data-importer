@@ -1320,10 +1320,41 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["automatic-import-disclosure"].exists)
     }
 
+    func testReadingAndSafetyCheckShowTheActualModelAndWaitToAnalyze() throws {
+        for checkingSafety in [false, true] {
+            let app = XCUIApplication()
+            app.launchEnvironment["UI_TEST_SCENARIO"] = "processingReading"
+            app.launchEnvironment["UI_TEST_VALIDATE_INPUT"] = checkingSafety ? "1" : "0"
+            app.launch()
+            let context = app.descendants(matching: .any)["processing-model-metadata"]
+            XCTAssertTrue(context.waitForExistence(timeout: 10))
+            XCTAssertEqual(context.label, "Fictional report.pdf, \(checkingSafety ? "Checking safety" : "Reading")")
+            XCTAssertEqual(context.value as? String, "vendor/test-model-v1 · Remote · Your provider · Not tokenized")
+            let ocrComplete = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label == %@", "OCR complete")
+            ).firstMatch
+            XCTAssertEqual(ocrComplete.exists, checkingSafety)
+            let reading = app.descendants(matching: .any)["processing-reading-step"]
+            let model = app.descendants(matching: .any)["processing-model-step"]
+            XCTAssertEqual(reading.value as? String, checkingSafety ? "Complete" : "In progress")
+            XCTAssertEqual(model.value as? String, "Pending")
+            XCTAssertTrue(app.staticTexts[checkingSafety ? "Checking document safety" : "Reading document"].exists)
+            let disclosure = app.descendants(matching: .any)["hosted-model-disclosure"]
+            XCTAssertTrue(disclosure.label.contains("provider.example"))
+            XCTAssertFalse(app.staticTexts["Model analysis in progress"].exists)
+            XCTAssertTrue(app.buttons["cancel-analysis"].exists)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = checkingSafety ? "processing-checking-safety" : "processing-reading-direct-provider"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.terminate()
+        }
+    }
+
     func testHostedModelShowsProcessingDisclosure() throws {
         for (scenario, modelName) in [
             ("processingHosted", "Gemini 2.5 Flash-Lite"),
-            ("processingHostedAlternative", "GPT-4o mini")
+            ("processingHostedAlternative", "GPT-5.4")
         ] {
             try assertVisualState(scenario, rootIdentifier: "processing-screen") { app in
                 let modelMetadata = app.descendants(matching: .any)["processing-model-metadata"]

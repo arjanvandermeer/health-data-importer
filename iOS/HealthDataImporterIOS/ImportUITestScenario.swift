@@ -13,6 +13,7 @@ enum ImportUITestScenario: String {
     case beforeAnalysisHosted
     case beforeAnalysisDebug
     case processing
+    case processingReading
     case processingComplete
     case processingDebug
     case processingHosted
@@ -169,8 +170,7 @@ struct ImportUITestScenarioView: View {
                 ProcessingScreen(
                     state: recoveryState,
                     context: scenario == .partialProcessing ? Self.partialPreparation : Self.applePreparation,
-                    usesHostedModel: false,
-                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
+                    providerCapability: Self.applePreparation.providerCapability,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -182,10 +182,24 @@ struct ImportUITestScenarioView: View {
                 ProcessingScreen(
                     state: .reviewing(Self.sampleReview),
                     context: Self.applePreparation,
-                    usesHostedModel: false,
-                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
+                    providerCapability: Self.applePreparation.providerCapability,
                     showProcessingDebugButtons: false,
                     processingData: Self.sampleReview.processingData,
+                    canRetry: false,
+                    retry: {},
+                    cancel: {},
+                    continueToReview: {}
+                )
+            case .processingReading:
+                let capability = Self.directProcessingCapability
+                let fileName = "Fictional report.pdf"
+                ProcessingScreen(
+                    state: ProcessInfo.processInfo.environment["UI_TEST_VALIDATE_INPUT"] == "1"
+                        ? .validatingInput(fileName: fileName) : .reading(fileName: fileName),
+                    context: nil,
+                    providerCapability: capability,
+                    showProcessingDebugButtons: false,
+                    processingData: nil,
                     canRetry: false,
                     retry: {},
                     cancel: {},
@@ -195,8 +209,7 @@ struct ImportUITestScenarioView: View {
                 ProcessingScreen(
                     state: .extracting(fileName: "Health report.pdf"),
                     context: Self.applePreparation,
-                    usesHostedModel: false,
-                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
+                    providerCapability: Self.applePreparation.providerCapability,
                     showProcessingDebugButtons: true,
                     processingData: nil,
                     canRetry: false,
@@ -208,8 +221,7 @@ struct ImportUITestScenarioView: View {
                 ProcessingScreen(
                     state: .extracting(fileName: "Health report.pdf"),
                     context: Self.hostedPreparation,
-                    usesHostedModel: true,
-                    hostedModelDisplayName: HostedImportModel.gemini.displayName,
+                    providerCapability: Self.hostedPreparation.providerCapability,
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -221,8 +233,9 @@ struct ImportUITestScenarioView: View {
                 ProcessingScreen(
                     state: .extracting(fileName: "Health report.pdf"),
                     context: Self.hostedPreparation,
-                    usesHostedModel: true,
-                    hostedModelDisplayName: "GPT-4o mini",
+                    providerCapability: ImportProviderCapability(configuration: LLMConfiguration(
+                        apiKey: "", model: "openai/gpt-5.4", apiKeySource: "test"
+                    )),
                     showProcessingDebugButtons: false,
                     processingData: nil,
                     canRetry: false,
@@ -426,6 +439,12 @@ struct ImportUITestScenarioView: View {
         originalOCRData: "Weight 72 kg\nTemperature 51 C",
         modelInput: "Weight TOKEN_AAAA TOKEN_AAAB"
     )
+
+    private static let directProcessingCapability = ImportProviderCapability(configuration: LLMConfiguration(
+        apiKey: "", model: "vendor/test-model-v1", apiKeySource: "test",
+        endpoint: URL(string: "https://provider.example/v1/chat/completions")!,
+        tokenizeModelData: false, hostedAuthentication: .directAPIKey
+    ))
 
     private var summaryFile: StoredImportedFile {
         switch scenario {
@@ -696,7 +715,7 @@ struct ImportUITestScenarioView: View {
 private struct FailedAnalysisUITestScenarioView: View {
     let showDebug: Bool
     @State private var viewModel = ImportViewModel(
-        configuration: LLMConfiguration(provider: .openRouter, apiKey: "", model: "test/model", apiKeySource: "test"),
+        configuration: LLMConfiguration(provider: .openRouter, apiKey: "", model: "google/gemini-2.5-flash-lite", apiKeySource: "test"),
         dependencies: ImportViewModelDependencies(
             process: { _, _, _ in
                 // Leave the in-flight state visible beyond XCTest's idle wait.
@@ -723,8 +742,7 @@ private struct FailedAnalysisUITestScenarioView: View {
                     state: viewModel.state,
                     context: nil,
                     selectedFileName: viewModel.selectedFileName,
-                    usesHostedModel: true,
-                    hostedModelDisplayName: "Gemini",
+                    providerCapability: viewModel.providerCapability,
                     showProcessingDebugButtons: showDebug,
                     processingData: nil,
                     canRetry: viewModel.canRetry,
@@ -836,14 +854,16 @@ private struct PushedReviewUITestScenarioView: View {
     @State private var path: [Route] = []
 
     let result: ImportResultPresentation
+    private let providerCapability = ImportProviderCapability(configuration: LLMConfiguration(
+        provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "test"
+    ))
 
     var body: some View {
         NavigationStack(path: $path) {
             ProcessingScreen(
                 state: .extracting(fileName: "Health report.pdf"),
                 context: nil,
-                usesHostedModel: false,
-                hostedModelDisplayName: HostedImportModel.gemini.displayName,
+                providerCapability: providerCapability,
                 showProcessingDebugButtons: false,
                 processingData: nil,
                 canRetry: false,
@@ -861,9 +881,7 @@ private struct PushedReviewUITestScenarioView: View {
                         result: result,
                         isSubmitting: false,
                         failure: nil,
-                        providerCapability: ImportProviderCapability(configuration: LLMConfiguration(
-                            provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "test"
-                        )),
+                        providerCapability: providerCapability,
                         showProcessingDebugButtons: ProcessInfo.processInfo.environment["UI_TEST_REVIEW_LONG"] == "1",
                         accept: {},
                         reject: {}
