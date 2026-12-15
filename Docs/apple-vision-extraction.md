@@ -96,3 +96,12 @@ The existing Health Data Importer Figma file contains the updated editable state
 - [ScaleDown Extract](https://www.figma.com/design/prWLc8sp1mlUMG60eLuy6G/Health-Data-Importer?node-id=347-2)
 - [Cloudflare Clairic](https://www.figma.com/design/prWLc8sp1mlUMG60eLuy6G/Health-Data-Importer?node-id=347-65)
 - [Hosted model picker](https://www.figma.com/design/prWLc8sp1mlUMG60eLuy6G/Health-Data-Importer?node-id=347-123)
+
+## Hosted release dependency
+
+Vision runs locally. Before rolling out the hosted picker, verify the authenticated,
+rate-limited extraction route from [PR #322](https://github.com/arjanvandermeer/health-data-importer/pull/322)
+and run `node scripts/check-deployed-models.mjs` against the active Worker.
+The picker catalog test in `scripts/check-openrouter-models.test.mjs` ties the
+Swift routes to both Worker lists and simulates a stale one-percent deployment.
+Record live verification separately. A passing simulation cannot confirm rollout.

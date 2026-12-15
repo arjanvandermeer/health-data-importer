@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { checkDeployedModels } from "./check-deployed-models.mjs";
 import {
   makeProbeBody,
   parseConfiguredModels,
@@ -124,4 +125,27 @@ test("live failures name the exact model and do not retry", async () => {
     },
   }), new RegExp(`${models[0]}: HTTP 403`));
   assert.equal(calls, 2);
+});
+
+test("app rollout stops when even a one-percent deployment lacks a picker model", async () => {
+  const config = JSON.parse(await readFile(new URL("../Backend/openrouter-worker/wrangler.jsonc", import.meta.url), "utf8"));
+  const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+  const deployment = { deployments: [{ id: "split", versions: ids.map((version_id, i) => ({
+    version_id, percentage: i ? 1 : 99,
+  })) }] };
+  const env = { CLOUDFLARE_ACCOUNT_ID: "a".repeat(32), CLOUDFLARE_API_TOKEN: "test-only" };
+  const verify = minorityModels => checkDeployedModels(config, env, async url => {
+    const id = url.split("/").at(-1);
+    if (id === "deployments") return Response.json({ success: true, result: deployment });
+    assert.ok(ids.includes(id));
+    const bindings = [
+      { name: "ALLOWED_MODELS", type: "plain_text", text: config.vars.ALLOWED_MODELS },
+      { name: "ALLOWED_EXTRACTION_MODELS", type: "plain_text",
+        text: id === ids[1] ? minorityModels : config.vars.ALLOWED_EXTRACTION_MODELS },
+    ];
+    return Response.json({ success: true, result: { id, resources: { bindings } } });
+  });
+  const models = parseConfiguredModels(config, "ALLOWED_EXTRACTION_MODELS");
+  for (const single of models) await assert.rejects(verify(single), /ALLOWED_EXTRACTION_MODELS.*1 missing/);
+  assert.equal((await verify(models.join(","))).versionsChecked, 2);
 });
