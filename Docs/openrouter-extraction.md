@@ -4,7 +4,7 @@ Proxy deployment and app delivery are separate release steps. The app integratio
 is tracked in [PR #321](https://github.com/arjanvandermeer/health-data-importer/pull/321).
 Deploying this Worker alone does not add model choices to an already installed app.
 
-The hosted model picker includes **ScaleDown Extract** (`scaledown/extract`) and
+The companion app in PR #321 adds **ScaleDown Extract** (`scaledown/extract`) and
 **Cloudflare Clairic** (`cloudflare/clairic`). Both use OpenRouter's alpha
 Extractions API, not chat completions. Existing saved model selections are unchanged;
 these selections persist as `scaledown-extract` and `cloudflare-clairic`.
@@ -47,6 +47,9 @@ node scripts/check-deployed-models.mjs
 The read-only verification requires `CLOUDFLARE_ACCOUNT_ID` and
 `CLOUDFLARE_API_TOKEN` in the environment. It checks both model allowlists on every
 version currently receiving traffic and fails if the deployment changes mid-check.
+The verifier rejects a missing extraction list, extra or missing extractors,
+and overlap with the chat catalog before it contacts Cloudflare. A successful
+configuration check cannot establish app availability or model accuracy.
 Deployment does not change production secrets. A proxy still running the previous
 worker will return 404 for the extraction route; there is no silent chat fallback.
 
@@ -136,3 +139,29 @@ Verified API references:
 - [API reference](https://openrouter.ai/docs/api/api-reference/alphaextractions/submit-an-extractions-request)
 - [ScaleDown Extract](https://openrouter.ai/scaledown/extract)
 - [Cloudflare Clairic](https://openrouter.ai/cloudflare/clairic)
+
+
+## Release evidence across the two components
+
+Track deployment and app delivery together in [release #320](https://github.com/arjanvandermeer/health-data-importer/issues/320).
+The [backend task](https://github.com/arjanvandermeer/health-data-importer/issues/323)
+covers the Worker, quota and authentication checks in `test/extractions.test.js`
+and per-version verification in `scripts/check-deployed-models.test.mjs`.
+After approval and deployment, record the verified deployment ID and version
+count before releasing the app. Stop rollout if either list differs.
+
+The [app task](https://github.com/arjanvandermeer/health-data-importer/issues/324)
+owns the following checks in the [companion source snapshot](https://github.com/arjanvandermeer/health-data-importer/tree/fa98c000ff337dfe3890e8160f646b6d636afb0e).
+Repeat them on the final app revision before closing the release.
+
+| App behavior | Implementation | Regression evidence |
+| --- | --- | --- |
+| New installations use Vision and saved Foundation selections survive | ImportSettings.swift and VisionDocumentReader.swift | ImportSettingsTests.swift and VisionDocumentReaderTests.swift |
+| OCR disagreements and ambiguous columns fail closed while repeated rows retain their source | StructuredTableText.swift and SourceEvidenceVerifier.swift | StructuredTableTextTests.swift and VisionDocumentReaderTests.swift |
+| Both picker choices use exact model IDs and source spans | HostedImportModel.swift, OpenRouterExtractionRequest.swift and OpenRouterExtractionAdapter.swift | OpenRouterExtractionTests.swift and OwnModelCatalogTests.swift |
+| Vision works without managed hosting and shows on-device provenance | OwnModelSelectionStore.swift and ImportedDocumentsPresentation.swift | OwnModelSelectionTests.swift and ImportedDocumentsPresentationTests.swift |
+
+Compare the [settings designs](https://www.figma.com/design/prWLc8sp1mlUMG60eLuy6G/Health-Data-Importer?node-id=347-123)
+with the app settings and the limits in `Docs/apple-vision-extraction.md` on the
+app branch. Record the full quality gate, affected iPhone tests, Xcode Cloud
+build start, TestFlight availability and device qualification separately.

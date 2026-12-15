@@ -21,9 +21,16 @@ function activeDeployment(payload) {
 }
 
 export async function checkDeployedModels(configuration, environment, fetchImplementation = fetch) {
-  const keys = ["ALLOWED_MODELS"];
-  if (configuration?.vars?.ALLOWED_EXTRACTION_MODELS !== undefined) keys.push("ALLOWED_EXTRACTION_MODELS");
-  const intended = keys.map(key => ({ key, models: parseConfiguredModels(configuration, key).sort() }));
+  const chat = parseConfiguredModels(configuration);
+  const extraction = parseConfiguredModels(configuration, "ALLOWED_EXTRACTION_MODELS").sort();
+  if (extraction.length !== 2 || extraction[0] !== "cloudflare/clairic" || extraction[1] !== "scaledown/extract"
+      || extraction.some(model => chat.includes(model))) {
+    throw new Error("ALLOWED_EXTRACTION_MODELS must contain only ScaleDown Extract and Clairic, separate from chat.");
+  }
+  const intended = [
+    { key: "ALLOWED_MODELS", models: chat.sort() },
+    { key: "ALLOWED_EXTRACTION_MODELS", models: extraction },
+  ];
   const account = environment.CLOUDFLARE_ACCOUNT_ID;
   const token = environment.CLOUDFLARE_API_TOKEN?.trim();
   const worker = configuration.name;
