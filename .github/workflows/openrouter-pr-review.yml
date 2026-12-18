@@ -104,6 +104,8 @@ jobs:
             "repos/$REPOSITORY/pulls/$number/files?per_page=100" > "$changed_files"
           apple_required="$(node scripts/classify-ci-change-scope.mjs "$changed_files")"
           [[ "$apple_required" == "true" || "$apple_required" == "false" ]]
+          # Reject a scope computed from a different revision during pagination.
+          [[ "$(gh api "repos/$REPOSITORY/pulls/$number" --jq '.head.sha')" == "$head_sha" ]]
           echo "number=$number" >> "$GITHUB_OUTPUT"
           echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
           echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
@@ -150,7 +152,7 @@ jobs:
     if: needs.prepare.result == 'success' && needs.prepare.outputs.apple_required == 'true'
     needs: prepare
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -199,15 +201,16 @@ jobs:
           retention-days: 14
 
   quality:
-    name: PR quality
+    name: PR quality summary
     if: always() && github.event_name != 'schedule' && needs.prepare.result == 'success'
     needs: [prepare, validate-portable, validate-apple]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
+      statuses: write
     steps:
       - name: Enforce trusted PR validation results
+        id: verdict
         env:
           APPLE_REQUIRED: ${{ needs.prepare.outputs.apple_required }}
           PORTABLE_RESULT: ${{ needs.validate-portable.result }}
@@ -218,8 +221,29 @@ jobs:
           if [[ "$APPLE_REQUIRED" == "true" ]]; then
             [[ "$APPLE_RESULT" == "success" ]]
           else
+            [[ "$APPLE_REQUIRED" == "false" ]]
             [[ "$APPLE_RESULT" == "skipped" ]]
           fi
+
+      # The workflow run belongs to the base or dispatch ref. Publish the
+      # verdict on the tested commit, without checking out candidate code.
+      - name: Report PR quality on the tested commit
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          VERDICT: ${{ steps.verdict.outcome }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          state=failure
+          if [[ "$VERDICT" == "success" ]]; then
+            state=success
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+            -f context='PR quality' -f state="$state" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" \
+            --silent
 
   review:
     if: always() && github.event_name != 'schedule' && needs.prepare.result == 'success' && needs.prepare.outputs.review_allowed == 'true'
