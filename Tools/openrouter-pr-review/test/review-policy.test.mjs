@@ -1043,7 +1043,7 @@ test("PR quality publishes the verdict only for the validated SHA", async () => 
   );
   const quality = workflow.slice(workflow.indexOf("  quality:"), workflow.indexOf("  review:"));
   assert.match(quality, /permissions:\n      statuses: write/);
-  assert.doesNotMatch(quality, /uses:|checkout/);
+  assert.doesNotMatch(quality, /\buses:|checkout/);
   assert.match(quality, /HEAD_SHA: \$\{\{ needs.prepare.outputs.head_sha \}\}/);
   assert.match(quality, /VERDICT: \$\{\{ steps.verdict.outcome \}\}/);
   assert.match(quality, /Report PR quality on the tested commit\n        if: always\(\)/);
