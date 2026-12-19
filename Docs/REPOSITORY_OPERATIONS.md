@@ -314,15 +314,27 @@ delayed layout without sleeping or retrying failed tests. Retain the historical
 370-point button versus 102-point root failure in #291; a later passing run does
 not erase it. The complete iOS suite still runs once per quality-gate invocation.
 
+Apple validation has a 60-minute job limit on pull requests and main. For
+manual runs, verify that the required `PR quality` status links to the run
+on the tested PR commit. A successful reviewer job alone does not establish
+approval. The review decision also requires a linked GitHub issue in the PR
+description. Use a non-closing reference for partial work on a broader issue.
+
 Own Model configuration scrolls its inline validation error into view on every
 failure, including an identical retry after scrolling away. Editing focus is
 cleared before revealing the error; safe error copy, destination consent and
 verified-before-save requirements are unchanged. The dark accessibility5
 regression positions Test Connection near the lower viewport edge and requires
 the complete error to become visible on both attempts. The existing three-second
-missing-credentials assertion remains intact. This is bounded runtime coverage
+missing-credentials assertion remains intact. Before the second tap, the
+test uses the error row's frame to move a partially visible message out of
+reach while keeping Test Connection tappable. This is bounded runtime coverage
 for #295, not approval of visual references, VoiceOver ordering, or the separate
 product decisions in #270.
+
+The Files picker can finish switching to Browse after the initial discovery
+deadline. The workbook test allows a separate bounded wait for On My iPhone
+once the Browse tap returns, without tapping Browse a second time.
 
 The workbook Files-picker regression opens the fictional selected workbook via
 the production Import Review Quick Look action, verifies worksheet headers in
