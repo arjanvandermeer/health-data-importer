@@ -211,20 +211,38 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         let error = app.staticTexts["own-setup-error"]
         var firstMessage: String?
 
+        func dragContent(by distance: CGFloat, viewportHeight: CGFloat) {
+            let travel = ownModelPositioningTravel(distance: distance, viewportHeight: viewportHeight)
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: travel)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+
         for attempt in 0..<2 {
             // Keep the action hittable while its following error row is below the viewport.
             for _ in 0..<6 {
                 let frames = try settledOwnModelFrames(in: app, identifier: "own-test-connection", type: .button)
                 let distance = frames.root.minY + frames.root.height * 0.9 - frames.button.midY
                 if abs(distance) <= 8 { break }
-                let travel = ownModelPositioningTravel(distance: distance, viewportHeight: frames.root.height)
-                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: travel)),
-                            withVelocity: .slow, thenHoldForDuration: 0.2)
+                dragContent(by: distance, viewportHeight: frames.root.height)
             }
             let before = try settledOwnModelFrames(in: app, identifier: "own-test-connection", type: .button)
             XCTAssertEqual(before.button.midY, before.root.minY + before.root.height * 0.9, accuracy: 8)
             XCTAssertGreaterThan(before.button.maxY, before.root.maxY - 40)
+            // The 90% position can leave a sliver of the previous message tappable.
+            // Move it below the screen while keeping the action's center on screen.
+            if attempt > 0 {
+                for _ in 0..<3 {
+                    guard error.exists && error.isHittable else { break }
+                    let message = try settledOwnModelFrames(in: app, identifier: "own-setup-error", type: .staticText)
+                    let distance = errorClearanceDistance(errorTop: message.button.minY, screenBottom: app.frame.maxY)
+                    if distance == 0 { break }
+                    dragContent(by: distance, viewportHeight: message.root.height)
+                }
+                let positioned = try settledOwnModelFrames(in: app, identifier: "own-test-connection", type: .button)
+                XCTAssertGreaterThan(positioned.button.maxY, positioned.root.maxY - 40)
+                XCTAssertLessThan(positioned.button.midY, app.frame.maxY)
+            }
             XCTAssertTrue(test.isHittable)
             XCTAssertFalse(error.isHittable, "Attempt \(attempt) must begin with the error out of view.")
             test.tap()
@@ -248,6 +266,21 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         let save = app.buttons["own-save-configuration"]
         XCTAssertTrue(revealFully(save, in: app))
         XCTAssertFalse(save.isEnabled)
+    }
+
+    private func errorClearanceDistance(errorTop: CGFloat, screenBottom: CGFloat) -> CGFloat {
+        max(0, screenBottom + 8 - errorTop)
+    }
+
+    func testRepeatedValidationClearsPartiallyVisibleMessage() {
+        let bottom: CGFloat = 874
+        let buttonCenter = bottom * 0.9
+        let errorTop: CGFloat = 850
+        let distance = errorClearanceDistance(errorTop: errorTop, screenBottom: bottom)
+        let displacement = ownModelPositioningTravel(distance: distance, viewportHeight: bottom) - 10
+        XCTAssertGreaterThanOrEqual(errorTop + displacement, bottom)
+        XCTAssertLessThan(buttonCenter + displacement, bottom)
+        XCTAssertEqual(errorClearanceDistance(errorTop: bottom + 12, screenBottom: bottom), 0)
     }
 
     func testOwnModelPositioningDragMakesProgressPastTouchSlop() {
@@ -1716,13 +1749,16 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         browseReady: () -> Bool,
         openBrowse: () -> Void
     ) -> Bool {
-        let deadline = now() + timeout
+        var deadline = now() + timeout
         var openedBrowse = false
         while now() < deadline {
             if locationReady() { return true }
             if !openedBrowse && browseReady() {
                 openBrowse()
                 openedBrowse = true
+                // A cold Files extension can consume the initial wait during tap().
+                // Give the destination its own bounded wait after navigation.
+                deadline = now() + timeout
             }
             pause()
         }
@@ -1739,6 +1775,22 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         ))
         XCTAssertEqual(taps, 1)
         XCTAssertEqual(elapsed, 9)
+    }
+
+    func testFilesNavigationChecksLocationAfterSlowBrowseTap() {
+        var elapsed: TimeInterval = 0
+        var taps = 0
+        XCTAssertTrue(Self.waitForFilesLocation(
+            now: { elapsed }, pause: { elapsed += 1 },
+            locationReady: { taps == 1 && elapsed >= 19 },
+            browseReady: { elapsed >= 13 },
+            openBrowse: {
+                taps += 1
+                elapsed += 4
+            }
+        ))
+        XCTAssertEqual(taps, 1)
+        XCTAssertEqual(elapsed, 19)
     }
 
     func testFilesNavigationFailsWhenLocationNeverAppears() {
