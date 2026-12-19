@@ -49,14 +49,21 @@ Optional non-secret settings live in `wrangler.jsonc`:
 {
   "vars": {
     "OPENROUTER_MODEL": "google/gemini-2.5-flash-lite",
-    "ALLOWED_MODELS": "google/gemini-2.5-flash-lite,google/gemini-3.8-flash,anthropic/claude-sonnet-5,anthropic/claude-sonnet-5.5,openai/gpt-5.4,openai/gpt-6-luna,openai/gpt-6.1-sol,openai/o3-mini"
+    "ALLOWED_MODELS": "google/gemini-2.5-flash-lite,google/gemini-3.8-flash,anthropic/claude-sonnet-5,anthropic/claude-sonnet-5.5,openai/gpt-5.4,openai/gpt-6-luna,openai/gpt-6.1-sol,openai/o3-mini",
+    "ALLOWED_EXTRACTION_MODELS": "scaledown/extract,cloudflare/clairic"
   }
 }
 ```
 
 `OPENROUTER_MODEL` is the fallback. Every fallback or client-selected model must
 also appear in the comma-separated `ALLOWED_MODELS` list. Add models deliberately
-rather than permitting arbitrary OpenRouter routing.
+rather than permitting arbitrary OpenRouter routing. Chat requests use
+`POST /v1/chat/completions`. ScaleDown Extract and Cloudflare Clairic instead
+require `POST /api/alpha/extractions` and the separate
+`ALLOWED_EXTRACTION_MODELS` list; there is no chat fallback. Both routes require
+the same authentication, browser-origin policy and rate-limit bindings.
+The extraction route accepts text state with text/list fields, not raw assets.
+See [the extraction integration guide](../../Docs/openrouter-extraction.md).
 
 Browser access is disabled by default. To allow one web origin, set an exact
 `ALLOWED_ORIGIN`, such as `https://health-importer.example`. Wildcards are rejected.
@@ -89,11 +96,14 @@ The test command covers `src/**/*.js` and requires 100% line coverage, 100%
 function coverage, and 95% branch coverage. Test and tool files are not counted
 toward those production thresholds.
 
-The SwiftUI app currently points at:
+The local Worker development server listens at:
 
 ```text
 http://127.0.0.1:8787/v1/chat/completions
 ```
+
+Production app builds must use the configured authenticated HTTPS proxy endpoint,
+not this local HTTP address.
 
 For local Worker development, put secrets in `Backend/openrouter-worker/.dev.vars`;
 that file is ignored by Git:
@@ -121,7 +131,7 @@ node scripts/check-deployed-models.mjs
 ```
 
 Use a token with Workers Scripts Read access. The check compares the exact
-`ALLOWED_MODELS` set from `wrangler.jsonc` against **every version receiving
+`ALLOWED_MODELS` and `ALLOWED_EXTRACTION_MODELS` sets from `wrangler.jsonc` against **every version receiving
 traffic**, then confirms the deployment did not change while being inspected.
 Missing models, extra models, invalid evidence and API failures all fail the
 check. It never writes configuration or calls a model, and does not print

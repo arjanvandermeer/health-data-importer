@@ -5,11 +5,13 @@ import { checkDeployedModels } from "./check-deployed-models.mjs";
 const first = "11111111-1111-4111-8111-111111111111";
 const second = "22222222-2222-4222-8222-222222222222";
 const models = "google/gemini-2.5-flash-lite,openai/gpt-6-luna,openai/gpt-6.1-sol";
-const config = { name: "test-worker", vars: { ALLOWED_MODELS: models } };
+const extractors = "scaledown/extract,cloudflare/clairic";
+const config = { name: "test-worker", vars: { ALLOWED_MODELS: models, ALLOWED_EXTRACTION_MODELS: extractors } };
 const env = { CLOUDFLARE_ACCOUNT_ID: "a".repeat(32), CLOUDFLARE_API_TOKEN: "private-test-token" };
 const deployment = (versions = [{ version_id: first, percentage: 100 }]) => ({ deployments: [{ id: "deployment-1", versions }] });
 const version = (id = first, text = models) => ({ id, resources: { bindings: [
   { name: "ALLOWED_MODELS", type: "plain_text", text },
+  { name: "ALLOWED_EXTRACTION_MODELS", type: "plain_text", text: extractors },
   { name: "UNRELATED_SECRET", type: "secret_text" },
 ] } });
 const response = result => Response.json({ success: true, result });
@@ -30,7 +32,7 @@ function sequence(results) {
 test("checks active version bindings, ignoring order and unrelated secrets", async () => {
   const api = sequence([deployment(), version(first, models.split(",").reverse().join(",")), deployment()]);
   assert.deepEqual(await checkDeployedModels(config, env, api.fetch), {
-    deploymentId: "deployment-1", versionsChecked: 1, modelsChecked: 3, passed: true,
+    deploymentId: "deployment-1", versionsChecked: 1, modelsChecked: 5, passed: true,
   });
   assert.ok(api.calls[1].url.endsWith(`/versions/${first}`));
   assert.equal(api.calls.length, 3);
@@ -39,6 +41,29 @@ test("checks active version bindings, ignoring order and unrelated secrets", asy
 test("regression: rejects the stale production allowlist missing both GPT models", async () => {
   const api = sequence([deployment(), version(first, "google/gemini-2.5-flash-lite")]);
   await assert.rejects(checkDeployedModels(config, env, api.fetch), /2 missing, 0 unexpected/);
+});
+
+test("verifies the separate extraction allowlist on every active version", async () => {
+  const key = "ALLOWED_EXTRACTION_MODELS";
+  const active = deployment([{ version_id: first, percentage: 90 }, { version_id: second, percentage: 10 }]);
+  const good = sequence([active, version(first), version(second), active]);
+  assert.deepEqual(await checkDeployedModels(config, env, good.fetch), {
+    deploymentId: "deployment-1", versionsChecked: 2, modelsChecked: 5, passed: true,
+  });
+  const duplicate = version(second);
+  duplicate.resources.bindings.push({ name: key, type: "plain_text", text: extractors });
+  await assert.rejects(checkDeployedModels(config, env, sequence([active, version(), duplicate]).fetch), /unambiguous ALLOWED_EXTRACTION_MODELS/);
+  for (const binding of [null,
+    { name: key, type: "secret_text" },
+    { name: key, type: "plain_text", text: "invalid" },
+    { name: key, type: "plain_text", text: "scaledown/extract" },
+    { name: key, type: "plain_text", text: `${extractors},other/unapproved` }]) {
+    const stale = version(second);
+    stale.resources.bindings = stale.resources.bindings.filter(item => item.name !== key);
+    if (binding) stale.resources.bindings.push(binding);
+    const api = sequence([active, version(first), stale]);
+    await assert.rejects(checkDeployedModels(config, env, api.fetch), /ALLOWED_EXTRACTION_MODELS/);
+  }
 });
 
 test("rejects unexpected models even when every intended model is present", async () => {
@@ -103,4 +128,16 @@ test("redacts transport and API failures", async () => {
       return true;
     });
   }
+});
+
+test("release verification requires both exact extractor IDs before contacting Cloudflare", async () => {
+  const api = sequence([]);
+  for (const value of [undefined, "scaledown/extract", "cloudflare/clairic,other/model",
+    "scaledown/extract,cloudflare/clairic,other/model"]) {
+    const vars = { ALLOWED_MODELS: models, ALLOWED_EXTRACTION_MODELS: value };
+    await assert.rejects(checkDeployedModels({ ...config, vars }, env, api.fetch), /ALLOWED_EXTRACTION_MODELS/);
+  }
+  const overlap = { ...config.vars, ALLOWED_MODELS: models + ",cloudflare/clairic" };
+  await assert.rejects(checkDeployedModels({ ...config, vars: overlap }, env, api.fetch), /separate from chat/);
+  assert.equal(api.calls.length, 0);
 });
