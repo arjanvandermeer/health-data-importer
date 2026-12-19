@@ -3,11 +3,13 @@ import HealthDataImporterCore
 import Observation
 
 public enum ImportModelSelection: String, CaseIterable, Hashable, Sendable {
+    case appleVision
     case appleFoundation
     case hosted
 
     public var processingDetail: String {
         switch self {
+        case .appleVision: "On-device · Private"
         case .appleFoundation: "On-device · Private"
         case .hosted: "Remote · OpenRouter · Tokenized"
         }
@@ -46,7 +48,7 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
     public var tokenizeModelData: Bool
 
     public init(
-        modelSelection: ImportModelSelection = .appleFoundation,
+        modelSelection: ImportModelSelection = .appleVision,
         hostedModel: HostedImportModel = .gemini,
         enableIntermediateScreen: Bool = true,
         enableDeveloperTools: Bool = false,
@@ -64,6 +66,12 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
     }
 
     public func configuration(environment: LLMConfiguration) -> LLMConfiguration {
+        if modelSelection == .appleVision {
+            return LLMConfiguration(
+                provider: .appleVision, apiKey: "", model: "apple-vision", apiKeySource: "on-device",
+                tokenizeModelData: tokenizeModelData
+            )
+        }
         guard modelSelection == .hosted else {
             return LLMConfiguration(
                 provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "on-device",

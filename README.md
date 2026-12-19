@@ -96,7 +96,24 @@ OPENROUTER_ENDPOINT=http://127.0.0.1:8787/v1/chat/completions
 OPENROUTER_PROXY_AUTH_TOKEN=<same value stored in the Worker secret>
 ```
 
-For Apple Foundation Models:
+For non-generative, on-device document extraction (the default for new app settings):
+
+```bash
+LLM_PROVIDER=apple-vision
+```
+
+Apple Vision's `RecognizeDocumentsRequest` reads PDF pages on iOS/macOS 26 or later,
+retaining table cells and page geometry. Header-based code selects measurement
+columns; ambiguous tables are left for review, not guessed. Numeric and known-unit
+disagreements with selectable PDF text stop processing. No language model or cloud
+request is used. Existing saved provider choices are not silently migrated.
+See [Apple Vision extraction](Docs/apple-vision-extraction.md) for limits and tests.
+
+The hosted picker also includes ScaleDown Extract and Cloudflare Clairic through
+OpenRouter's alpha Extractions API. Deploy the updated proxy route before using
+them; see [the OpenRouter deployment changes](Docs/openrouter-extraction.md).
+
+For the existing generative Apple Foundation Models option:
 
 ```bash
 LLM_PROVIDER=apple-foundation
@@ -747,7 +764,9 @@ it is not a fourth option. **Remove Configuration** removes its selected Keychai
 For the OpenRouter preset, **Find Models** offers discovery after a separate
 confirmation to send the draft key to OpenRouter's `/api/v1/models/user` endpoint.
 This account-filtered catalog respects provider preferences/privacy/guardrails;
-the app lists only entries advertising text input/output and structured outputs.
+the app lists entries advertising text input/output and structured outputs, plus
+the two explicitly supported text-input extraction models (ScaleDown Extract and
+Cloudflare Clairic), which use their separate typed-fields API instead of chat.
 Names and exact model identifiers appear together. Discovery sends no documents,
 does not activate a model, and does not replace the fictional connection test.
 Responses are limited to 4 MiB/10,000 entries and a 30-second resource timeout,

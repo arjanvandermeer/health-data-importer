@@ -97,6 +97,8 @@ struct ModelProviderFactory: Sendable {
             return OpenRouterModelProvider()
         case .appleFoundation:
             return AppleFoundationModelProvider()
+        case .appleVision:
+            return AppleVisionModelProvider()
         }
     }
 }

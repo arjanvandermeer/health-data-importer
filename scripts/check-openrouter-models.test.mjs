@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { checkDeployedModels } from "./check-deployed-models.mjs";
 import {
   makeProbeBody,
   parseConfiguredModels,
@@ -11,15 +12,22 @@ import {
 
 const models = ["google/gemini-3.8-flash", "openai/gpt-6-luna"];
 
-test("app catalog and Worker allowlist contain the same model IDs in the same order", async () => {
+test("app catalog and separate Worker allowlists contain the same models on the correct routes", async () => {
   const [source, configuration] = await Promise.all([
     readFile(new URL("../Sources/HealthDataImporterCore/HostedImportModel.swift", import.meta.url), "utf8"),
     readFile(new URL("../Backend/openrouter-worker/wrangler.jsonc", import.meta.url), "utf8").then(JSON.parse),
   ]);
   const modelSwitch = source.match(/public var modelID:[\s\S]+?public var displayName/)?.[0];
   assert.ok(modelSwitch, "HostedImportModel.modelID switch must remain discoverable");
-  const appModels = [...modelSwitch.matchAll(/case \.\w+: "([^"]+\/[^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(parseConfiguredModels(configuration), appModels);
+  const appModels = [...modelSwitch.matchAll(/case \.(\w+): "([^"]+\/[^"]+)"/g)].map((match) => ({ name: match[1], id: match[2] }));
+  const extractionSwitch = source.match(/var usesExtractionsAPI: Bool \{([^}]+)\}/)?.[1];
+  assert.ok(extractionSwitch, "Extraction routing must remain discoverable");
+  const extractionNames = new Set([...extractionSwitch.matchAll(/self == \.(\w+)/g)].map((match) => match[1]));
+  const chatModels = parseConfiguredModels(configuration);
+  const extractionModels = parseConfiguredModels(configuration, "ALLOWED_EXTRACTION_MODELS");
+  assert.deepEqual(chatModels, appModels.filter((model) => !extractionNames.has(model.name)).map((model) => model.id));
+  assert.deepEqual(extractionModels, appModels.filter((model) => extractionNames.has(model.name)).map((model) => model.id));
+  assert.equal(new Set([...chatModels, ...extractionModels]).size, appModels.length, "Each model must have exactly one allowed route");
 });
 
 test("configured models are unique, ordered, and structurally valid", () => {
@@ -117,4 +125,27 @@ test("live failures name the exact model and do not retry", async () => {
     },
   }), new RegExp(`${models[0]}: HTTP 403`));
   assert.equal(calls, 2);
+});
+
+test("app rollout stops when even a one-percent deployment lacks a picker model", async () => {
+  const config = JSON.parse(await readFile(new URL("../Backend/openrouter-worker/wrangler.jsonc", import.meta.url), "utf8"));
+  const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+  const deployment = { deployments: [{ id: "split", versions: ids.map((version_id, i) => ({
+    version_id, percentage: i ? 1 : 99,
+  })) }] };
+  const env = { CLOUDFLARE_ACCOUNT_ID: "a".repeat(32), CLOUDFLARE_API_TOKEN: "test-only" };
+  const verify = minorityModels => checkDeployedModels(config, env, async url => {
+    const id = url.split("/").at(-1);
+    if (id === "deployments") return Response.json({ success: true, result: deployment });
+    assert.ok(ids.includes(id));
+    const bindings = [
+      { name: "ALLOWED_MODELS", type: "plain_text", text: config.vars.ALLOWED_MODELS },
+      { name: "ALLOWED_EXTRACTION_MODELS", type: "plain_text",
+        text: id === ids[1] ? minorityModels : config.vars.ALLOWED_EXTRACTION_MODELS },
+    ];
+    return Response.json({ success: true, result: { id, resources: { bindings } } });
+  });
+  const models = parseConfiguredModels(config, "ALLOWED_EXTRACTION_MODELS");
+  for (const single of models) await assert.rejects(verify(single), /ALLOWED_EXTRACTION_MODELS.*1 missing/);
+  assert.equal((await verify(models.join(","))).versionsChecked, 2);
 });

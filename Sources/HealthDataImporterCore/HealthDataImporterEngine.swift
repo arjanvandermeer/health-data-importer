@@ -180,6 +180,7 @@ struct HealthDataImportPipeline {
     let validateResult: ResultValidator
     let formatResult: ResultFormatter
     var prepareModelRequest: (@Sendable (ImportedDocument, LLMConfiguration) async throws -> PreparedModelExtraction)? = nil
+    var readStructuredDocument: (@Sendable (URL) async throws -> ImportedDocument)? = nil
 
     func prepareImport(
         at fileURL: URL,
@@ -188,7 +189,12 @@ struct HealthDataImportPipeline {
     ) async throws -> PreparedImport {
         await progress(.reading)
         try Task.checkCancellation()
-        let document = try readDocument(fileURL)
+        let document: ImportedDocument
+        if configuration.provider == .appleVision, let readStructuredDocument {
+            document = try await readStructuredDocument(fileURL)
+        } else {
+            document = try readDocument(fileURL)
+        }
         guard document.completeness.omissions.isEmpty else { throw DocumentCompletenessError.tooLong }
         guard !document.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw DocumentCompletenessError.noReadableText
@@ -320,17 +326,20 @@ public struct ProcessingDataRepresentations: Sendable, Equatable, Hashable {
     public let modelInput: String
     public let modelResponse: String
     public let untokenizedData: String
+    public let documentLayoutJSON: String?
 
     public init(
         originalOCRData: String,
         modelInput: String,
         modelResponse: String,
-        untokenizedData: String
+        untokenizedData: String,
+        documentLayoutJSON: String? = nil
     ) {
         self.originalOCRData = originalOCRData
         self.modelInput = modelInput
         self.modelResponse = modelResponse
         self.untokenizedData = untokenizedData
+        self.documentLayoutJSON = documentLayoutJSON
     }
 
     static let empty = ProcessingDataRepresentations(

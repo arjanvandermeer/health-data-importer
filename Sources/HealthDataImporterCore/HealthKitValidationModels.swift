@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 struct ValidationOutput: Encodable {
@@ -20,7 +21,7 @@ public struct ImportProvenance: Codable, Hashable, Sendable {
     public init(configuration: LLMConfiguration) {
         version = 1
         provider = configuration.provider.rawValue
-        onDevice = configuration.provider == .appleFoundation
+        onDevice = configuration.provider != .openRouter
         model = onDevice ? nil : configuration.model
         tokenized = configuration.tokenizeModelData
     }
@@ -87,10 +88,12 @@ enum JSONValue: Encodable, Equatable, Sendable {
             self = .object(try value.mapValues(JSONValue.init(any:)))
         case let value as String:
             self = .string(value)
-        case let value as Bool:
-            self = .bool(value)
         case let value as NSNumber:
-            self = .number(value.doubleValue)
+            if CFGetTypeID(value) == CFBooleanGetTypeID() {
+                self = .bool(value.boolValue)
+            } else {
+                self = .number(value.doubleValue)
+            }
         case _ as NSNull:
             self = .null
         default:

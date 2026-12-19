@@ -14,7 +14,7 @@ public struct ImportProviderCapability: Hashable, Sendable {
     public var privacyDisclosure: String {
         guard isAvailable else { return "Model unavailable. Open Settings to configure a model." }
         guard isUserOwned else {
-            if !isHosted { return "Apple Foundation Models process this document on-device." }
+            if !isHosted { return "\(modelName) processes this document on-device. No document data is sent to a remote provider." }
             return HostedModelPrivacyCopy(selectedModelDisplayName: modelName, tokenizeModelData: tokenizeModelData).disclosureMessage
         }
         return detail + ". " + (tokenizeModelData
@@ -46,6 +46,11 @@ public struct ImportProviderCapability: Hashable, Sendable {
         tokenizeModelData = configuration.tokenizeModelData
         isUserOwned = configuration.provider == .openRouter && configuration.hostedAuthentication == .directAPIKey
         switch configuration.provider {
+        case .appleVision:
+            name = "Apple Vision"
+            modelName = name
+            isHosted = false
+            detail = "On-device document extraction"
         case .appleFoundation:
             name = "Apple Foundation Models"
             modelName = name

@@ -212,7 +212,7 @@ enum CLICommand {
 
     static let usage = """
     Usage:
-      health-data-importer [--provider openrouter|apple-foundation] [--model openrouter/model] [--no-archive | --archive-dir path] [--output path] <file>
+      health-data-importer [--provider openrouter|apple-vision|apple-foundation] [--model openrouter/model] [--no-archive | --archive-dir path] [--output path] <file>
       health-data-importer config
       health-data-importer files list
       health-data-importer files retrieve <id> [destination]
@@ -386,7 +386,7 @@ enum CLIError: LocalizedError {
         case .invalidConfigCommand: "The config command does not accept arguments."
         case .invalidFilesCommand: "Invalid stored-files command."
         case .invalidJSONOutput(let detail): "The completed import did not produce valid JSON: \(detail)"
-        case .invalidProvider(let provider): "Invalid LLM provider: \(provider). Use openrouter or apple-foundation."
+        case .invalidProvider(let provider): "Invalid LLM provider: \(provider). Use openrouter, apple-vision or apple-foundation."
         case .invalidStoredFileID(let id): "Invalid stored file ID: \(id)"
         case .invalidUTF8Output: "The completed import did not produce UTF-8 output."
         case .missingAPIKey: "Missing OPENROUTER_API_KEY for direct OpenRouter access. Set it in the environment, a local .env file, or point OPENROUTER_ENDPOINT at the Cloudflare Worker proxy."

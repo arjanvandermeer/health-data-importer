@@ -45,7 +45,9 @@ import Testing
         "GPT-5.4",
         "GPT-6 Luna",
         "GPT-6.1 Sol",
-        "o3 Mini"
+        "o3 Mini",
+        "ScaleDown Extract",
+        "Cloudflare Clairic"
     ])
 }
 
@@ -99,12 +101,34 @@ import Testing
     let settings = ImportSettingsStore(defaults: defaults)
 
     #expect(settings.snapshot == ImportSettingsSnapshot())
-    #expect(settings.modelSelection == .appleFoundation)
+    #expect(settings.modelSelection == .appleVision)
     #expect(settings.enableIntermediateScreen)
     #expect(!settings.enableDeveloperTools)
     #expect(!settings.showProcessingDebugButtons)
     #expect(!settings.snapshot.processingDebugButtonsEnabled)
     #expect(!settings.requireFaceID)
+}
+
+@MainActor
+@Test func visionSelectionPersistsWithoutMigratingAnExplicitFoundationChoice() {
+    let suite = "ImportSettingsTests.vision.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = ImportSettingsStore(defaults: defaults)
+    let environment = LLMConfiguration(apiKey: "not-local", proxyAuthToken: "not-local", model: "ignored", apiKeySource: "test")
+    let configuration = settings.snapshot.configuration(environment: environment)
+    #expect(configuration.provider == .appleVision)
+    #expect(configuration.model == "apple-vision")
+    #expect(configuration.apiKey.isEmpty)
+    #expect(configuration.proxyAuthToken.isEmpty)
+    let capability = ImportProviderCapability(configuration: configuration)
+    #expect(capability.name == "Apple Vision")
+    #expect(!capability.isHosted)
+    #expect(capability.privacyDisclosure.contains("No document data is sent"))
+    settings.modelSelection = .appleFoundation
+    #expect(ImportSettingsStore(defaults: defaults).modelSelection == .appleFoundation)
+    settings.modelSelection = .appleVision
+    #expect(ImportSettingsStore(defaults: defaults).modelSelection == .appleVision)
 }
 
 @MainActor
@@ -175,7 +199,7 @@ import Testing
 
     let settings = ImportSettingsStore(defaults: defaults, keyPrefix: prefix)
 
-    #expect(settings.modelSelection == .appleFoundation)
+    #expect(settings.modelSelection == .appleVision)
     #expect(settings.hostedModel.rawValue == "future-model")
     #expect(settings.hostedModel.modelID == nil)
 }
@@ -204,7 +228,7 @@ func hostedModelsPersistAndRouteExactly(_ model: HostedImportModel) throws {
     #expect(configuration.apiKey.isEmpty)
     #expect(configuration.requiresProxy)
     #expect(configuration.promptOverridePath == environment.promptOverridePath)
-    #expect(ImportSettingsSnapshot().configuration(environment: environment).provider == .appleFoundation)
+    #expect(ImportSettingsSnapshot().configuration(environment: environment).provider == .appleVision)
 }
 
 @MainActor
