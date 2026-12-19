@@ -77,9 +77,15 @@ file described in the primary README.
 Non-secret configuration is in `Backend/openrouter-worker/wrangler.jsonc`:
 
 - `OPENROUTER_MODEL` and `ALLOWED_MODELS` select the proxy models;
+- `ALLOWED_EXTRACTION_MODELS` separately permits ScaleDown Extract and Cloudflare
+  Clairic on `/api/alpha/extractions`; these must not be routed through chat;
 - `GITHUB_REPOSITORY` identifies the one repository that can receive feedback
   dispatches;
 - Cloudflare rate-limit bindings protect model requests.
+
+Deploy the proxy before releasing an app that selects the extraction models. The
+read-only `scripts/check-deployed-models.mjs` check verifies both allowlists on
+every version receiving traffic. See [the extraction deployment guide](openrouter-extraction.md).
 
 Store these with `wrangler secret put`; never place values in `wrangler.jsonc`:
 

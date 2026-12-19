@@ -29,6 +29,16 @@ test("configured models are unique, ordered, and structurally valid", () => {
   assert.throws(() => parseConfiguredModels({ vars: { ALLOWED_MODELS: `${models[0]},${models[0]}` } }), /duplicate/);
 });
 
+test("extraction allowlist has the same validation and cannot be probed as chat", () => {
+  const key = "ALLOWED_EXTRACTION_MODELS";
+  const extractors = ["scaledown/extract", "cloudflare/clairic"];
+  assert.deepEqual(parseConfiguredModels({ vars: { [key]: extractors.join(",") } }, key), extractors);
+  assert.throws(() => parseConfiguredModels({ vars: {} }, key), /must define/);
+  assert.throws(() => parseConfiguredModels({ vars: { [key]: "invalid" } }, key), /invalid/);
+  assert.throws(() => parseConfiguredModels({ vars: { [key]: "scaledown/extract,scaledown/extract" } }, key), /duplicate/);
+  for (const model of extractors) assert.throws(() => makeProbeBody(model), /requires the Extractions API/);
+});
+
 test("probe uses a tiny fictional strict-schema request", () => {
   const body = makeProbeBody(models[0]);
   assert.equal(body.model, models[0]);

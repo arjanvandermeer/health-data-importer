@@ -8,22 +8,25 @@ const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
 export const PROBE_MAX_TOKENS = 128;
 
-export function parseConfiguredModels(configuration) {
-  const configured = configuration?.vars?.ALLOWED_MODELS;
+export function parseConfiguredModels(configuration, key = "ALLOWED_MODELS") {
+  const configured = configuration?.vars?.[key];
   if (typeof configured !== "string") {
-    throw new Error("wrangler.jsonc must define vars.ALLOWED_MODELS.");
+    throw new Error(`wrangler.jsonc must define vars.${key}.`);
   }
   const models = configured.split(",").map((model) => model.trim()).filter(Boolean);
   if (models.length === 0 || models.some((model) => !/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._:-]*$/i.test(model))) {
-    throw new Error("vars.ALLOWED_MODELS contains an invalid model identifier.");
+    throw new Error(`vars.${key} contains an invalid model identifier.`);
   }
   if (new Set(models).size !== models.length) {
-    throw new Error("vars.ALLOWED_MODELS contains a duplicate model identifier.");
+    throw new Error(`vars.${key} contains a duplicate model identifier.`);
   }
   return models;
 }
 
 export function makeProbeBody(model) {
+  if (["scaledown/extract", "cloudflare/clairic"].includes(model)) {
+    throw new Error("This model requires the Extractions API, not a chat probe.");
+  }
   return {
     model,
     messages: [{ role: "user", content: "Return JSON with ok set to true." }],
