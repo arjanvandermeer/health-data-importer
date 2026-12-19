@@ -83,6 +83,7 @@ test("the authoritative gate and both Apple workflows enforce and retain iOS tes
   assert.doesNotMatch(gate, /CODE_SIGNING_ALLOWED=NO|generic\/platform=iOS Simulator/);
   for (const filename of ["ci.yml", "openrouter-pr-review.yml"]) {
     const workflow = readFileSync(path.join(root, ".github/workflows", filename), "utf8");
+    assert.match(workflow, /runs-on: macos-latest\n    timeout-minutes: 60\n/);
     assert.match(workflow, /QUALITY_SCOPE: apple\n\s+QUALITY_ARTIFACTS_DIR:/);
     assert.match(workflow, /name: Retain iOS test results\n\s+if: always\(\)\n\s+uses: actions\/upload-artifact@[a-f0-9]{40}/);
     assert.match(workflow, /path: \$\{\{ runner.temp \}\}\/quality-artifacts/);

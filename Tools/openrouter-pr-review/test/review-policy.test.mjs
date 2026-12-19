@@ -1035,3 +1035,42 @@ function regressionDecision(fixture) {
   const category = Object.entries(result.blockers).find(([, values]) => values.length > 0)?.[0] ?? "none";
   return { decision: result.decision, category, evidence: result.deterministicBlockers.join(" ") };
 }
+
+test("PR quality publishes the verdict only for the validated SHA", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const workflow = await readFile(
+    new URL("../../../.github/workflows/openrouter-pr-review.yml", import.meta.url), "utf8"
+  );
+  const quality = workflow.slice(workflow.indexOf("  quality:"), workflow.indexOf("  review:"));
+  assert.match(quality, /permissions:\n      statuses: write/);
+  assert.doesNotMatch(quality, /\buses:|checkout/);
+  assert.match(quality, /HEAD_SHA: \$\{\{ needs.prepare.outputs.head_sha \}\}/);
+  assert.match(quality, /VERDICT: \$\{\{ steps.verdict.outcome \}\}/);
+  assert.match(quality, /Report PR quality on the tested commit\n        if: always\(\)/);
+  const [validate, report] = [...quality.matchAll(/run: \|\n((?:          .*\n)+)/g)]
+    .map(match => match[1]);
+  const sha = "a".repeat(40);
+  for (const [required, portable, apple, expected] of [
+    ["true", "success", "success", "success"],
+    ["true", "success", "cancelled", "failure"],
+    ["true", "success", "skipped", "failure"],
+    ["false", "success", "skipped", "success"],
+    ["false", "failure", "skipped", "failure"],
+    ["", "success", "skipped", "failure"],
+  ]) {
+    const result = spawnSync("bash", ["-c", validate], {
+      env: { APPLE_REQUIRED: required, PORTABLE_RESULT: portable, APPLE_RESULT: apple }
+    });
+    const posted = spawnSync("bash", ["-c", 'gh() { echo "$@"; }\n' + report], {
+      encoding: "utf8",
+      env: {
+        HEAD_SHA: sha, VERDICT: result.status === 0 ? "success" : "failure",
+        GITHUB_REPOSITORY: "owner/repo", GITHUB_SERVER_URL: "https://github.com",
+        GITHUB_RUN_ID: "23", GITHUB_RUN_ATTEMPT: "2"
+      }
+    });
+    assert.equal(posted.status, 0, posted.stderr);
+    assert.ok(posted.stdout.includes("repos/owner/repo/statuses/" + sha));
+    assert.ok(posted.stdout.includes("context=PR quality -f state=" + expected));
+  }
+});
