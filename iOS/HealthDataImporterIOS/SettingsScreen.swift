@@ -137,16 +137,6 @@ struct SettingsScreen: View {
                 }
             }
 
-            Section("IMPORT WORKFLOW") {
-                Toggle(isOn: $settings.enableIntermediateScreen) {
-                    settingLabel(
-                        "Before analysis",
-                        subtitle: "Pause to confirm the document and model"
-                    )
-                }
-                .accessibilityIdentifier("enable-intermediate-screen")
-            }
-
             Section {
                 Toggle(isOn: requireFaceIDBinding) {
                     settingLabel(

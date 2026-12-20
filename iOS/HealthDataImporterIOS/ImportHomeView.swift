@@ -58,7 +58,7 @@ struct ImportHomeView: View {
             initialValue: ImportViewModel(
                 configuration: resolution.configuration,
                 configurationFailure: resolution.failure,
-                workflowOptions: Self.workflowOptions(for: settings.snapshot),
+                workflowOptions: .automaticReview,
                 dependencies: dependencies
             )
         )
@@ -219,7 +219,7 @@ struct ImportHomeView: View {
                 state: viewModel.state,
                 context: viewModel.activePreparationContext,
                 selectedFileName: viewModel.selectedFileName,
-                backToPreparation: settings.enableIntermediateScreen ? { refreshModelConfiguration(); viewModel.retryImport() } : nil,
+                reviewOriginalOnly: viewModel.canReviewOriginalOnly ? { viewModel.reviewOriginalOnly() } : nil,
                 providerCapability: viewModel.providerCapability,
                 showProcessingDebugButtons: settings.snapshot.processingDebugButtonsEnabled,
                 processingData: viewModel.state.reviewResult?.processingData,
@@ -330,17 +330,11 @@ struct ImportHomeView: View {
         let resolution = Self.configuration(for: settings.snapshot, ownModel: ownModel)
         if pending {
             viewModel.applyPendingPreparationSettings(configuration: resolution.configuration,
-                configurationFailure: resolution.failure, workflowOptions: Self.workflowOptions(for: settings.snapshot))
+                configurationFailure: resolution.failure, workflowOptions: .automaticReview)
         } else {
             viewModel.apply(configuration: resolution.configuration,
-                configurationFailure: resolution.failure, workflowOptions: Self.workflowOptions(for: settings.snapshot))
+                configurationFailure: resolution.failure, workflowOptions: .automaticReview)
         }
-    }
-
-    private static func workflowOptions(for settings: ImportSettingsSnapshot) -> ImportWorkflowOptions {
-        ImportWorkflowOptions(
-            enableIntermediateScreen: settings.enableIntermediateScreen
-        )
     }
 
     private func updateNavigation(for state: ImportWorkflowState) {
@@ -802,6 +796,7 @@ struct ProcessingScreen: View {
     let context: ImportPreparationContext?
     var selectedFileName: String? = nil
     var backToPreparation: (() -> Void)? = nil
+    var reviewOriginalOnly: (() -> Void)? = nil
     let providerCapability: ImportProviderCapability
     let showProcessingDebugButtons: Bool
     let processingData: ProcessingDataRepresentations?
@@ -1086,13 +1081,19 @@ struct ProcessingScreen: View {
             VStack(spacing: 12) {
                 if let recovery = failure.documentRecovery {
                     Button(action: chooseAnother) {
-                        Text(recovery == .smallerFile ? "Choose a Smaller File" : "Choose Another Copy")
+                        Text(recovery == .smallerFile ? "Choose a Smaller File" : "Select Another File")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
                     .accessibilityIdentifier("choose-replacement-document")
+                    if recovery == .readableCopy, let reviewOriginalOnly {
+                        Button("Continue", action: reviewOriginalOnly)
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                            .accessibilityIdentifier("continue-document-only")
+                    }
                 } else if canRetry {
                     Button(action: retry) {
                         Text("Try Again").frame(maxWidth: .infinity)
@@ -1191,6 +1192,9 @@ struct ImportReviewScreen: View {
     @State private var presentedData: ProcessingDataSheet?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedFilter: ImportReviewFilter = .ready
+    @State private var showMeasurements = false
+
+    private var documentOnly: Bool { !result.isReanalysis && ready.isEmpty }
 
     let result: ImportResultPresentation
     let isSubmitting: Bool
@@ -1238,8 +1242,23 @@ struct ImportReviewScreen: View {
                     if result.completeness.isPartial {
                         DocumentCoverageCard(completeness: result.completeness, title: "Partial document", viewOriginal: viewOriginal)
                     }
-                    outcomeCounts
-                    validationResults
+                    if documentOnly {
+                        Text("No measurements ready for Apple Health")
+                            .font(.headline)
+                            .accessibilityIdentifier("review-no-measurements")
+                        Button(showMeasurements ? "Hide Measurements" : "Show Measurements") {
+                            if !showMeasurements {
+                                selectedFilter = !rejected.isEmpty ? .rejected : !unsupported.isEmpty ? .unsupported : .ready
+                            }
+                            showMeasurements.toggle()
+                        }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("review-show-measurements")
+                    }
+                    if !documentOnly || showMeasurements {
+                        outcomeCounts
+                        validationResults
+                    }
 
                     if showProcessingDebugButtons {
                         processingDataActions
@@ -1332,31 +1351,55 @@ struct ImportReviewScreen: View {
     private var validationResults: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(filteredObservations) { observation in
-                HStack {
-                    if observation.decision == .accepted,
-                       !result.alreadySavedIndices.contains(observation.index) {
-                        Button {
-                            if deselectedIndices.contains(observation.index) { deselectedIndices.remove(observation.index) }
-                            else { deselectedIndices.insert(observation.index) }
-                        } label: {
-                            Image(systemName: selectedIndices.contains(observation.index) ? "checkmark.square.fill" : "square")
-                                .frame(minWidth: 44, minHeight: 44)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        if observation.decision == .accepted,
+                           !result.alreadySavedIndices.contains(observation.index) {
+                            Button {
+                                if deselectedIndices.contains(observation.index) { deselectedIndices.remove(observation.index) }
+                                else { deselectedIndices.insert(observation.index) }
+                            } label: {
+                                Image(systemName: selectedIndices.contains(observation.index) ? "checkmark.square.fill" : "square")
+                                    .frame(minWidth: 44, minHeight: 44)
+                            }
+                            .buttonStyle(.borderless)
+                            .tint(.green)
+                            .disabled(isSubmitting)
+                            .accessibilityLabel("Select \(observation.name)")
+                            .accessibilityValue(selectedIndices.contains(observation.index) ? "Selected" : "Not selected")
+                            .accessibilityIdentifier("select-measurement-\(observation.index)")
                         }
-                        .buttonStyle(.borderless)
-                        .tint(.green)
-                        .disabled(isSubmitting)
-                        .accessibilityLabel("Select \(observation.name)")
-                        .accessibilityValue(selectedIndices.contains(observation.index) ? "Selected" : "Not selected")
-                        .accessibilityIdentifier("select-measurement-\(observation.index)")
+                        ImportObservationRow(
+                            observation: observation,
+                            outcomeTitle: result.alreadySavedIndices.contains(observation.index) ? "Already saved" : selectedFilter.title,
+                            color: selectedFilter.color,
+                            systemImage: selectedFilter.systemImage,
+                            alreadySaved: result.alreadySavedIndices.contains(observation.index),
+                            showsStatusIcon: observation.decision != .accepted || result.alreadySavedIndices.contains(observation.index)
+                        )
                     }
-                    ImportObservationRow(
-                        observation: observation,
-                        outcomeTitle: result.alreadySavedIndices.contains(observation.index) ? "Already saved" : selectedFilter.title,
-                        color: selectedFilter.color,
-                        systemImage: selectedFilter.systemImage,
-                        alreadySaved: result.alreadySavedIndices.contains(observation.index),
-                        showsStatusIcon: observation.decision != .accepted || result.alreadySavedIndices.contains(observation.index)
-                    )
+                    DisclosureGroup("Source for \(observation.name)") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let text = observation.sourceText, !text.isEmpty {
+                                Text(verbatim: text)
+                            } else {
+                                Text("No source excerpt available.")
+                            }
+                            Text("Measurement date: \(observation.measurementDateDescription)")
+                            if let value = observation.canonicalValue, let unit = observation.canonicalUnit {
+                                Text("Normalized: \(value) \(unit)")
+                            }
+                            Text("Exact position unavailable. Compare this result with the original file.")
+                            Button("View Original File", action: viewOriginal)
+                                .frame(minHeight: 44)
+                                .accessibilityIdentifier("source-file-\(observation.index)")
+                        }
+                        .font(.body)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("source-detail-\(observation.index)")
+                    }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("source-toggle-\(observation.index)")
                 }
             }
 
@@ -1403,7 +1446,7 @@ struct ImportReviewScreen: View {
             }
 
             Button(role: .destructive, action: reject) {
-                Text("Reject Import")
+                Text(documentOnly ? "Cancel" : "Reject Import")
                     .frame(maxWidth: .infinity, minHeight: 50)
             }
             .buttonStyle(.bordered)
@@ -1432,6 +1475,7 @@ struct ImportReviewScreen: View {
     }
 
     private var acceptButtonTitle: String {
+        if documentOnly { return "Store Document" }
         if selectedIndices.isEmpty { return "Import Document Only" }
         return "Import \(selectedIndices.count) \(selectedIndices.count == 1 ? "Metric" : "Metrics")"
     }

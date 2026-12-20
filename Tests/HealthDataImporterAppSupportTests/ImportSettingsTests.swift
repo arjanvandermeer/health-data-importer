@@ -102,7 +102,7 @@ import Testing
 
     #expect(settings.snapshot == ImportSettingsSnapshot())
     #expect(settings.modelSelection == .appleVision)
-    #expect(settings.enableIntermediateScreen)
+    #expect(defaults.object(forKey: "health-data-importer.settings.v1.enableIntermediateScreen") == nil)
     #expect(!settings.enableDeveloperTools)
     #expect(!settings.showProcessingDebugButtons)
     #expect(!settings.snapshot.processingDebugButtonsEnabled)
@@ -141,17 +141,17 @@ import Testing
     let settings = ImportSettingsStore(defaults: defaults, keyPrefix: prefix)
     settings.modelSelection = .hosted
     settings.hostedModel = .gemini
-    settings.enableIntermediateScreen = false
+    defaults.set(true, forKey: "\(prefix).enableIntermediateScreen")
     settings.enableDeveloperTools = true
     settings.showProcessingDebugButtons = true
     settings.requireFaceID = true
 
     let reloaded = ImportSettingsStore(defaults: defaults, keyPrefix: prefix)
+    #expect(defaults.object(forKey: "\(prefix).enableIntermediateScreen") == nil)
     #expect(
         reloaded.snapshot == ImportSettingsSnapshot(
             modelSelection: .hosted,
             hostedModel: .gemini,
-            enableIntermediateScreen: false,
             enableDeveloperTools: true,
             showProcessingDebugButtons: true,
             requireFaceID: true

@@ -2055,3 +2055,67 @@ private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
     }
     Issue.record("Timed out waiting for view-model state.")
 }
+
+@MainActor
+@Test func automaticReviewAnalyzesReadablePagesOnceAndWaitsForApproval() async throws {
+    let calls = LockedCounter()
+    let archives = LockedCounter()
+    let coverage = DocumentCompleteness(pages: [.init(number: 1, status: .readable), .init(number: 2, status: .noExtractableText)])
+    let baseline = makeValidatedImport()
+    var root = try #require(JSONSerialization.jsonObject(with: Data(baseline.output.utf8)) as? [String: Any])
+    root["documentCompleteness"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(coverage))
+    let output = String(decoding: try JSONSerialization.data(withJSONObject: root), as: UTF8.self)
+    let dependencies = makeDependencies(prepare: { _, configuration, _ in
+        PreparedImportWorkflow(context: ImportPreparationContext(
+            fileName: "report.pdf", documentType: "pdf", providerCapability: .init(configuration: configuration),
+            originalOCRData: "readable page", modelInput: "prepared request", completeness: coverage
+        ), acceptingPartialInput: { accepted, _ in
+            #expect(accepted)
+            calls.increment()
+            return ProcessedImport(output: output, documentDate: baseline.documentDate)
+        })
+    }, archiveCalls: archives)
+    let model = ImportViewModel(configuration: appSupportTestConfiguration,
+                                workflowOptions: .automaticReview, dependencies: dependencies)
+    model.startImport(at: URL(fileURLWithPath: "/tmp/report.pdf"))
+    await model.waitForCurrentImport()
+    #expect(model.state.reviewResult?.completeness.isPartial == true)
+    #expect(calls.value == 1)
+    #expect(archives.value == 0)
+    model.acceptReview()
+    await model.waitForCurrentImport()
+    #expect(archives.value == 1)
+    model.acceptReview()
+    #expect(archives.value == 1)
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func unreadableOriginalRequiresExplicitStorageAndNeverWritesMeasurements(save: Bool) async {
+    let archives = LockedCounter()
+    let writes = LockedCounter()
+    let url = URL(fileURLWithPath: "/tmp/unreadable.pdf")
+    let model = ImportViewModel(configuration: appSupportTestConfiguration, workflowOptions: .automaticReview,
+        dependencies: makeDependencies(prepare: { _, _, _ in
+            throw DocumentCompletenessError.noReadableText
+        }, archiveCalls: archives, importReadyMetrics: { _ in
+            writes.increment()
+            return HealthKitImportReceipt(objects: [])
+        }))
+    model.startImport(at: url)
+    await model.waitForCurrentImport()
+    #expect(model.canReviewOriginalOnly)
+    model.reviewOriginalOnly()
+    #expect(model.originalDocumentURL == url)
+    #expect(model.state.reviewResult?.observations.isEmpty == true)
+    #expect(archives.value == 0)
+    if save {
+        model.acceptReview()
+        await model.waitForCurrentImport()
+    } else {
+        model.rejectReview()
+    }
+    #expect(archives.value == (save ? 1 : 0))
+    #expect(writes.value == 0)
+    #expect(model.originalDocumentURL == nil)
+}
