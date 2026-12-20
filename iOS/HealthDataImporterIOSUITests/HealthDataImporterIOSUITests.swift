@@ -927,22 +927,13 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertEqual(headline.label, initialHeadline)
     }
 
-    func testAllHomeHeadlinesFitNarrowColumnsAndKeepUploadReachable() throws {
-        let phrases = [
-            "LESS PAPER. MORE YOU.",
-            "YOUR HEALTH. MADE CLEARER.",
-            "YOUR REPORTS. ONE CLEAR PICTURE.",
-            "FROM DOCUMENTS. TO UNDERSTANDING.",
-            "MORE CLARITY. LESS SEARCHING.",
-            "YOUR HEALTH STORY. COMING TOGETHER.",
-            "REPORTS INTO RECORDS.",
-            "BRING YOUR HEALTH INTO FOCUS."
-        ]
-        for (index, phrase) in phrases.enumerated() {
+    func testHomeKeepsUploadReachableAcrossNarrowLayoutsAndLaunches() throws {
+        let phrase = "Import a health report"
+        for index in 0..<8 {
             let app = XCUIApplication()
             app.launchEnvironment["UI_TEST_SCENARIO"] = "uploadEmpty"
             app.launchEnvironment["UI_TEST_NARROW_LAYOUT"] = "1"
-            app.launchEnvironment["UI_TEST_HOME_HEADLINE_INDEX"] = String(index)
+            app.launchArguments += ["-health-data-importer.home.next-headline.v1", String(index)]
             if index == 3 || index == 5 {
                 app.launchEnvironment["UI_TEST_DYNAMIC_TYPE_SIZE"] = "accessibility5"
                 app.launchEnvironment["UI_TEST_COLOR_SCHEME"] = "dark"
@@ -952,6 +943,8 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             let upload = app.buttons["upload-health-document"]
             XCTAssertTrue(headline.waitForExistence(timeout: 10))
             XCTAssertEqual(headline.label, phrase)
+            XCTAssertFalse(app.staticTexts["01 / START HERE"].exists)
+            XCTAssertTrue(app.buttons["home-settings"].exists)
             XCTAssertLessThanOrEqual(headline.frame.width, 272, phrase)
             XCTAssertGreaterThan(headline.frame.height, 44, phrase)
             XCTAssertFalse(app.buttons["view-uploaded-documents"].exists)
