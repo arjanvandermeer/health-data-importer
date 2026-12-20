@@ -16,6 +16,10 @@ import Testing
     #expect(store.resolve(tokenizeModelData: true, allowManagedHostedModel: true) { hosted }.configuration == hosted)
     let apple = LLMConfiguration(provider: .appleFoundation, apiKey: "", model: "apple-foundation", apiKeySource: "on-device")
     #expect(store.resolve(tokenizeModelData: false, allowManagedHostedModel: false) { apple }.configuration == apple)
+    let vision = LLMConfiguration(provider: .appleVision, apiKey: "", model: "apple-vision", apiKeySource: "on-device")
+    let local = store.resolve(tokenizeModelData: false, allowManagedHostedModel: false) { vision }
+    #expect(local.configuration == vision)
+    #expect(local.failure == nil)
     try await fixture.save(store)
     let own = store.resolve(tokenizeModelData: false, allowManagedHostedModel: false) {
         Issue.record("A user-owned model must not resolve shared hosting")

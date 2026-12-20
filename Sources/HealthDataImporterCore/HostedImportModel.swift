@@ -14,10 +14,12 @@ public struct HostedImportModel: RawRepresentable, CaseIterable, Hashable, Senda
     public static let gpt6Luna = Self(rawValue: "gpt-6-luna")
     public static let gpt61Sol = Self(rawValue: "gpt-6.1-sol")
     public static let o3Mini = Self(rawValue: "o3-mini")
+    public static let scaleDownExtract = Self(rawValue: "scaledown-extract")
+    public static let cloudflareClairic = Self(rawValue: "cloudflare-clairic")
     public static let allCases: [Self] = [
         .gemini, .gemini38Flash,
         .claudeSonnet5, .claudeSonnet55,
-        .gpt54, .gpt6Luna, .gpt61Sol, .o3Mini
+        .gpt54, .gpt6Luna, .gpt61Sol, .o3Mini, .scaleDownExtract, .cloudflareClairic
     ]
 
     public var modelID: String? {
@@ -30,6 +32,8 @@ public struct HostedImportModel: RawRepresentable, CaseIterable, Hashable, Senda
         case .gpt6Luna: "openai/gpt-6-luna"
         case .gpt61Sol: "openai/gpt-6.1-sol"
         case .o3Mini: "openai/o3-mini"
+        case .scaleDownExtract: "scaledown/extract"
+        case .cloudflareClairic: "cloudflare/clairic"
         default: nil
         }
     }
@@ -44,6 +48,8 @@ public struct HostedImportModel: RawRepresentable, CaseIterable, Hashable, Senda
         case .gpt6Luna: "GPT-6 Luna"
         case .gpt61Sol: "GPT-6.1 Sol"
         case .o3Mini: "o3 Mini"
+        case .scaleDownExtract: "ScaleDown Extract"
+        case .cloudflareClairic: "Cloudflare Clairic"
         default: "Unavailable model"
         }
     }
@@ -72,11 +78,24 @@ public struct HostedImportModel: RawRepresentable, CaseIterable, Hashable, Senda
         case .gpt6Luna: "Economy option for high-volume extraction"
         case .gpt61Sol: "Candidate for demanding, document-heavy reports"
         case .o3Mini: "Legacy reasoning option for structured reports"
+        case .scaleDownExtract: "Source-span text extraction (alpha)"
+        case .cloudflareClairic: "Typed, source-backed extraction (alpha)"
         default: "Choose an available model in Settings"
         }
     }
 
-    public var stability: String { modelID == nil ? "unavailable" : "versioned" }
+    public var stability: String { modelID == nil ? "unavailable" : usesExtractionsAPI ? "alpha" : "versioned" }
+
+    var usesExtractionsAPI: Bool { self == .scaleDownExtract || self == .cloudflareClairic }
+
+    // Exact canonical slugs verified against OpenRouter's Models API on 2026-11-22.
+    var canonicalExtractionModelID: String? {
+        switch self {
+        case .scaleDownExtract: "scaledown/extract-20260928"
+        case .cloudflareClairic: "cloudflare/clairic-20261029"
+        default: nil
+        }
+    }
 
     public static func find(modelID: String) -> Self? {
         allCases.first { $0.modelID == modelID }

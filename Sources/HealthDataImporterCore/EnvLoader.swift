@@ -44,6 +44,7 @@ public struct LLMConfiguration: Sendable, Equatable {
 
 public enum LLMProvider: String, Sendable {
     case openRouter = "openrouter"
+    case appleVision = "apple-vision"
     case appleFoundation = "apple-foundation"
 
     public init?(configuredValue: String) {
@@ -56,6 +57,8 @@ public enum LLMProvider: String, Sendable {
         switch normalized {
         case "openrouter", "open-router", "remote":
             self = .openRouter
+        case "apple-vision", "vision", "document-recognition":
+            self = .appleVision
         case "apple", "apple-foundation", "apple-foundation-models", "foundation-models", "foundationmodels":
             self = .appleFoundation
         default:

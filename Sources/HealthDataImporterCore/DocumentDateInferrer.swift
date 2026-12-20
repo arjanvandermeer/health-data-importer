@@ -13,6 +13,20 @@ struct SourceDateMatch: Sendable {
 }
 
 enum DocumentDateInferrer {
+    static func leadingDateLength(in text: String) -> Int? {
+        if let date = dateMatches(in: text).first, date.offset == 0,
+           (text as NSString).substring(from: date.length).first?.isWhitespace == true {
+            return date.length
+        }
+        // Recognize masked calendar structure without restoring or changing tokens.
+        let month = "(?:" + monthNumbers.keys.sorted().map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|") + #")\.?"#
+        let token = #"TOKEN_[A-Z]{4}"#
+        let pattern = "^(?:" + token + #"[ \t]+"# + month + #"[ \t]+"# + token
+            + "|" + month + #"[ \t]+"# + token + #",?[ \t]+"# + token + #")(?=[ \t])"#
+        let regex = try! NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+        return regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))?.range.length
+    }
+
     static func dateMatches(in text: String) -> [SourceDateMatch] {
         let regex = try! NSRegularExpression(pattern: datePattern)
         let value = text as NSString

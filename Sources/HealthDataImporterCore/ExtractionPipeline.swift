@@ -80,7 +80,8 @@ struct PreparedModelExtraction: Sendable {
                 originalOCRData: document.securityScanText,
                 modelInput: request.modelInput,
                 modelResponse: exchange.rawResponse,
-                untokenizedData: content
+                untokenizedData: content,
+                documentLayoutJSON: try document.layout?.serialized()
             )
         )
     }

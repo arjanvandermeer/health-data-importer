@@ -123,7 +123,11 @@ public enum PromptInjectionValidator {
         document: ImportedDocument,
         policy: PromptInjectionPolicy = .blockSuspiciousContent
     ) throws -> PromptInjectionValidationOutcome {
-        try validate(text: document.securityScanText, policy: policy)
+        let layoutText = document.layout?.pages.flatMap { page in
+            [page.selectableText ?? ""] + page.lines.map(\.text)
+                + page.tables.flatMap { $0.rows.flatMap { $0.map(\.text) } }
+        }.joined(separator: "\n")
+        return try validate(text: document.securityScanText + (layoutText.map { "\n" + $0 } ?? ""), policy: policy)
     }
 
     @discardableResult

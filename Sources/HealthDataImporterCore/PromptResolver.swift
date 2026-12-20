@@ -25,11 +25,14 @@ public enum PromptSource: Sendable, Equatable {
 }
 
 public enum PromptResolverError: LocalizedError, Sendable, Equatable {
+    case unsupportedForStructuredExtraction
     case explicitOverrideUnreadable(path: String, reason: String)
     case explicitOverrideEmpty(path: String)
 
     public var errorDescription: String? {
         switch self {
+        case .unsupportedForStructuredExtraction:
+            "This extraction method uses fixed fields, not a chat prompt. Remove the prompt override or choose a language model."
         case .explicitOverrideUnreadable(let path, let reason):
             "Unable to read LLM_PROMPT_PATH at \(path): \(reason)"
         case .explicitOverrideEmpty(let path):
@@ -40,6 +43,11 @@ public enum PromptResolverError: LocalizedError, Sendable, Equatable {
 
 public enum PromptResolver {
     public static func resolve(for configuration: LLMConfiguration) throws -> ResolvedPrompt {
+        if configuration.provider == .appleVision
+            || (configuration.provider == .openRouter && HostedImportModel.find(modelID: configuration.model)?.usesExtractionsAPI == true) {
+            guard configuration.promptOverridePath == nil else { throw PromptResolverError.unsupportedForStructuredExtraction }
+            return ResolvedPrompt(content: "", source: .builtInDefault)
+        }
         if let path = configuration.promptOverridePath {
             return try finalized(explicitPromptOverride(path), for: configuration.provider)
         }

@@ -16,6 +16,7 @@ struct ImportedDocument: Sendable {
     let compressionMetadata: DocumentCompressionMetadata
     let securityScanText: String
     let completeness: DocumentCompleteness
+    let layout: DocumentLayout?
 
     init(
         url: URL,
@@ -28,7 +29,8 @@ struct ImportedDocument: Sendable {
         wasTruncated: Bool,
         compressionMetadata: DocumentCompressionMetadata? = nil,
         securityScanText: String? = nil,
-        completeness: DocumentCompleteness = .complete
+        completeness: DocumentCompleteness = .complete,
+        layout: DocumentLayout? = nil
     ) {
         self.url = url
         self.fileName = fileName
@@ -44,6 +46,7 @@ struct ImportedDocument: Sendable {
         )
         self.securityScanText = securityScanText ?? text
         self.completeness = completeness
+        self.layout = layout
     }
 
     func replacing(fileName replacementFileName: String, text replacementText: String) -> ImportedDocument {
@@ -58,7 +61,8 @@ struct ImportedDocument: Sendable {
             wasTruncated: wasTruncated,
             compressionMetadata: compressionMetadata,
             securityScanText: securityScanText,
-            completeness: completeness
+            completeness: completeness,
+            layout: layout
         )
     }
 
@@ -81,6 +85,15 @@ enum DocumentReader {
 
     static func importDocument(from url: URL, platform: DocumentPlatform) throws -> ImportedDocument {
         let extraction = try registry.extract(from: url, platform: platform)
+        return try importedDocument(from: extraction, url: url)
+    }
+
+    static func importVisionDocument(from url: URL, reader: VisionDocumentReader = VisionDocumentReader()) async throws -> ImportedDocument {
+        guard url.pathExtension.lowercased() == "pdf" else { return try importDocument(from: url) }
+        return try importedDocument(from: await reader.extractDocument(from: url), url: url)
+    }
+
+    private static func importedDocument(from extraction: DocumentTextExtraction, url: URL) throws -> ImportedDocument {
         let extracted = extraction.text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
@@ -102,7 +115,8 @@ enum DocumentReader {
             wasTruncated: compressed.metadata.wasCompressed,
             compressionMetadata: compressed.metadata,
             securityScanText: extracted,
-            completeness: extraction.completeness.addingOmissions(from: compressed.metadata, source: extracted)
+            completeness: extraction.completeness.addingOmissions(from: compressed.metadata, source: extracted),
+            layout: extraction.layout
         )
     }
 }

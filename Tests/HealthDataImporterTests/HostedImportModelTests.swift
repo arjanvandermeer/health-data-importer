@@ -11,11 +11,13 @@ import Testing
         "openai/gpt-5.4",
         "openai/gpt-6-luna",
         "openai/gpt-6.1-sol",
-        "openai/o3-mini"
+        "openai/o3-mini",
+        "scaledown/extract",
+        "cloudflare/clairic"
     ])
     #expect(HostedImportModel.allCases.compactMap(\.version) == ["2.5", "3.8", "5", "5.5", "5.4", "6", "6.1", "o3"])
     for model in HostedImportModel.allCases {
-        #expect(model.stability == "versioned")
+        #expect(model.stability == (model.usesExtractionsAPI ? "alpha" : "versioned"))
         #expect(!model.intendedUse.isEmpty)
     }
     let unavailable = HostedImportModel(rawValue: "retired")
@@ -27,7 +29,7 @@ import Testing
     #expect(HostedImportModel.gemini.rawValue == "gemini")
 }
 
-@Test(arguments: HostedImportModel.allCases)
+@Test(arguments: HostedImportModel.allCases.filter { !$0.usesExtractionsAPI })
 func hostedRequestsUseSupportedParametersAndSameStrictSchema(_ model: HostedImportModel) throws {
     let configuration = LLMConfiguration(
         apiKey: "", proxyAuthToken: "proxy-token", model: try #require(model.modelID),
