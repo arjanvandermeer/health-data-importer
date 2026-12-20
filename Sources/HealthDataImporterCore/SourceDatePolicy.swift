@@ -27,15 +27,24 @@ struct SourceDateResolver {
         let isMeasurement: Bool
         let entries: [Entry]
         let headerPriority: Int?
+        var resetsDateScope = false
     }
     private let lines: [Line]
 
     init(source: String) throws {
         let measurementLines = Set(try ObservationCandidateExtractor.extract(from: source).map(\.sourceText))
+        let tableLines = StructuredTableText.analyze(source).tableLineIndices
         var offset = 0
-        lines = source.components(separatedBy: "\n").map { text in
+        lines = source.components(separatedBy: "\n").enumerated().map { lineIndex, text in
             defer { offset += text.utf16.count + 1 }
             let isMeasurement = measurementLines.contains(text.trimmingCharacters(in: .whitespacesAndNewlines))
+            // Structured tables have no supported date column. Dates in comments
+            // or reference cells must not override the surrounding report date.
+            if tableLines.contains(lineIndex) {
+                return Line(offset: offset, length: text.utf16.count + 1, isMeasurement: isMeasurement,
+                            entries: [], headerPriority: nil,
+                            resetsDateScope: !isMeasurement && !DocumentDateInferrer.dateMatches(in: text).isEmpty)
+            }
             let value = text as NSString
             var previousEnd = 0
             let entries = DocumentDateInferrer.dateMatches(in: text).compactMap { match -> Entry? in
@@ -67,6 +76,11 @@ struct SourceDateResolver {
         var priority = Int.max
         var hasMeasurements = false
         for line in lines {
+            if line.resetsDateScope {
+                active = nil
+                priority = Int.max
+                hasMeasurements = false
+            }
             if sourceOffset >= line.offset && sourceOffset < line.offset + line.length {
                 if !line.entries.isEmpty || line.headerPriority != nil { return Self.choose(line.entries) }
                 return active

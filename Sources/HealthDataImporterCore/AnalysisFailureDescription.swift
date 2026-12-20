@@ -11,6 +11,18 @@ public struct AnalysisFailureDescription: Hashable, Sendable {
         case is SpreadsheetReadError:
             message = "This spreadsheet is unreadable or uses unsupported features. Choose an unencrypted XLSX file with values instead of formulas."
             technicalDetails = "Spreadsheet validation failed."
+        case VisionDocumentError.unavailable:
+            message = "Apple Vision document extraction requires iOS 26 or macOS 26. Choose an available extraction method in Settings."
+            technicalDetails = "Vision document recognition unavailable."
+        case VisionDocumentError.sourceDisagreement:
+            message = "Text recognition disagrees with the PDF's values or units. Review the source or choose another extraction method. No results were accepted."
+            technicalDetails = "Vision and PDF source evidence disagree."
+        case VisionDocumentError.unrenderablePage:
+            message = "A PDF page could not be read safely. Try another copy of the document."
+            technicalDetails = "PDF page rendering failed."
+        case VisionDocumentError.ambiguousLayout:
+            message = "The document's table or date layout is ambiguous. Review the source or choose another extraction method. No results were accepted."
+            technicalDetails = "Vision document layout is ambiguous."
         case LLMClientError.modelProviderAuthenticationFailed,
              LLMClientError.proxyAuthenticationFailed,
              LLMClientError.requestFailed(401, _),

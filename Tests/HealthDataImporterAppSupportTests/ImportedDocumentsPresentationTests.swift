@@ -54,12 +54,14 @@ import Testing
 }
 
 @Test func importProvenancePersistsSelectedConfigurationWithoutCredentials() throws {
-    for provider in [LLMProvider.openRouter, .appleFoundation] {
+    for provider in [LLMProvider.openRouter, .appleFoundation, .appleVision] {
         for tokenized in [true, false] {
             let configuration = LLMConfiguration(provider: provider, apiKey: "secret-key",
                 proxyAuthToken: "secret-proxy", model: "vendor/model-version", apiKeySource: "private-path",
                 tokenizeModelData: tokenized)
             let provenance = ImportProvenance(configuration: configuration)
+            #expect(provenance.onDevice == (provider != .openRouter))
+            #expect(provenance.model == (provider == .openRouter ? "vendor/model-version" : nil))
             let encoded = try JSONEncoder().encode(provenance)
             let object = try JSONSerialization.jsonObject(with: encoded)
             let output = try JSONSerialization.data(withJSONObject: ["importProvenance": object])
@@ -68,9 +70,9 @@ import Testing
             let roundTrip = try JSONDecoder().decode(StoredImportedFile.self, from: JSONEncoder().encode(file))
             #expect(roundTrip.importProvenance == provenance)
             #expect(ImportedDocumentsPresentation.importModel(for: roundTrip) ==
-                (provider == .appleFoundation ? "Apple Foundation Models" : "vendor/model-version"))
+                (provider == .appleVision ? "Apple Vision" : provider == .appleFoundation ? "Apple Foundation Models" : "vendor/model-version"))
             #expect(ImportedDocumentsPresentation.importProcessing(for: roundTrip) ==
-                "\(provider == .appleFoundation ? "On-device" : "Hosted") · \(tokenized ? "Tokenized" : "Not tokenized")")
+                "\(provider != .openRouter ? "On-device" : "Hosted") · \(tokenized ? "Tokenized" : "Not tokenized")")
             let serialized = String(decoding: output, as: UTF8.self)
             for secret in ["secret-key", "secret-proxy", "private-path", "endpoint"] {
                 #expect(!serialized.contains(secret))
