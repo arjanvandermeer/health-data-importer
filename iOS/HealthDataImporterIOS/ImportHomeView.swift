@@ -17,8 +17,6 @@ private enum ImportRoute: Hashable {
 }
 
 struct ImportHomeView: View {
-    // Shared across all Home instances so navigation or scene changes never advance the headline.
-    private static let launchHeadline = HomeTimeline.headlineForLaunch(defaults: .standard)
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: ImportViewModel
@@ -72,7 +70,6 @@ struct ImportHomeView: View {
         ZStack {
             NavigationStack(path: $path) {
                 UploadScreen(
-                    headline: Self.launchHeadline,
                     record: HomeRecordSummary(files: viewModel.storedFiles),
                     storageWarning: viewModel.storageWarning,
                     openSettings: {
@@ -442,7 +439,7 @@ struct UploadScreen: View {
     @State private var headlineColumnWidth: CGFloat = 0
     @State private var unwrappedHeadlineWordWidth: CGFloat = 0
 
-    let headline: String
+    private let headline = HomeTimeline.headline
     let record: HomeRecordSummary
     let storageWarning: String?
     let openSettings: () -> Void
@@ -483,8 +480,8 @@ struct UploadScreen: View {
                         .accessibilityAddTraits(.isHeader)
                 }
 
-                timelineSection("01 / START HERE", title: "Add a health document") {
-                    Text("Turn a report into measurements\nyou can keep in Apple Health.")
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Choose a PDF, HTML file or Excel workbook (.xlsx). Review the results and choose which supported measurements to save to Apple Health.")
                         .font(.subheadline)
                         .foregroundStyle(secondary)
                     Button(action: selectDocument) {
@@ -501,8 +498,16 @@ struct UploadScreen: View {
                     .accessibilityIdentifier("upload-health-document")
                 }
 
+                DisclosureGroup("How your report is handled") {
+                    Text("Apple Vision works on this device. Remote models send report content to a provider. Masking can miss personal details. Check your model and file retention settings before uploading. Unreadable pages may leave gaps. Compare values, units and dates with the original before allowing Apple Health to save them.")
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("home-import-guidance")
+                }
+                .accessibilityIdentifier("home-guidance")
+
                 if let latestImport = record.latestImport {
-                    timelineSection("02 / KEEP THE STORY", title: "Your growing record") {
+                    VStack(alignment: .leading, spacing: 4) {
                         let count = record.count == 1 ? "1 report" : "\(record.count) reports"
                         Text("\(count) · Last imported \(latestImport, format: .dateTime.day().month(.abbreviated).year())")
                             .font(.footnote)
@@ -569,29 +574,9 @@ struct UploadScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { unwrappedHeadlineWordWidth = $0 }
     }
 
-    private func timelineSection<Content: View>(
-        _ step: String, title: String, @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(step)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(accent)
-            Text(title)
-                .font(.title2.weight(.medium))
-                .accessibilityAddTraits(.isHeader)
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 24)
-        .overlay(alignment: .leading) {
-            Rectangle().fill(accent).frame(width: 2).accessibilityHidden(true)
-        }
-    }
-
     private var canvas: Color { colorScheme == .dark ? Color(uiColor: .systemBackground) : Color(red: 247/255, green: 247/255, blue: 250/255) }
     private var primary: Color { colorScheme == .dark ? Color.primary : Color(red: 36/255, green: 43/255, blue: 66/255) }
     private var secondary: Color { colorScheme == .dark ? Color.secondary : Color(red: 86/255, green: 93/255, blue: 113/255) }
-    private var accent: Color { colorScheme == .dark ? Color(red: 0.68, green: 0.74, blue: 0.96) : actionFill }
     private var actionFill: Color { Color(red: 89/255, green: 101/255, blue: 168/255) }
     private var panel: Color { colorScheme == .dark ? Color(uiColor: .secondarySystemGroupedBackground) : Color(red: 231/255, green: 233/255, blue: 244/255) }
 }
