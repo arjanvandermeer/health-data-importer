@@ -1111,7 +1111,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["model-appleVision"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["model-appleFoundation"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["model-hosted"].exists)
-            XCTAssertTrue(reveal(app.switches["enable-intermediate-screen"], in: app))
+            XCTAssertFalse(app.switches["enable-intermediate-screen"].exists)
             XCTAssertFalse(app.switches["require-import-review"].exists)
             XCTAssertTrue(reveal(app.switches["require-face-id"], in: app))
             XCTAssertTrue(reveal(app.switches["enable-developer-tools"], in: app))
@@ -1349,7 +1349,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launch()
 
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
-        XCTAssertTrue(reveal(app.switches["enable-intermediate-screen"], in: app))
+        XCTAssertFalse(app.switches["enable-intermediate-screen"].exists)
         XCTAssertFalse(app.switches["require-import-review"].exists)
         XCTAssertFalse(app.staticTexts["After analysis"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["automatic-import-disclosure"].exists)
@@ -1520,6 +1520,12 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             app.launch()
             let original = app.buttons["review-view-original-file"]
             XCTAssertTrue(original.waitForExistence(timeout: 10))
+            if scenario == "reviewReadyOnly" {
+                XCTAssertTrue(app.staticTexts["review-no-measurements"].exists)
+                XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Store Document")
+                XCTAssertEqual(app.buttons["reject-import"].label, "Cancel")
+                XCTAssertTrue(app.buttons["review-show-measurements"].exists)
+            }
             XCTAssertEqual(original.label, "View Original File")
             XCTAssertTrue(original.isHittable)
             let selection = app.buttons["select-measurement-0"]
@@ -1606,9 +1612,7 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         let workbook = app.cells.matching(NSPredicate(format: "label CONTAINS %@", "dummy_health_measurements")).firstMatch
         XCTAssertTrue(workbook.waitForExistence(timeout: 10), app.debugDescription)
         workbook.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
-        let analyzeButton = app.buttons["analyze-document"]
-        XCTAssertTrue(analyzeButton.waitForExistence(timeout: 15), app.debugDescription)
-        analyzeButton.tap()
+        XCTAssertFalse(app.buttons["analyze-document"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["import-review-screen"].waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertEqual(app.buttons["accept-ready-metrics"].label, "Import 60 Metrics")
         let first = app.descendants(matching: .any)["review-observation-0"]
@@ -2197,9 +2201,9 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["settings-screen"].waitForExistence(timeout: 10))
         let before = app.switches["enable-intermediate-screen"]
-        XCTAssertTrue(reveal(before, in: app))
-        XCTAssertTrue(app.staticTexts["IMPORT WORKFLOW"].exists)
-        XCTAssertTrue(app.staticTexts["Before analysis"].exists)
+        XCTAssertFalse(before.exists)
+        XCTAssertFalse(app.staticTexts["IMPORT WORKFLOW"].exists)
+        XCTAssertFalse(app.staticTexts["Before analysis"].exists)
         XCTAssertFalse(app.staticTexts["After analysis"].exists)
         XCTAssertFalse(app.switches["require-import-review"].exists)
         let workflowScreenshot = XCTAttachment(screenshot: app.screenshot())

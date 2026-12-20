@@ -80,6 +80,13 @@ public struct ImportProviderCapability: Hashable, Sendable {
 
 public struct ImportWorkflowOptions: Equatable, Sendable {
     public var enableIntermediateScreen: Bool
+    public var reviewPartialPagesAfterAnalysis = false
+
+    public static var automaticReview: Self {
+        var options = Self()
+        options.reviewPartialPagesAfterAnalysis = true
+        return options
+    }
 
     public init(enableIntermediateScreen: Bool = false) {
         self.enableIntermediateScreen = enableIntermediateScreen
@@ -733,6 +740,29 @@ public final class ImportViewModel {
         }
     }
 
+    public var canReviewOriginalOnly: Bool {
+        state.failure?.documentRecovery == .readableCopy && lastSelectedURL != nil && reanalysisFile == nil
+    }
+
+    public func reviewOriginalOnly() {
+        guard canReviewOriginalOnly, let url = lastSelectedURL else { return }
+        // An unreadable original has no extracted rows, model response or inferred dates.
+        let original = ProcessedImport(
+            output: #"{"documentOnlyReason":"noReadableText","extraction":{"observations":[]},"validation":{"summary":{"totalObservations":0,"accepted":0,"rejected":0,"unsupported":0},"observations":[]}}"#,
+            documentDate: nil
+        )
+        do {
+            let review = try ImportResultPresentation(processedImport: original, sourceFileName: url.lastPathComponent)
+            pendingSourceURL = url
+            pendingProcessedImport = original
+            lastSelectedURL = nil
+            reviewFailure = nil
+            state = .reviewing(review)
+        } catch {
+            state = .failed(ImportWorkflowFailure(analysisError: error))
+        }
+    }
+
     public func continueAnalysis() {
         guard case .awaitingAnalysis = state,
               let pendingPreparation,
@@ -950,7 +980,7 @@ public final class ImportViewModel {
             state = .failed(.init(title: "This document is too long", message: error.localizedDescription, documentRecovery: .smallerFile))
             recordTerminalOutcome(.failed)
         case DocumentCompletenessError.noReadableText:
-            state = .failed(.init(title: "We couldn’t read this document", message: error.localizedDescription, documentRecovery: .readableCopy))
+            state = .failed(.init(title: "No readable text found", message: error.localizedDescription, documentRecovery: .readableCopy))
             recordTerminalOutcome(.failed)
         case let deadline as ImportDeadlineExceeded:
             state = .failed(
@@ -1163,6 +1193,7 @@ public final class ImportViewModel {
         let stopAccess = dependencies.stopSecurityScopedAccess
         guard let configuration else { throw ModelConfigurationUnavailable() }
         let pause = workflowOptions.enableIntermediateScreen
+        let reviewPartial = workflowOptions.reviewPartialPagesAfterAnalysis
         let viewModel = self
         return try await ImportDeadline.run(timeout: dependencies.importTimeout, sleep: dependencies.sleep) {
             let accessGranted = startAccess(url)
@@ -1174,8 +1205,9 @@ public final class ImportViewModel {
             }
             let prepared = try await prepare(url, configuration, progress)
             try Task.checkCancellation()
-            if pause || prepared.context.completeness.isPartial { return .awaiting(prepared) }
-            return .processed(try await prepared.process(progress: progress))
+            let partial = prepared.context.completeness.isPartial
+            if pause || (partial && !reviewPartial) { return .awaiting(prepared) }
+            return .processed(try await prepared.process(acceptingPartialInput: partial, progress: progress))
         }
     }
 

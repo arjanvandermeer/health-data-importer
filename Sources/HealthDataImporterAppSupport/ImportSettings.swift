@@ -41,7 +41,6 @@ public struct HostedModelPrivacyCopy: Equatable, Sendable {
 public struct ImportSettingsSnapshot: Equatable, Sendable {
     public var modelSelection: ImportModelSelection
     public var hostedModel: HostedImportModel
-    public var enableIntermediateScreen: Bool
     public var enableDeveloperTools: Bool
     public var showProcessingDebugButtons: Bool
     public var requireFaceID: Bool
@@ -50,7 +49,6 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
     public init(
         modelSelection: ImportModelSelection = .appleVision,
         hostedModel: HostedImportModel = .gemini,
-        enableIntermediateScreen: Bool = true,
         enableDeveloperTools: Bool = false,
         showProcessingDebugButtons: Bool = false,
         requireFaceID: Bool = false,
@@ -58,7 +56,6 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
     ) {
         self.modelSelection = modelSelection
         self.hostedModel = hostedModel
-        self.enableIntermediateScreen = enableIntermediateScreen
         self.enableDeveloperTools = enableDeveloperTools
         self.showProcessingDebugButtons = showProcessingDebugButtons
         self.requireFaceID = requireFaceID
@@ -101,7 +98,6 @@ public struct ImportSettingsSnapshot: Equatable, Sendable {
 public final class ImportSettingsStore {
     public var modelSelection: ImportModelSelection { didSet { persist() } }
     public var hostedModel: HostedImportModel { didSet { persist() } }
-    public var enableIntermediateScreen: Bool { didSet { persist() } }
     public var enableDeveloperTools: Bool { didSet { persist() } }
     public var showProcessingDebugButtons: Bool { didSet { persist() } }
     public var requireFaceID: Bool { didSet { persist() } }
@@ -114,7 +110,6 @@ public final class ImportSettingsStore {
         ImportSettingsSnapshot(
             modelSelection: modelSelection,
             hostedModel: hostedModel,
-            enableIntermediateScreen: enableIntermediateScreen,
             enableDeveloperTools: enableDeveloperTools,
             showProcessingDebugButtons: showProcessingDebugButtons,
             requireFaceID: requireFaceID,
@@ -128,6 +123,7 @@ public final class ImportSettingsStore {
     ) {
         self.defaults = defaults
         self.keyPrefix = keyPrefix
+        defaults.removeObject(forKey: "\(keyPrefix).enableIntermediateScreen")
         let fallback = ImportSettingsSnapshot()
         tokenizeModelData = Self.boolValue(
             defaults: defaults,
@@ -143,10 +139,6 @@ public final class ImportSettingsStore {
             defaults: defaults,
             key: "\(keyPrefix).hostedModel"
         ) ?? fallback.hostedModel
-        enableIntermediateScreen = Self.boolValue(
-            defaults: defaults,
-            key: "\(keyPrefix).enableIntermediateScreen"
-        ) ?? fallback.enableIntermediateScreen
         enableDeveloperTools = Self.boolValue(
             defaults: defaults,
             key: "\(keyPrefix).enableDeveloperTools"
@@ -165,7 +157,6 @@ public final class ImportSettingsStore {
         defaults.set(tokenizeModelData, forKey: "\(keyPrefix).tokenizeModelData")
         defaults.set(modelSelection.rawValue, forKey: "\(keyPrefix).modelSelection")
         defaults.set(hostedModel.rawValue, forKey: "\(keyPrefix).hostedModel")
-        defaults.set(enableIntermediateScreen, forKey: "\(keyPrefix).enableIntermediateScreen")
         defaults.set(enableDeveloperTools, forKey: "\(keyPrefix).enableDeveloperTools")
         defaults.set(showProcessingDebugButtons, forKey: "\(keyPrefix).showProcessingDebugButtons")
         defaults.set(requireFaceID, forKey: "\(keyPrefix).requireFaceID")
