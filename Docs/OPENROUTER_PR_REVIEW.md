@@ -59,6 +59,12 @@ repository file, workflow variable, pull request, issue, or Actions log.
   `quality-gate.sh` against that candidate checkout. Reviewer-infrastructure
   tests run from the trusted checkout, so PRs created before the reviewer was
   introduced remain compatible.
+- The trusted quality summary explicitly rejects failed validation, invalid
+  Apple-required flags and malformed tested commit IDs. These guards use
+  explicit failure exits rather than relying on `set -e`, including when the
+  workflow regression runs under macOS Bash 3.2. Only successful portable
+  validation plus successful required Apple validation (or an explicitly
+  non-required, skipped Apple job) can publish a successful `PR quality` status.
 - A separate privileged job checks out only the default branch. It fetches the
   PR diff through GitHub's API, calls OpenRouter, applies deterministic policy,
   and submits the review for the exact head SHA. This job runs only when the PR

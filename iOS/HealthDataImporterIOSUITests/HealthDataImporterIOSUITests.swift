@@ -229,15 +229,17 @@ final class HealthDataImporterIOSUITests: XCTestCase {
             let before = try settledOwnModelFrames(in: app, identifier: "own-test-connection", type: .button)
             XCTAssertEqual(before.button.midY, before.root.minY + before.root.height * 0.9, accuracy: 8)
             XCTAssertGreaterThan(before.button.maxY, before.root.maxY - 40)
-            // The 90% position can leave a sliver of the previous message tappable.
-            // Move it below the screen while keeping the action's center on screen.
+            // A gesture can overshoot. Re-observe both rows together before correcting it.
             if attempt > 0 {
-                for _ in 0..<3 {
-                    guard error.exists && error.isHittable else { break }
-                    let message = try settledOwnModelFrames(in: app, identifier: "own-setup-error", type: .staticText)
-                    let distance = errorClearanceDistance(errorTop: message.button.minY, screenBottom: app.frame.maxY)
+                for _ in 0..<6 {
+                    let snapshot = try app.snapshot()
+                    let root = try XCTUnwrap(snapshotElement(in: snapshot, identifier: "own-model-configuration-screen"))
+                    let action = try XCTUnwrap(snapshotElement(in: snapshot, identifier: "own-test-connection", type: .button))
+                    let message = snapshotElement(in: snapshot, identifier: "own-setup-error", type: .staticText)
+                    let distance = errorClearanceDistance(buttonCenter: action.frame.midY,
+                        errorTop: message?.frame.minY, screenBottom: snapshot.frame.maxY)
                     if distance == 0 { break }
-                    dragContent(by: distance, viewportHeight: message.root.height)
+                    dragContent(by: distance, viewportHeight: root.frame.height)
                 }
                 let positioned = try settledOwnModelFrames(in: app, identifier: "own-test-connection", type: .button)
                 XCTAssertGreaterThan(positioned.button.maxY, positioned.root.maxY - 40)
@@ -268,19 +270,48 @@ final class HealthDataImporterIOSUITests: XCTestCase {
         XCTAssertFalse(save.isEnabled)
     }
 
-    private func errorClearanceDistance(errorTop: CGFloat, screenBottom: CGFloat) -> CGFloat {
-        max(0, screenBottom + 8 - errorTop)
+    private func errorClearanceDistance(buttonCenter: CGFloat, errorTop: CGFloat?, screenBottom: CGFloat) -> CGFloat {
+        guard let errorTop else {
+            // Form can omit an off-screen error row, but an overshot action still needs correction.
+            return buttonCenter < screenBottom ? 0 : screenBottom - 8 - buttonCenter
+        }
+        if buttonCenter < screenBottom && errorTop >= screenBottom + 8 { return 0 }
+        // Center the screen edge between the action and error, allowing correction in either direction.
+        return screenBottom - (buttonCenter + errorTop) / 2
     }
 
     func testRepeatedValidationClearsPartiallyVisibleMessage() {
         let bottom: CGFloat = 874
         let buttonCenter = bottom * 0.9
         let errorTop: CGFloat = 850
-        let distance = errorClearanceDistance(errorTop: errorTop, screenBottom: bottom)
+        let distance = errorClearanceDistance(buttonCenter: buttonCenter, errorTop: errorTop, screenBottom: bottom)
         let displacement = ownModelPositioningTravel(distance: distance, viewportHeight: bottom) - 10
         XCTAssertGreaterThanOrEqual(errorTop + displacement, bottom)
         XCTAssertLessThan(buttonCenter + displacement, bottom)
-        XCTAssertEqual(errorClearanceDistance(errorTop: bottom + 12, screenBottom: bottom), 0)
+        XCTAssertEqual(errorClearanceDistance(buttonCenter: buttonCenter, errorTop: bottom + 12, screenBottom: bottom), 0)
+    }
+
+    func testRepeatedValidationCorrectsOffscreenActionAfterOvershoot() {
+        let bottom: CGFloat = 874
+        let buttonCenter: CGFloat = 919.6666666666667
+        let errorTop: CGFloat = 1006
+        let distance = errorClearanceDistance(buttonCenter: buttonCenter, errorTop: errorTop, screenBottom: bottom)
+        XCTAssertLessThan(distance, 0, "Setup must correct an overshot action even when the error is already hidden.")
+        let travel = ownModelPositioningTravel(distance: distance, viewportHeight: bottom)
+        let displacement = max(0, abs(travel) - 10) * (travel < 0 ? -1 : 1)
+        XCTAssertLessThan(buttonCenter + displacement, bottom)
+        XCTAssertGreaterThanOrEqual(errorTop + displacement, bottom + 8)
+    }
+
+    func testRepeatedValidationCorrectsOffscreenActionWithoutErrorSnapshot() {
+        let bottom: CGFloat = 874
+        let buttonCenter: CGFloat = 919.6666666666667
+        let distance = errorClearanceDistance(buttonCenter: buttonCenter, errorTop: nil, screenBottom: bottom)
+        XCTAssertLessThan(distance, 0)
+        let travel = ownModelPositioningTravel(distance: distance, viewportHeight: bottom)
+        let displacement = max(0, abs(travel) - 10) * (travel < 0 ? -1 : 1)
+        XCTAssertLessThan(buttonCenter + displacement, bottom)
+        XCTAssertEqual(errorClearanceDistance(buttonCenter: bottom * 0.9, errorTop: nil, screenBottom: bottom), 0)
     }
 
     func testOwnModelPositioningDragMakesProgressPastTouchSlop() {

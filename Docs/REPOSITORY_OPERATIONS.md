@@ -327,8 +327,17 @@ verified-before-save requirements are unchanged. The dark accessibility5
 regression positions Test Connection near the lower viewport edge and requires
 the complete error to become visible on both attempts. The existing three-second
 missing-credentials assertion remains intact. Before the second tap, the
-test uses the error row's frame to move a partially visible message out of
-reach while keeping Test Connection tappable. This is bounded runtime coverage
+test captures the action and error frames in one accessibility snapshot. At
+most six setup drags target the interval with the action center on screen and
+the old error below it, correcting in either direction after gesture overshoot.
+The hosted #341 failure (action center 919.6667, screen bottom 874) is retained;
+the earlier local pass does not erase it. A deterministic geometry regression
+requires recovery from that off-screen action, including when Form omits the
+off-screen error from its snapshot. The original hidden-error assertion still
+runs before tapping; missing snapshot data is not a visibility waiver. Product
+visibility assertions,
+tolerances and whole-suite enforcement remain unchanged; setup positioning is
+not a retry of failed validation assertions. This is bounded runtime coverage
 for #295, not approval of visual references, VoiceOver ordering, or the separate
 product decisions in #270.
 
