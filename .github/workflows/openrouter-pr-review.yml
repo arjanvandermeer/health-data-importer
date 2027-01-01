@@ -217,12 +217,13 @@ jobs:
           APPLE_RESULT: ${{ needs.validate-apple.result }}
         run: |
           set -euo pipefail
-          [[ "$PORTABLE_RESULT" == "success" ]]
+          # Bash 3.2 does not reliably apply errexit to bare [[ ... ]] checks.
+          [[ "$PORTABLE_RESULT" == "success" ]] || exit 1
           if [[ "$APPLE_REQUIRED" == "true" ]]; then
-            [[ "$APPLE_RESULT" == "success" ]]
+            [[ "$APPLE_RESULT" == "success" ]] || exit 1
           else
-            [[ "$APPLE_REQUIRED" == "false" ]]
-            [[ "$APPLE_RESULT" == "skipped" ]]
+            [[ "$APPLE_REQUIRED" == "false" ]] || exit 1
+            [[ "$APPLE_RESULT" == "skipped" ]] || exit 1
           fi
 
       # The workflow run belongs to the base or dispatch ref. Publish the
@@ -235,7 +236,7 @@ jobs:
           VERDICT: ${{ steps.verdict.outcome }}
         run: |
           set -euo pipefail
-          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
           state=failure
           if [[ "$VERDICT" == "success" ]]; then
             state=success

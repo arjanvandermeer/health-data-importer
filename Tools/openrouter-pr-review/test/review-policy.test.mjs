@@ -1052,15 +1052,25 @@ test("PR quality publishes the verdict only for the validated SHA", async () => 
   const sha = "a".repeat(40);
   for (const [required, portable, apple, expected] of [
     ["true", "success", "success", "success"],
+    ["true", "failure", "success", "failure"],
+    ["true", "success", "failure", "failure"],
     ["true", "success", "cancelled", "failure"],
     ["true", "success", "skipped", "failure"],
     ["false", "success", "skipped", "success"],
     ["false", "failure", "skipped", "failure"],
+    ["false", "cancelled", "skipped", "failure"],
+    ["false", "skipped", "skipped", "failure"],
+    ["false", "", "skipped", "failure"],
+    ["false", "success", "success", "failure"],
     ["", "success", "skipped", "failure"],
+    ["unexpected", "success", "skipped", "failure"],
   ]) {
     const result = spawnSync("bash", ["-c", validate], {
+      encoding: "utf8",
       env: { APPLE_REQUIRED: required, PORTABLE_RESULT: portable, APPLE_RESULT: apple }
     });
+    assert.equal(result.status, expected === "success" ? 0 : 1,
+      `Unexpected verdict for ${JSON.stringify({ required, portable, apple })}: ${result.stderr}`);
     const posted = spawnSync("bash", ["-c", 'gh() { echo "$@"; }\n' + report], {
       encoding: "utf8",
       env: {
@@ -1072,5 +1082,17 @@ test("PR quality publishes the verdict only for the validated SHA", async () => 
     assert.equal(posted.status, 0, posted.stderr);
     assert.ok(posted.stdout.includes("repos/owner/repo/statuses/" + sha));
     assert.ok(posted.stdout.includes("context=PR quality -f state=" + expected));
+  }
+  for (const invalidHead of ["", "a".repeat(39), "G".repeat(40), sha + "/other"]) {
+    const posted = spawnSync("bash", ["-c", 'gh() { echo "$@"; }\n' + report], {
+      encoding: "utf8",
+      env: {
+        HEAD_SHA: invalidHead, VERDICT: "success",
+        GITHUB_REPOSITORY: "owner/repo", GITHUB_SERVER_URL: "https://github.com",
+        GITHUB_RUN_ID: "23", GITHUB_RUN_ATTEMPT: "2"
+      }
+    });
+    assert.equal(posted.status, 1, posted.stderr);
+    assert.equal(posted.stdout, "", "Invalid heads must not publish a status");
   }
 });
