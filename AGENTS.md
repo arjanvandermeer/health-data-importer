@@ -1,3 +1,17 @@
+The primary objective is a reliable end-to-end import
+of medical measurements into Apple Health.
+
+- Do not introduce new features without approval.
+- Do not introduce new dependencies without justification.
+- Prefer simplifying existing code over adding abstractions.
+- Identify the root cause before proposing implementation.
+- Do not silently infer missing medical values, units or dates. In cases where things are assumed, it’s okay to make assumptions but these must be shown to the end user for approval.
+- Preserve privacy, security and source traceability.
+- Demonstrate end-to-end behaviour for every product change.
+- Report code added, removed and remaining complexity.
+- A passing unit-test suite alone does not establish
+  that a product requirement has been satisfied.
+
 # Agent quality contract
 
 Before declaring a code change complete:
