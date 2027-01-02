@@ -126,7 +126,6 @@ struct ImportUITestScenarioView: View {
             switch scenario {
             case .upload, .uploadHosted, .uploadEmpty:
                 UploadScreen(
-                    headline: homeHeadline,
                     record: HomeRecordSummary(files: scenario == .uploadEmpty ? [] :
                         [Self.sampleFileWithoutOriginal, Self.sampleFile]),
                     storageWarning: nil,
@@ -691,11 +690,6 @@ struct ImportUITestScenarioView: View {
             startSecurityScopedAccess: { $0.startAccessingSecurityScopedResource() },
             stopSecurityScopedAccess: { $0.stopAccessingSecurityScopedResource() }
         )
-    }
-
-    private var homeHeadline: String {
-        let index = Int(ProcessInfo.processInfo.environment["UI_TEST_HOME_HEADLINE_INDEX"] ?? "") ?? 0
-        return HomeTimeline.headlines.indices.contains(index) ? HomeTimeline.headlines[index] : HomeTimeline.headlines[0]
     }
 
     private static func homeDependencies(storageFailure: Bool) -> ImportViewModelDependencies {

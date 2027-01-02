@@ -3,28 +3,8 @@ import HealthDataImporterAppSupport
 import HealthDataImporterCore
 import Testing
 
-@Test func homeHeadlineAdvancesInOrderAndWrapsAcrossLaunches() throws {
-    let suite = "HomeTimelineTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let expected = [
-        "LESS PAPER. MORE YOU.",
-        "YOUR HEALTH. MADE CLEARER.",
-        "YOUR REPORTS. ONE CLEAR PICTURE.",
-        "FROM DOCUMENTS. TO UNDERSTANDING.",
-        "MORE CLARITY. LESS SEARCHING.",
-        "YOUR HEALTH STORY. COMING TOGETHER.",
-        "REPORTS INTO RECORDS.",
-        "BRING YOUR HEALTH INTO FOCUS."
-    ]
-
-    for headline in expected + [expected[0]] {
-        let nextLaunch = try #require(UserDefaults(suiteName: suite))
-        #expect(HomeTimeline.headlineForLaunch(defaults: nextLaunch) == headline)
-    }
-    defaults.set(-1, forKey: "health-data-importer.home.next-headline.v1")
-    #expect(HomeTimeline.headlineForLaunch(defaults: defaults) == expected[0])
-    #expect(HomeTimeline.headlineForLaunch(defaults: defaults) == expected[1])
+@Test func homeHeadlineIsStableAcrossLaunches() {
+    #expect(HomeTimeline.headline == "Import a health report")
 }
 
 @Test func homeSummaryUsesStoredReportCountAndLatestUploadRatherThanMeasurementDate() {

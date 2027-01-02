@@ -1,4 +1,10 @@
-# health-data-importer
+# Health Report Importer
+
+Review measurements from your reports and save supported results to Apple Health.
+
+On iPhone, choose a PDF, HTML file or Excel workbook (.xlsx). For example, if a fictional report lists 70 kg on 1 July, compare the weight, unit and date with the original before selecting it. Unreadable pages can leave results out. Check rejected and unsupported rows separately. Only approve the measurements you want to write and grant Apple Health permission for those types.
+
+Apple Vision reads documents on device. Hosted or personal remote models send report content to the selected service. Tokenization can mask some identifiers but cannot guarantee anonymity. Check the model and original-file retention settings before importing. Keeping a report in Uploaded Documents is separate from saving measurements to Apple Health.
 
 ### Hosted-service build switch
 
@@ -16,7 +22,7 @@ builds. While enabled, the existing shared-token risk remains. The App Attest pl
 in Docs/PROXY_DEVICE_AUTH_PLAN.md is superseded by this product decision (#168),
 not implemented by this flag.
 
-A standalone Swift command-line app for importing a local PDF, HTML, or Office document and asking an LLM to extract Apple Health-ready JSON. The current target is macOS, with the identity validation code kept portable for a later iOS app.
+The separate macOS command-line tool reads local PDF, HTML and Office documents and exports measurement JSON. Its file support differs from the iPhone picker.
 
 For the complete map of the Swift targets, iOS and Apple services, Cloudflare
 Worker, GitHub workflows, secrets, deployments, and recovery procedures, see
